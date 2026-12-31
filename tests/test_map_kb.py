@@ -11,6 +11,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from time import sleep
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from pathlib import Path
@@ -22,7 +23,7 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from built_once import copy_of  # noqa: E402
+from tests.built_once import copy_of  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.call_graph import reader  # noqa: E402
 from tests.living_codec import WikiCodec, read_rows, write_rows  # noqa: E402
@@ -34,6 +35,7 @@ from kagkit.application.map_write_uc import CODE_GONE, READ_ANEW  # noqa: E402
 from kagkit.application.map_uc import Health, RouteMap, build_route_map  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.domain.model import Source  # noqa: E402
+from kagkit.domain.pack_schema import RelSpec  # noqa: E402
 from kagkit.domain.refuted import refuted_rows  # noqa: E402
 from kagkit.domain.route_map import Binding, Call, Gap, Link, MapConfig, Route, SourceConfig, Unread  # noqa: E402
 from kagkit.domain.writer_rules import gap_of_call, unpaired_hand_rows  # noqa: E402
@@ -43,8 +45,8 @@ from scripts import map as map_cli  # noqa: E402
 from scripts._wiring import make_vcs_by_kind  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests import sourced  # noqa: E402
-from test_map_write import CLOCK, PACK, commit, git  # noqa: E402
-from test_route_map import NEEDS_PARSERS  # noqa: E402
+from tests.test_map_write import CLOCK, PACK, commit, git  # noqa: E402
+from tests.test_route_map import NEEDS_PARSERS  # noqa: E402
 from tests.hashes import read_of, sha_of  # noqa: E402
 
 WEB = """export function list() {
@@ -161,6 +163,7 @@ def _programs_and_kb(template: Path) -> None:
 
 
 class KbCase(unittest.TestCase):
+    template: Path
     @classmethod
     def setUpClass(cls) -> None:
         cls.template = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
@@ -504,9 +507,10 @@ class TestFillingUncertainCalls(KbCase):
         self.map()
 
     def stand_in(self, **_: object) -> StandIn:
-        self.started.append(Unsure(self.states, self.versions))
-        self.started[-1].sure = self.sure
-        return self.started[-1]
+        server = Unsure(self.states, self.versions)
+        server.sure = self.sure
+        self.started.append(server)
+        return server
 
     def fillable(self, *args: str) -> dict:
         return json.loads(self.map("--gaps", "--fillable", *args)[0])
@@ -539,6 +543,11 @@ class TestFillingUncertainCalls(KbCase):
     def stored_gap(self, gap_id: str) -> dict | None:
         row = self.rows().get("node", (gap_id,))
         return json.loads(row["attrs_json"]) if row else None
+
+    def require_gap(self, gap_id: str) -> dict:
+        found = self.stored_gap(gap_id)
+        assert found is not None, gap_id
+        return found
 
     def full(self) -> str:
         return self.map("--full")[0]
@@ -784,7 +793,7 @@ class Job {
         self.assertEqual(self.edges("calls")[(self.RUN, self.MAIL)], "confirmed")
         commit(self.root / "api", {"src/Jobs.java": "// moved\n" + GAPS.replace("  void two() { a.send(); b.send(); }\n", "")})
         self.assertIn(" lowered=0 ", self.map()[0])
-        self.assertEqual(self.stored_gap(gap["id"])["state"], "filled")
+        self.assertEqual(self.require_gap(gap["id"])["state"], "filled")
         self.assertTrue(faults_of(self.rows(), PACK) == [])
 
     def test_the_rows_of_a_filled_call_have_their_parameters(self) -> None:
@@ -869,7 +878,7 @@ class Job {
         self.full()
         self.assertEqual(self.bytes(), before)
         self.assertEqual(self.fill(again, self.MAIL)[0], 0)
-        self.assertEqual(self.stored_gap(gap["id"])["filled_by"], f"edge:{self.RUN}|calls|{self.MAIL}")
+        self.assertEqual(self.require_gap(gap["id"])["filled_by"], f"edge:{self.RUN}|calls|{self.MAIL}")
         self.assertIn("model=1 person=0", self.map("--status")[0])
         self.assertTrue(unpaired_hand_rows(self.rows(), PACK)[0] == [])
         before = self.bytes()
@@ -934,7 +943,7 @@ class Job {
         gap = self.send_gap()
         self.assertIn("none of 2 candidate(s)", self.none(gap)[1])
         self.assertNotIn(gap["id"], [g["id"] for g in self.calls()])
-        self.assertEqual(json.loads(self.stored_gap(gap["id"])["candidates"]), [self.MAIL, self.POST])
+        self.assertEqual(json.loads(self.require_gap(gap["id"])["candidates"]), [self.MAIL, self.POST])
         self.assertIn("is none, not open", self.none(gap, 1)[2])
         self.assertIn("is none, not open", self.fill(gap, self.MAIL)[2])
         self.assertRegex(self.map("--status")[0], r"api: .* model=0 person=0 \| open gaps .*call-unresolved=5(.|\n)*not reviewed 1 ")
@@ -957,7 +966,7 @@ class Job {
         self.full()
         self.assertEqual(self.bytes(), before)
         self.none(again)
-        self.assertEqual(self.stored_gap(gap["id"])["state"], "none")
+        self.assertEqual(self.require_gap(gap["id"])["state"], "none")
 
     def test_none_of_these_can_be_refuted(self) -> None:
         gap = self.send_gap()
@@ -1028,18 +1037,18 @@ class Job {
         self.fill(gap, self.MAIL)
         commit(self.root / "api", {"src/Jobs.java": GAPS.replace("mail.send(); }", "}")})
         out, _ = self.map()
-        self.assertEqual(self.stored_gap(gap["id"])["state"], "void")
+        self.assertEqual(self.require_gap(gap["id"])["state"], "void")
         self.assertIn(" contradicted=0 ", out)
         commit(self.root / "api", {"src/Jobs.java": GAPS})
         self.map()
-        self.assertEqual(self.stored_gap(gap["id"])["state"], "filled")
+        self.assertEqual(self.require_gap(gap["id"])["state"], "filled")
 
     def test_the_target_is_gone(self) -> None:
         gap = self.send_gap()
         self.fill(gap, self.POST)
         commit(self.root / "api", {"src/Jobs.java": GAPS.replace("class Post { void send() {} }", "class Post { }")})
         self.assertIn(self.POST, " ".join([*self.map()[0].splitlines()]))
-        self.assertEqual(self.stored_gap(gap["id"])["state"], "open")
+        self.assertEqual(self.require_gap(gap["id"])["state"], "open")
         again = self.send_gap()
         self.assertEqual([c["id"] for c in again["candidates"]], [self.MAIL])
         self.assertIn("model=0", self.map("--status")[0])
@@ -1056,7 +1065,7 @@ class Job {
         self.review("refuted")
         self.sure = "Mail"
         self.assertIn(" contradicted=0 ", self.full())
-        self.assertEqual(self.stored_gap(gap["id"])["state"], "void")
+        self.assertEqual(self.require_gap(gap["id"])["state"], "void")
         self.assertEqual(unpaired_hand_rows(self.rows(), PACK), ([], 1))
 
     def test_a_tool_proves_another_target(self) -> None:
@@ -1067,7 +1076,7 @@ class Job {
         self.sure = "Mail"
         out = self.full()
         self.assertIn(f"  contradicted edge:{self.RUN}|calls|{self.POST}", out)
-        self.assertEqual(self.stored_gap(gap["id"])["state"], "contradicted")
+        self.assertEqual(self.require_gap(gap["id"])["state"], "contradicted")
         calls = self.edges("calls")
         self.assertEqual((calls[(self.RUN, self.POST)], calls[(self.RUN, self.MAIL)]), ("heuristic", "tool-checked"))
 
@@ -1121,8 +1130,29 @@ class TestMapIntoKb(KbCase):
         self.map()
         self.assertEqual(self.edges("requests"), dict.fromkeys(links, "tool-checked"))
         before = self.bytes()
+        sleep(1.1)
         self.map()
         self.assertEqual(self.bytes(), before)
+
+    def test_removed_fastapi_guard_is_retired(self) -> None:
+        def context(*args, **kwargs):
+            ctx = load_kb_context(*args, **kwargs)
+            if "guards" in ctx.pack.rels:
+                return ctx
+            guard = RelSpec("guards", "guards", ("function",), ("route",), writer="tool")
+            pack = replace(ctx.pack, rels={**ctx.pack.rels, "guards": guard})
+            return replace(ctx, pack=pack, codec=WikiCodec(pack=pack))
+
+        self.enterContext(mock.patch.object(map_cli, "load_kb_context", context))
+        route = ('import fastapi\napp = fastapi.FastAPI()\ndef check(): pass\n'
+                 '@app.get("/guarded", dependencies=[fastapi.Depends(check)])\ndef read(): pass\n')
+        commit(self.root / "api", {"guarded.py": route})
+        self.map()
+        self.assertEqual([left for left, _ in self.edges("guards")], ["fn.api/guarded.py::check"])
+        commit(self.root / "api", {"guarded.py": route.replace(", dependencies=[fastapi.Depends(check)]", "")})
+        self.map()
+        self.assertEqual(self.edges("guards"), {})
+        self.assertFalse(any("|guards|" in e["row_key"] for e in self.rows().table("evidence")))
 
     def confirm(self) -> tuple[int, str, str]:
         passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", f"node:{BIND}", *read_of(self.kb, f"node:{BIND}"), "--verdict", "pass", "--reason", "x")
@@ -1254,7 +1284,7 @@ class TestMapIntoKb(KbCase):
                 (query.main, ()), (answer.main, ()), (answer.main, ("--format", "json")))]
             self.assertEqual([a[0] for a in asked], [0, 0, 0], asked)
             lines = [next(x for x in a[1].splitlines() if "requests" in x and LIST in x) for a in asked[:2]]
-            return *lines, json.loads(asked[2][1])["edges"][0].get("rests_on")
+            return lines[0], lines[1], json.loads(asked[2][1])["edges"][0].get("rests_on")
 
         note = f"[address reviewed by a model only: {BIND}]"
         first, second, data = shown()
@@ -1517,12 +1547,17 @@ class TestTranslate(unittest.TestCase):
         config = MapConfig(sources={"web": SourceConfig({"API": Binding("api")})})
         return MapPlan(sources, config, frozenset(), {})
 
-    def translate(self, **parts: object):
+    def translate(
+        self, *, links: list[Link] | None = None, routes: list[Route] | None = None, calls: dict[str, int] | None = None,
+        health: list[Health] | None = None, gaps: list[Gap] | None = None, unread: list[Unread] | None = None,
+    ):
         found = RouteMap(
-            links=[Link(self.CALL, self.ROUTE)], routes=[self.ROUTE], calls={"web": 1},
+            links=[Link(self.CALL, self.ROUTE)] if links is None else links,
+            routes=[self.ROUTE] if routes is None else routes, calls={"web": 1} if calls is None else calls,
+            health=health or [], gaps=gaps or [], unread=unread or [],
             read_by={"web": {"ts-calls": 1}, "api": {"spring-routes": 1}},
         )
-        return translate(replace(found, **parts), self.plan(), map_cli.make_readers(), {"web": "test", "api": "test"})
+        return translate(found, self.plan(), map_cli.make_readers(), {"web": "test", "api": "test"})
 
     def test_a_link_and_its_index(self) -> None:
         done = self.translate()

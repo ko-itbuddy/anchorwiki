@@ -30,7 +30,7 @@ def _reference(token: str, line: int, files: Mapping[str, int]) -> Reference | N
     return None
 
 
-def inspect(text: str, files: Mapping[str, int]) -> tuple[list[Reference], int | None]:
+def inspect(text: str, files: Mapping[str, int], *, max_refs: int = 128) -> tuple[list[Reference], int | None]:
     found: list[Reference] = []
     fence: tuple[str, int, int] | None = None
     for number, line in enumerate(text.splitlines(), 1):
@@ -46,8 +46,10 @@ def inspect(text: str, files: Mapping[str, int]) -> tuple[list[Reference], int |
                 if fence and char == fence[0] and size >= fence[1] and not rest.strip():
                     fence = None
                     continue
-        if fence is None:
+        if fence is None and files and len(found) < max_refs:
             for token in line.split():
                 if reference := _reference(token, number, files):
                     found.append(reference)
+                    if len(found) == max_refs:
+                        break
     return found, fence[2] if fence else None

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from bisect import bisect_right
 
 from kagkit.adapters.ddl import mysql_lexer, postgres_lexer
 from kagkit.adapters.ddl.mysql_lexer import Token
@@ -19,47 +19,89 @@ def _name(tokens: tuple[Token, ...], at: int) -> tuple[str, int]:
     return ".".join(parts), at + 1
 
 
-def _access(tokens: tuple[Token, ...], lexer: Iterable[Token] = ()) -> set[str]:
-    all_tokens = tuple(t for t in (*tokens, *lexer) if t.kind != "comment")
-    result = set()
-    for i, token in enumerate(all_tokens[:-1]):
-        previous = all_tokens[i - 1].upper if i else ""
-        if token.upper in {"FROM", "JOIN", "UPDATE"} or token.upper == "INTO" and previous in {"INSERT", "REPLACE"}:
-            name, end = _name(all_tokens, i + 1)
-            if name and (end == len(all_tokens) or all_tokens[end].text != "(" or token.upper == "INTO"):
-                result.add(name)
-    return result
+def _word(tokens: tuple[Token, ...], at: int) -> str:
+    if 0 <= at < len(tokens) and tokens[at].kind == "word":
+        return tokens[at].upper
+    return ""
+
+
+def _access(tokens: tuple[Token, ...]) -> tuple[frozenset[str], frozenset[str], tuple[str, ...], bool]:
+    reads: set[str] = set()
+    writes: set[str] = set()
+    calls = []
+    dynamic = False
+    for i in range(len(tokens)):
+        word = _word(tokens, i)
+        if word not in {"CALL", "PERFORM", "SELECT", "EXECUTE", "PREPARE", "UPDATE", "INTO", "FROM", "JOIN"}:
+            continue
+        following = _word(tokens, i + 1)
+        if word == "PREPARE" or word == "EXECUTE" and following not in {"FUNCTION", "PROCEDURE"}:
+            dynamic = True
+            continue
+        previous = _word(tokens, i - 1)
+        at = i + 2 if following == "ONLY" else i + 1
+        if word == "EXECUTE":
+            at = i + 2
+        name, end = _name(tokens, at)
+        invocation = end < len(tokens) and tokens[end].text == "("
+        if not name:
+            continue
+        if word in {"CALL", "PERFORM", "SELECT", "EXECUTE"} and invocation:
+            calls.append(name)
+        if word == "UPDATE" and previous not in {"FOR", "KEY"} or (
+            word == "INTO" and previous in {"INSERT", "REPLACE", "MERGE"}
+            or word == "FROM" and previous == "DELETE"
+        ):
+            writes.add(name)
+        elif word in {"FROM", "JOIN"}:
+            if invocation:
+                calls.append(name)
+            else:
+                reads.add(name)
+    return frozenset(reads), frozenset(writes), tuple(dict.fromkeys(calls)), dynamic
+
+
+def _routine(
+    source: str, path: str, tokens: tuple[Token, ...], newlines: list[int], dialect: str,
+) -> Statement | None:
+    if len(tokens) < 3 or _word(tokens, 0) != "CREATE":
+        return None
+    start = 3 if (_word(tokens, 1), _word(tokens, 2)) == ("OR", "REPLACE") else 1
+    kind = _word(tokens, start)
+    if kind not in {"PROCEDURE", "FUNCTION", "TRIGGER"}:
+        return None
+    name, end = _name(tokens, start + 1)
+    if not name:
+        return None
+    place = Place(path, bisect_right(newlines, tokens[0].start) + 1,
+                  bisect_right(newlines, tokens[-1].end - 1) + 1, source)
+    table = None
+    timing = ""
+    if kind == "TRIGGER":
+        on = next((i for i in range(end, len(tokens)) if _word(tokens, i) == "ON"), len(tokens))
+        target, after = _name(tokens, on + 1)
+        if not target:
+            return None
+        schema, _, name_of_table = target.rpartition(".")
+        table = TableName(schema, name_of_table)
+        timing = _word(tokens, end)
+        if timing == "INSTEAD" and _word(tokens, end + 1) == "OF":
+            timing = "INSTEAD OF"
+        end = after
+    bodies = [piece for token in tokens[end:] if token.kind == "body"
+              for piece in postgres_lexer.pieces(token.value) if piece.kind != "comment"]
+    reads, writes, calls, dynamic = _access(tuple(bodies) if bodies else tokens[end:])
+    gaps = (Gap("routine-dynamic", place, kind, "확인하지 못함"),) if dynamic else ()
+    return Statement("routine", place, kind, table, name=name, mentions=reads | writes, gaps=gaps,
+                     calls=calls, reads=reads, writes=writes, timing=timing, dialect=dialect)
 
 
 def read_routines(source: str, path: str, data: str, dialect: str) -> tuple[Statement, ...]:
     lexer = mysql_lexer if dialect == MYSQL else postgres_lexer
+    newlines = [index for index, char in enumerate(data) if char == "\n"]
     found = []
     for raw in lexer.split(data):
         tokens = tuple(t for t in raw.tokens if t.kind != "comment")
-        if len(tokens) < 3 or tokens[0].upper != "CREATE":
-            continue
-        start = 3 if tuple(t.upper for t in tokens[1:3]) == ("OR", "REPLACE") else 1
-        kind = tokens[start].upper if start < len(tokens) else ""
-        if kind not in {"PROCEDURE", "FUNCTION", "TRIGGER"}:
-            continue
-        name, end = _name(tokens, start + 1)
-        if not name:
-            continue
-        place = Place(path, data.count("\n", 0, tokens[0].start) + 1, data.count("\n", 0, tokens[-1].end) + 1, source)
-        body = tuple(t for one in tokens[end:] if one.kind == "body" for t in postgres_lexer.pieces(one.value))
-        target = ""
-        calls = []
-        if kind == "TRIGGER":
-            at = next((i for i in range(end, len(tokens)) if tokens[i].upper == "ON"), len(tokens))
-            target, _ = _name(tokens, at + 1)
-            for i, token in enumerate(tokens[:-2]):
-                if token.upper == "EXECUTE" and tokens[i + 1].upper in {"FUNCTION", "PROCEDURE"}:
-                    if called := _name(tokens, i + 2)[0]:
-                        calls.append(called)
-        schema, _, table = target.rpartition(".")
-        gaps = (Gap("routine-dynamic", place, kind, "확인하지 못함"),) if any(
-            t.upper in {"EXECUTE", "PREPARE"} for t in (*tokens, *body)
-        ) and kind != "TRIGGER" else ()
-        found.append(Statement("routine", place, kind, TableName(schema, table) if table else None,
-                               name=name, mentions=frozenset(_access(tokens[end:], body)), gaps=gaps, calls=tuple(calls)))
+        if routine := _routine(source, path, tokens, newlines, dialect):
+            found.append(routine)
     return tuple(found)

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,12 +15,13 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from old_form import commit  # noqa: E402
-from test_id_migration import _KB, evidence  # noqa: E402
+from tests.old_form import commit  # noqa: E402
+from tests.test_id_migration import _KB, evidence  # noqa: E402
 
 from kagkit.application.view_uc import _current  # noqa: E402
 from kagkit.domain.model import Anchor, Locator  # noqa: E402
 from kagkit.domain.node_id import new_id, search_text  # noqa: E402
+from kagkit.domain.pack_schema import NodeTypeSpec  # noqa: E402
 from scripts._wiring import make_evidence_adapters  # noqa: E402
 
 STORE = '''"""Invented store."""
@@ -74,6 +77,39 @@ class TestExtract(unittest.TestCase):
             if e["rel"] == "calls"
         )
         self.assertEqual(calls, [10, 13, 19, 25])
+
+    def test_open_fence_warns_with_code_repo_pack(self) -> None:
+        location = self.tmp / "manual"
+        commit(location, {"guide.md": "# Guide\n\n```python\npass\n"})
+        self.kb.source("manual", location, "doc")
+        self.assertIn("manual/guide.md:3: 닫히지 않은 코드 블록", self.kb.extract().notices)
+
+    def test_document_reference_keeps_both_places_and_retires_an_invalid_line(self) -> None:
+        pack = self.kb.pack
+        refs, doc = pack.rels["references"], pack.evidence_kinds["doc"]
+        pairs = refs.pairs or {(src, dst): refs.writer for src in refs.src for dst in refs.dst}
+        self.kb.pack = replace(
+            pack, node_types={**pack.node_types, "document": NodeTypeSpec("document", "document", {})},
+            rels={**pack.rels, "references": replace(refs, pairs={**pairs, ("document", "module"): "tool"})},
+            evidence_kinds={**pack.evidence_kinds, "doc": replace(doc, node_types=(*doc.node_types, "document"))},
+        )
+        location = self.tmp / "manual"
+        commit(location, {"guide.md": "# Guide\n\nSee `store.py:5`.\n"})
+        self.kb.source("manual", location, "doc")
+        self.kb.ingest()
+        self.assertTrue(self.kb.extract().ok)
+        rows = self.kb.rows()
+        edge = (new_id("document", "manual", "guide.md"), "references", new_id("module", "alpha", "store.py"))
+        self.assertIsNotNone(rows.get("edge", edge))
+        key = "edge:" + "|".join(edge)
+        doc_proof, code_proof = (rows.get("evidence", (key, i)) for i in (1, 2))
+        self.assertEqual((doc_proof["source"], code_proof["source"]), ("manual", "alpha"))
+        self.assertEqual(json.loads(code_proof["locator_json"])["line"], 5)
+        commit(location, {"guide.md": "# Guide\n\nSee `store.py:999`.\n"})
+        self.kb.ingest()
+        self.assertTrue(self.kb.extract().ok)
+        self.assertIsNone(self.kb.rows().get("edge", edge))
+        self.assertIsNone(self.kb.rows().get("evidence", (key, 2)))
 
     def test_ids_do_not_depend_on_other_sources_or_files(self) -> None:
         self.kb.extract()

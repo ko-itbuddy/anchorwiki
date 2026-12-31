@@ -13,21 +13,19 @@ from dataclasses import dataclass, field, replace
 
 from kagkit.application.db_schema_uc import DdlSource, read_db_schema
 from kagkit.application.db_write_uc import (
-    DB_RELS, DB_TYPES, GAP_KINDS, DbFacts, DbOutcome, DdlGap, Definitions, ReadSource, stored_counts, write_db,
+    DB_RELS, DB_TYPES, GAP_KINDS, DbFacts, DbOutcome, DdlGap, Definitions, ReadSource, Routine, ROUTINE_TYPES, stored_counts, write_db,
 )
 from kagkit.application.fetch_uc import all_rows
-from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.index_uc import INDEX, STALE, USE_KIND, mixed_up
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.column_types import as_far_as_known
 from kagkit.domain.code_files import language_without_reader
 from kagkit.domain.code_map import is_test_file
-from kagkit.domain.db_schema import MYSQL, POSTGRES, Column, Gap, Place, Statement, Table, TableKey, TableName
-from kagkit.domain.model import Change, Locator, Rows, Source, canonical_json
+from kagkit.domain.db_schema import MYSQL, POSTGRES, Column, Gap, Place, Table, TableKey, TableName
+from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without_refuted
-from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.table_access import (
     MONGO_BASE, DELETE, READ, VALUE_UNREAD, AccessGap, CodeTable, NamedAt, NamedTable, OwnTables, Spot, SqlAt,
     TableLink, Target, join, own_tables,
@@ -143,14 +141,15 @@ def _is_read(rows: Rows, source: str, tree: str, inputs: Mapping[str, str], nest
 
 def _has_rows(rows: Rows) -> bool:
     return any(
-        n["origin"] == "extract" and (n["type"] in DB_TYPES or n["type"] == GAP and attrs_of(n)["kind"] in GAP_KINDS)
+        n["origin"] == "extract" and (n["type"] in DB_TYPES | ROUTINE_TYPES or n["type"] == GAP and attrs_of(n)["kind"] in GAP_KINDS)
         for n in rows.table("node")
     ) or any(e["rel"] in DB_RELS and e["origin"] == "extract" for e in rows.table("edge"))
 
 
 def _ddl_gap(gap: Gap) -> DdlGap:
     raw = " ".join(p for p in (gap.reason, gap.kind, gap.detail) if p)
-    return DdlGap(gap.place.source, gap.place.file, gap.place.line, gap.place.line_end, "ddl-unsupported", raw)
+    reason = "routine-dynamic" if gap.reason == "routine-dynamic" else "ddl-unsupported"
+    return DdlGap(gap.place.source, gap.place.file, gap.place.line, gap.place.line_end, reason, raw)
 
 
 def _pin(registered: Mapping[str, Source], leave: Mapping[str, str], vcs: VersionControl) -> tuple[Pinned, dict[str, str], dict[str, str]]:
@@ -427,7 +426,7 @@ def draw_tables(
         return DbRun(DbOutcome(True), configured=False)
     ddl_reader, readers = make_readers()
     bindings = _bindings(rows)
-    ddl_input = _digest(ddl_reader.name, {n: [trees[n], s.group, s.schema, s.paths, s.dialect, s.shared] for n, s in settings.items()})
+    ddl_input = _digest("routine-relations", ddl_reader.name, {n: [trees[n], s.group, s.schema, s.paths, s.dialect, s.shared] for n, s in settings.items()})
     use_tools = sorted([r.name, r.version] for r in readers)
     followed = [[RULES, *sorted(follow)]] if follow else []  # without any the input stays what it was
     inputs = {n: {USE_KIND: _digest(use_tools, ddl_input, bindings.get(n, {}), *followed)} for n in pinned}
@@ -437,7 +436,9 @@ def draw_tables(
     wanted = [n for n in pinned if n not in same and (not only or n in only or n in settings)]
     if not wanted:
         return DbRun(DbOutcome(True, counts=stored_counts(rows)), unchanged=True, failed=failed)
-    facts, targets_of, routines = _read_ddl(pinned, settings, tree_at, ddl_reader)
+    facts, targets_of = _read_ddl(pinned, settings, tree_at, ddl_reader)
+    if "routine-dynamic" not in pack.gap_reasons:
+        facts.ddl_gaps = [replace(g, reason="ddl-unsupported") if g.reason == "routine-dynamic" else g for g in facts.ddl_gaps]
     values = _Values(facts.tables, follow)
     links: dict[str, Sequence[TableLink]] = {}
     said: dict[str, Sequence[ValueLink]] = {}
@@ -481,8 +482,6 @@ def draw_tables(
         tell(f"{column!r} is followed in kb.toml ([values] follow), but no table that was read has this column")
     written = write_db(fs, codec, pack, check_rows, vcs, adapter, facts, defined_in, kb_dir=kb_dir,
                        dump_dir=dump_dir, dry_run=dry_run, tell=tell)
-    if written.ok and not written.refused and not dry_run and routines:
-        written = _store_routines(codec, pack, check_rows, adapter, pinned, dump_dir, routines, facts.tables, written)
     return DbRun(written, failed=failed, low=low)
 
 
@@ -504,7 +503,7 @@ def _one_binding_gap(gaps: Sequence[AccessGap]) -> list[AccessGap]:
 
 def _read_ddl(
     pinned: Pinned, settings: Mapping[str, DdlSetting], tree_at: Callable[[Pinned], SourceTree], reader: DdlReader
-) -> tuple[DbFacts, Callable[[str, str, bool], Target], list[Statement]]:
+) -> tuple[DbFacts, Callable[[str, str, bool], Target]]:
     tree = tree_at(pinned)
     sources: list[DdlSource] = []
     gaps: list[DdlGap] = []
@@ -544,66 +543,9 @@ def _read_ddl(
         return Target((setting.group,), schema or usual, exact, setting.group not in doubtful, folds)
 
     tables = [t for _, t in sorted(found.catalog.tables.items())]
-    return DbFacts(tables, found.catalog.all_schemas(), found.references, gaps, sources=read), target, found.routines
-
-
-def _routine_changes(
-    rows: Rows, pack: Pack, adapter: EvidenceAdapter, pinned: Pinned, routines: Sequence[Statement], tables: Sequence[Table],
-) -> list[Change]:
-    changes: list[Change] = []
-    node_attrs = {"origin": "extract", "confidence": "heuristic"}
-    for routine in routines:
-        kind = "trigger" if routine.kind == "TRIGGER" else "procedure"
-        if kind not in pack.node_types:
-            continue
-        at = routine.place
-        source, commit = pinned[at.source]
-        node = new_id(kind, source.name, at.file, routine.name)
-        loc = {"path": at.file, "line": at.line, "line_end": at.line_end}
-        anchor = adapter.anchor(source, Locator("code", {**loc, "commit": commit}))
-        proof = {"seq": 1, "kind": source.kind, "source": source.name, "anchor_json": anchor.to_json(),
-                 "locator_json": Locator("code", loc).to_json()}
-        candidates: list[tuple[str, dict[str, str], tuple[str, ...]]] = [("node", {**node_attrs, "id": node, "type": kind, "label": routine.name, "summary": "",
-                               "attrs_json": "{}"}, (node,))]
-        names = set(routine.mentions)
-        if routine.table:
-            names.add(".".join(filter(None, (routine.table.schema, routine.table.name))))
-        if (spec := pack.rels.get("references")) and spec.allows(kind, "table"):
-            for name in sorted(names):
-                schema, _, label = name.rpartition(".")
-                matches = [t.id for t in tables if t.name == label and t.place.source == at.source
-                           and (not schema or schema == t.schema)]
-                if len(matches) == 1 and rows.get("node", (matches[0],)):
-                    edge = {**node_attrs, "src": node, "rel": "references", "dst": matches[0]}
-                    candidates.append(("edge", edge, (node, "references", matches[0])))
-        if "procedure" in pack.node_types and (spec := pack.rels.get("references")) and spec.allows(kind, "procedure"):
-            for name in routine.calls:
-                matches = [r.place.file for r in routines if r.place.source == at.source and r.kind != "TRIGGER" and r.name == name]
-                if len(matches) == 1:
-                    target = new_id("procedure", at.source, matches[0], name)
-                    candidates.append(("edge", {**node_attrs, "src": node, "rel": "references", "dst": target},
-                                       (node, "references", target)))
-        for table, row, key in candidates:
-            current = rows.get(table, key)
-            if current is None or current["origin"] == "extract" and current["confidence"] == "heuristic":
-                changes.extend((Change("upsert", table, row),
-                                Change("upsert", "evidence", {**proof, "row_key": row_key_for_row(table, row)})))
-    return changes
-
-
-def _store_routines(
-    codec: DumpCodec, pack: Pack, check_rows: RowChecker, adapter: EvidenceAdapter, pinned: Pinned, dump_dir: str,
-    routines: Sequence[Statement], tables: Sequence[Table], outcome: DbOutcome,
-) -> DbOutcome:
-    with codec.look(dump_dir) as look:
-        rows, mark = look.everything(), look.mark()
-    changes = _routine_changes(rows, pack, adapter, pinned, routines, tables)
-    if not changes:
-        return outcome
-    updated, check = apply_gateway_changes(rows, changes, pack, check_rows, by_tool=True)
-    if not check.ok:
-        return replace(outcome, ok=False, errors=(check.error,))
-    with codec.change(dump_dir) as unit:
-        unit.become(updated, of=mark)
-        refused = unit.keep()
-    return replace(outcome, refused=(*outcome.refused, *refused))
+    routines = []
+    for statement in found.routines:
+        setting = settings[statement.place.source]
+        schema, _, name = statement.name.rpartition(".")
+        routines.append(Routine(statement, setting.group, schema or statement.routine_schema, name))
+    return DbFacts(tables, found.catalog.all_schemas(), found.references, gaps, sources=read, routines=routines), target

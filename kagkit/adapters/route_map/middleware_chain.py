@@ -16,11 +16,19 @@ def _named_route(route: Route, name: str, definitions: Mapping[str, tuple[int, i
     return Before(name, route.file, definitions[name]) if name in definitions else Before(UNKNOWN)
 
 
-def _fastapi(route: Route, data: str) -> tuple[Before, ...]:
+def _python_tree(data: str) -> ast.Module | None:
     try:
         tree = ast.parse(data)
     except (ValueError, SyntaxError, RecursionError):
+        return None
+    return tree
+
+
+def _fastapi(route: Route, tree: ast.Module | None) -> tuple[Before, ...]:
+    if tree is None:
         return ()
+    modules = {a.asname or a.name for item in tree.body if isinstance(item, ast.Import)
+               for a in item.names if a.name == "fastapi"}
     depends = {a.asname or a.name for item in tree.body if isinstance(item, ast.ImportFrom)
                and item.level == 0 and item.module == "fastapi" for a in item.names if a.name in {"Depends", "Security"}}
     functions = {one.name: one for one in tree.body if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef))}
@@ -34,7 +42,13 @@ def _fastapi(route: Route, data: str) -> tuple[Before, ...]:
     result: list[Before] = []
     for expression in [*chosen.decorator_list, *arguments]:
         for dep in ast.walk(expression):
-            if isinstance(dep, ast.Call) and isinstance(dep.func, ast.Name) and dep.func.id in depends:
+            if not isinstance(dep, ast.Call):
+                continue
+            fn = dep.func
+            named = isinstance(fn, ast.Name) and fn.id in depends
+            qualified = (isinstance(fn, ast.Attribute) and fn.attr in {"Depends", "Security"}
+                         and isinstance(fn.value, ast.Name) and fn.value.id in modules)
+            if named or qualified:
                 target = dep.args[0] if dep.args else None
                 result.append(_named_route(route, target.id if isinstance(target, ast.Name) else "", definitions))
     return tuple(result)
@@ -170,6 +184,7 @@ def middleware(
 ) -> tuple[list[Route], list[Gap]]:
     result, gaps = [], []
     roots: dict[str, Node] = {}
+    python: dict[str, ast.Module | None] = {}
     for route in routes:
         path = route.file
         data = files.get(path, "")
@@ -177,7 +192,9 @@ def middleware(
         grammar = {"ts": "typescript", "tsx": "tsx", "js": "javascript", "java": "java", "php": "php"}.get(ext, "")
         before: tuple[Before, ...] = ()
         if ext == "py" and "fastapi" in data:
-            before = _fastapi(route, data)
+            if path not in python:
+                python[path] = _python_tree(data)
+            before = _fastapi(route, python[path])
         elif grammar and any(word in data for word in ("UseGuards", ".use(", "org.springframework.security", "middleware")):
             if path not in roots:
                 roots[path] = parse_loosely(grammar, data.encode())

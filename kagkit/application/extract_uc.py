@@ -22,17 +22,19 @@ from kagkit.application.sources import chosen_sources, resolve_source
 from kagkit.application.unit_links_uc import link_units
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.code_facts import SymbolFact
+from kagkit.domain.code_files import CODE_ENDINGS
 from kagkit.domain.code_jobs import Job, fallback, korean, python_inheritance, recompute
 from kagkit.domain.chunking import chunk_markdown_sections
 from kagkit.domain.doc_fences import inspect as inspect_document
 from kagkit.domain.definition_text import comment_behind, plain_summary
+from kagkit.domain.documents import is_mention
 from kagkit.domain.model import Locator, Rows, Source, canonical_json, row_pk_tuple
 from kagkit.domain.node_id import evidence_by_key, new_id, pending_old_ids, place_of
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.renamed_drift import classify
 from kagkit.domain.relation_values import VALUES_OF_RELATIONS
-from kagkit.domain.row_hash import format_row_key, row_key_for_row
+from kagkit.domain.row_hash import compute_row_sha256, format_row_key, row_key_for_row
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.protocols import (
     Clock,
@@ -106,7 +108,7 @@ def _draw_code(
     code = extract_code_rows(rows, pack, sources, vcs, adapter, analyzers, mapped=mapped)
     notices: list[str] = []
     if "job" in pack.node_types:
-        _add_jobs(rows, pack, vcs, adapter, code, notices)
+        _add_jobs(rows, pack, sources, vcs, adapter, code, notices)
     if INDEX in pack.node_types:
         for read in code.read:
             rows.upsert("node", index_row(rows, vcs, read.source, read.commit, read.analyzers, read.coverage))
@@ -118,18 +120,26 @@ def _draw_code(
     return code, dropped, notices
 
 
-def _job_inputs(rows: Rows, code: CodeRows) -> tuple[dict[str, dict[str, list[SymbolFact]]], dict[tuple[str, str], str]]:
+def _job_inputs(rows: Rows, code: CodeRows, pack: Pack | None = None) -> tuple[dict[str, dict[str, list[SymbolFact]]], dict[tuple[str, str], str]]:
     files: dict[str, dict[str, list[SymbolFact]]] = {}
     blobs: dict[tuple[str, str], str] = {}
     proof = evidence_by_key(rows)
+    reviews: dict[str, set[str]] = {}
+    for review in rows.table("review"):
+        reviews.setdefault(review["row_key"], set()).add(review["row_sha256"])
+
+    def adapter_of(item: Row) -> str:
+        return pack.adapter_of(item["kind"]) if pack is not None else str(item["kind"])
+
     for node in list(rows.table("node")):
         key = row_key_for_row("node", node)
         at = place_of(node["id"])
         if not at or not proof.get(key):
             continue
         _, source, path, symbol = at
-        evidence = proof[key][0]
-        if evidence["source"] != source:
+        items = proof[key]
+        evidence = next((item for item in items if item["source"] == source and adapter_of(item) == "code"), None)
+        if evidence is None:
             continue
         kind = node["type"]
         if kind == "job":
@@ -144,21 +154,26 @@ def _job_inputs(rows: Rows, code: CodeRows) -> tuple[dict[str, dict[str, list[Sy
         fact = SymbolFact(kind, symbol, locator["line"], locator["line_end"], doc or "",
                           signature=str(attrs_of(node).get("signature", "")))
         candidates.append(fact)
-        if not doc and node["confidence"] == "heuristic" and node["origin"] == "extract" and node["summary"] == plain_summary(kind, symbol, path):
+        protected = any(adapter_of(item) == "doc" for item in items) or (
+            key in reviews and compute_row_sha256("node", node, items) in reviews[key])
+        if (not protected and not doc and node["confidence"] == "heuristic" and node["origin"] == "extract"
+                and node["summary"] == plain_summary(kind, symbol, path)):
             rows.upsert("node", {**node, "summary": fallback(fact)})
     return files, blobs
 
 
 def _add_jobs(
-    rows: Rows, pack: Pack, vcs: VersionControl, adapter: EvidenceAdapter, code: CodeRows, notices: list[str],
+    rows: Rows, pack: Pack, sources: list[Source], vcs: VersionControl, adapter: EvidenceAdapter,
+    code: CodeRows, notices: list[str],
 ) -> None:
-    files, blobs = _job_inputs(rows, code)
+    files, blobs = _job_inputs(rows, code, pack)
     writer = _Writer(rows, pack, adapter, code, frozenset())
-    for read in code.read:
-        src, commit = read.source, read.commit
+    commits = {read.source.name: read.commit for read in code.read}
+    for src in sources:
+        commit = commits.get(src.name) or vcs.head(src)
         symbols = files.get(src.name, {})
         changed = {path for path in symbols if blobs.get((src.name, path)) != vcs.blob_sha(src, commit, path)}
-        gone = _job_moves(rows, src, vcs, commit, symbols.keys(), blobs, notices)
+        gone = _job_moves(rows, src, vcs, commit, blobs, notices)
         if not changed:
             _remove_old_jobs(rows, src.name, gone, set())
             continue
@@ -177,37 +192,58 @@ def _add_jobs(
 
 
 def _job_moves(
-    rows: Rows, src: Source, vcs: VersionControl, commit: str, paths: Collection[str],
+    rows: Rows, src: Source, vcs: VersionControl, commit: str,
     blobs: Mapping[tuple[str, str], str], notices: list[str],
 ) -> set[str]:
-    missing = {path for name, path in blobs if name == src.name and path not in paths}
-    if not missing:
+    index = rows.get("node", (new_id(INDEX, src.name, ""),))
+    previous = str(attrs_of(index).get("commit", "")) if index else ""
+    if not previous:
+        previous = next((str(json.loads(e["anchor_json"]).get("commit", "")) for e in rows.table("evidence")
+                         if e["source"] == src.name and e["row_key"].startswith("node:job.")), "")
+    if previous == commit:
         return set()
     try:
-        gone = missing - set(vcs.list_files(src, commit))
-        added = {path for path in paths if (src.name, path) not in blobs}
-        old = {}
-        for item in rows.table("evidence"):
-            if item["source"] != src.name or not item["row_key"].startswith("node:job."):
-                continue
-            path = json.loads(item["locator_json"]).get("path")
-            if path in gone and path not in old:
-                previous = json.loads(item["anchor_json"]).get("commit", "")
-                if previous:
-                    old[path] = vcs.show(src, previous, path).encode()
-        fresh = {path: vcs.show(src, commit, path).encode() for path in added} if old else {}
+        current = set(vcs.list_files(src, commit))
     except (OSError, RuntimeError, ValueError):
         return set()
-    notices.extend(f"{src.name}/{path}: {state} → {target}" for path, (state, target) in classify(old, fresh).items())
-    return gone
+    gone = {path for name, path in blobs if name == src.name and path not in current}
+    if not previous:
+        return gone
+
+    def code_paths(paths: Collection[str]) -> set[str]:
+        return {path for path in paths if path.rpartition(".")[2].lower() in CODE_ENDINGS}
+
+    old: set[str] = set()
+    fresh = code_paths(current)
+    try:
+        old = code_paths(vcs.list_files(src, previous))
+        if old - fresh and fresh - old:
+            before = {path: vcs.blob_sha(src, previous, path).encode() for path in old - fresh}
+            after = {path: vcs.blob_sha(src, commit, path).encode() for path in fresh - old}
+            notices.extend(f"{src.name}/{path}: {state} → {target}" for path, (state, target) in classify(before, after).items())
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return gone | (old - fresh)
 
 
 def _join_modules(
     writer: _Writer, src: Source, commit: str, vcs: VersionControl,
     symbols: Mapping[str, list[SymbolFact]], changed: set[str],
 ) -> None:
-    files = {path: vcs.show(src, commit, path) for path in symbols if path.endswith(".py")}
-    parents, protocols = python_inheritance(files)
+    def read(path: str) -> str:
+        return vcs.show(src, commit, path)
+
+    proof = evidence_by_key(writer.rows)
+    needed = set(changed)
+    for edge in writer.rows.table("edge"):
+        if edge["rel"] != "joined" or len(proof.get(row_key_for_row("edge", edge), [])) != 1:
+            continue
+        places = (place_of(edge["src"]), place_of(edge["dst"]))
+        paths = {p[2] for p in places if p and p[0] == "mod" and p[1] == src.name}
+        if paths & changed:
+            needed.update(paths)
+    files = {path: read(path) for path in sorted(needed & symbols.keys()) if path.endswith(".py")}
+    parents, protocols = python_inheritance(files, available=symbols, read=read)
     for (path, name), bases in parents.items():
         fact = next((s for s in symbols[path] if s.kind == "class" and s.qualname == name), None)
         if fact is None:
@@ -222,7 +258,10 @@ def _join_modules(
             anchor = writer.adapter.anchor(src, Locator(kind="code", data={**by, "commit": commit}))
             for left, right in ((start, end), (end, start)):
                 row = {"src": left, "rel": "joined", "dst": right, "origin": "extract", "confidence": "heuristic"}
-                writer.put(src, "edge", row, {"row_key": row_key_for_row("edge", row), "seq": 1, "kind": src.kind,
+                key = row_key_for_row("edge", row)
+                if len(proof.get(key, [])) > 1:
+                    continue
+                writer.put(src, "edge", row, {"row_key": key, "seq": 1, "kind": src.kind,
                                               "source": src.name, "anchor_json": anchor.to_json(),
                                               "locator_json": Locator(kind="code", data=by).to_json()})
                 writer.result.edges += 1
@@ -273,12 +312,13 @@ def _remove_old_jobs(rows: Rows, source: str, changed: set[str], made: set[str])
                        for node_id in ids if (place := place_of(node_id))):
                 continue
             key = row_key_for_row(table, row)
-            if key in made or key in reviewed:
+            items = list(rows.find("evidence", row_key=key))
+            if key in made or key in reviewed or (table == "edge" and row["rel"] == "joined" and len(items) > 1):
                 continue
             if table == "node" and any(row["id"] in (e["src"], e["dst"]) for e in rows.table("edge")):
                 continue
             rows.delete(table, row_pk_tuple(table, row))
-            for evidence in list(rows.find("evidence", row_key=key)):
+            for evidence in items:
                 rows.delete("evidence", row_pk_tuple("evidence", evidence))
 
 
@@ -296,70 +336,115 @@ def _document_targets(rows: Rows) -> dict[str, list[tuple[str, str]]]:
     return targets
 
 
-def _document_extras(
-    fs: WorkspaceFS, pack: Pack, texts: VersionControl, code: VersionControl | None, rows: Rows,
-    kb_dir: str, notices: list[str],
-) -> int:
-    if not ({"references", "documents"} & pack.rels.keys() and "document" in pack.node_types):
-        return 0
-    targets = _document_targets(rows)
-    sources = {raw["name"]: resolve_source(raw, kb_dir, fs) for raw in rows.table("source")}
-    citations = evidence_by_key(rows)
-    lengths: dict[tuple[str, str], int] = {}
-    chunks = {chunk["chunk_id"]: chunk for chunk in rows.table("chunk")}
-    written = 0
-    for node in rows.table("node"):
-        if node["type"] != "document" or not (at := place_of(node["id"])):
-            continue
-        _, name, path, _ = at
-        src, proof = sources.get(name), citations.get(format_row_key("node", (node["id"],)), [])
-        if src is None or not proof:
-            continue
-        try:
-            data = texts.show(src, texts.head(src), path)
-        except (OSError, RuntimeError, ValueError):
-            continue
-        refs, open_line = inspect_document(data, dict.fromkeys(targets, 999_999_999))
+class _DocumentReferences:
+    def __init__(self, fs: WorkspaceFS, pack: Pack, rows: Rows, kb_dir: str, notices: list[str]) -> None:
+        spec = pack.rels.get("references")
+        enabled = "document" in pack.node_types and spec is not None and spec.allows("document", "module")
+        self.targets = _document_targets(rows) if enabled else {}
+        self.limits = dict.fromkeys(self.targets, 999_999_999)
+        self.sources = {raw["name"]: resolve_source(raw, kb_dir, fs) for raw in rows.table("source")
+                        if pack.adapter_of(raw["kind"]) == "code"} if enabled else {}
+        self.notices = notices
+        self.listed: dict[str, set[str]] = {}
+        self.read: set[str] = set()
+        self.refs: list[tuple[str, str, Row, str, str, int]] = []
+
+    def read_doc(self, source: Source, path: str, text: str, stored: Mapping[str, Row]) -> None:
+        refs, open_line = inspect_document(text, self.limits)
         if open_line is not None:
-            notices.append(f"{name}/{path}:{open_line}: 닫히지 않은 코드 블록")
-        passages = {line: chunks[chunk.chunk_id] for chunk in chunk_markdown_sections(name, path, data)
-                    if chunk.chunk_id in chunks for line in chunk.lines} if refs else {}
+            self.notices.append(f"{source.name}/{path}:{open_line}: 닫히지 않은 코드 블록")
+        nid = new_id("document", source.name, path)
+        self.read.add(nid)
+        if not refs or not stored:
+            return
+        wanted = {ref.document_line for ref in refs}
+        passages = {line: stored[chunk.chunk_id] for chunk in chunk_markdown_sections(source.name, path, text)
+                    if chunk.chunk_id in stored for line in wanted.intersection(chunk.lines)}
         for ref in refs:
-            matches = targets[ref.path]
-            if code is None or len(matches) != 1 or (chunk := passages.get(ref.document_line)) is None:
+            matches = self.targets[ref.path]
+            if len(matches) == 1 and (chunk := passages.get(ref.document_line)) is not None:
+                owner, module = matches[0]
+                proof = {"kind": source.kind, "source": source.name, "locator_json": chunk["locator_json"],
+                         "anchor_json": chunk["anchor_json"]}
+                self.refs.append((nid, module, proof, owner, ref.path, ref.line))
+
+    def draw(self, rows: Rows, code: VersionControl, adapter: EvidenceAdapter) -> int:
+        cited = evidence_by_key(rows)
+        reviewed = {r["row_key"] for r in rows.table("review")}
+        owned = self._owned(rows, cited)
+        lengths: dict[tuple[str, str], int] = {}
+        commits: dict[str, str] = {}
+        kept: set[tuple[str, str, str]] = set()
+        written = 0
+        for nid, module, doc_proof, owner, path, line in self.refs:
+            src = self.sources.get(owner)
+            pk = (nid, "references", module)
+            key = format_row_key("edge", pk)
+            existing = rows.get("edge", pk)
+            if src is None or pk in kept or key in reviewed:
                 continue
-            owner, other = matches[0]
-            key = owner, ref.path
-            if key not in lengths:
-                try:
-                    lengths[key] = len(code.show(sources[owner], code.head(sources[owner]), ref.path).splitlines())
-                except (KeyError, OSError, RuntimeError, ValueError):
-                    lengths[key] = 0
-            if ref.line <= lengths[key]:
-                written += _cite_document_reference(rows, pack, node["id"], other, {**proof[0],
-                    "locator_json": chunk["locator_json"], "anchor_json": chunk["anchor_json"]})
-    return written
+            if existing and pk not in owned and not is_mention("edge", existing):
+                continue
+            if not rows.get("node", (nid,)):
+                continue
+            try:
+                if owner not in commits:
+                    commits[owner] = code.head(src)
+                if (owner, path) not in lengths:
+                    lengths[owner, path] = len(code.show(src, commits[owner], path).splitlines())
+                if line > lengths[owner, path]:
+                    continue
+                loc = {"path": path, "line": line, "line_end": line}
+                anchor = adapter.anchor(src, Locator("code", {**loc, "commit": commits[owner]}))
+            except (OSError, RuntimeError, ValueError):
+                continue
+            proof = {"kind": src.kind, "source": owner, "locator_json": Locator("code", loc).to_json(),
+                     "anchor_json": anchor.to_json()}
+            written += int(pk not in owned)
+            rows.upsert("edge", {"src": nid, "rel": "references", "dst": module,
+                                 "origin": "extract", "confidence": "heuristic"})
+            for seq, item in enumerate((doc_proof, proof), 1):
+                rows.upsert("evidence", {**item, "row_key": key, "seq": seq})
+            kept.add(pk)
+        for pk in owned - kept:
+            key = format_row_key("edge", pk)
+            if key not in reviewed and self._was_read(pk[0]):
+                rows.delete("edge", pk)
+                for item in cited.get(key, []):
+                    rows.delete("evidence", row_pk_tuple("evidence", item))
+        return written
+
+    def _was_read(self, nid: str) -> bool:
+        at = place_of(nid)
+        return nid in self.read or bool(at and at[1] in self.listed and at[2] not in self.listed[at[1]])
+
+    def _owned(self, rows: Rows, cited: Mapping[str, list[Row]]) -> set[tuple[str, str, str]]:
+        owned: set[tuple[str, str, str]] = set()
+        for row in rows.table("edge"):
+            if row["rel"] != "references" or row["origin"] != "extract":
+                continue
+            pk = (str(row["src"]), str(row["rel"]), str(row["dst"]))
+            start, end = place_of(pk[0]), place_of(pk[2])
+            proofs = cited.get(format_row_key("edge", pk), [])
+            if (start and start[0] == "document" and end and end[0] == "mod" and len(proofs) == 2
+                    and proofs[0]["source"] == start[1]
+                    and proofs[1]["source"] == end[1]):
+                owned.add(pk)
+        return owned
 
 
-def _cite_document_reference(rows: Rows, pack: Pack, document: str, module: str, proof: Row) -> int:
-    written = 0
-    for rel in ("references", "documents"):
-        spec = pack.rels.get(rel)
-        if spec is None:
-            continue
-        if spec.allows("document", "module"):
-            start, end = document, module
-        elif spec.allows("module", "document"):
-            start, end = module, document
-        else:
-            continue
-        if rows.get("edge", (start, rel, end)):
-            continue
-        row = {"src": start, "rel": rel, "dst": end, "origin": "extract", "confidence": "heuristic"}
-        rows.upsert("edge", row)
-        rows.upsert("evidence", {**proof, "row_key": row_key_for_row("edge", row), "seq": 1})
-        written += 1
-    return written
+def _with_documents_drawn(
+    fs: WorkspaceFS, pack: Pack, before: Rows, kb_dir: str, notices: list[str],
+    texts: VersionControl | None, vcs: VersionControl | None, adapter: EvidenceAdapter | None,
+) -> tuple[Rows, int, int]:
+    if texts is None:
+        return before, 0, 0
+    refs = _DocumentReferences(fs, pack, before, kb_dir, notices)
+    drawn, documents, relations = draw_documents(
+        fs, pack, texts, before, kb_dir=kb_dir, observe=refs.read_doc, listed=refs.listed)
+    if vcs is not None and adapter is not None:
+        relations += refs.draw(drawn, vcs, adapter)
+    return drawn, documents, relations
 
 
 @locks_dumps
@@ -404,37 +489,29 @@ def extract_sources(
         code, dropped, notices = _draw_code(drawing, pack, code_sources, vcs, adapter, analyzers)
 
     texts = vcs_by_kind.get("doc") or vcs_by_kind.get("none")
-
-    def with_documents_drawn(before: Rows) -> tuple[Rows, int, int]:
-        if texts is None:
-            return before, 0, 0
-        drawn, documents, relations = draw_documents(fs, pack, texts, before, kb_dir=kb_dir)
-        relations += _document_extras(fs, pack, texts, vcs, drawn, kb_dir, notices)
-        return drawn, documents, relations
-
     failed: list[str] = []
     if drawing.files == 0 or drawing.nodes == 0:
         # What a document names may be new although nothing was read here, as when the map drew the code of this source.
-        drawn, documents, relations = with_documents_drawn(rows)
+        drawn, documents, relations = _with_documents_drawn(fs, pack, drawing.rows, kb_dir, notices, texts, vcs, adapter)
         only_documents = documents > 0 and "doc" in read_by
         gives_rows = _should_give_rows(pack, [s.kind for s in sources], [s.name for s in code_sources], code)
         if gives_rows and not drawing.unread and not only_documents:
             failed += [f"source {name!r}: {why}" for name, why in code.nothing_read.items()]
             failed.append("empty input: zero extractor matches; ingest.py stores the passages, and record.py records facts")
         if not code.without_code:  # else that such a source was read is kept below, with the documents
-            refused = _stored(codec, dump_dir, drawn, mark) if documents and drawn.to_dict() != rows.to_dict() else ()
+            refused = _stored(codec, dump_dir, drawn, mark) if drawn.to_dict() != rows.to_dict() else ()
             if only_documents:
                 return ExtractOutcome(
                     ok=True, exit_code=0, nodes_written=documents, edges_written=relations, errors=[], refused=refused,
                     unread=tuple(drawing.unread), notices=tuple(notices))
             return ExtractOutcome(
                 ok=not gives_rows, exit_code=int(gives_rows), nodes_written=0, edges_written=0, errors=failed,
-                unread=tuple(drawing.unread), refused=refused, nothing_matched=True, tables_only=tuple(code.tables_only), notices=tuple(notices))
+                unread=tuple(drawing.unread), dropped=tuple(dropped), refused=refused, nothing_matched=True, tables_only=tuple(code.tables_only), notices=tuple(notices))
 
     draw_amendments(drawing, pack, acts)
     shown = link_parts(drawing.rows, pack, units.shown)
     kept = keep_stored_anchors(rows, drawing.rows, {s.name: s for s in code_sources}, vcs)
-    written, documents, relations = with_documents_drawn(kept)
+    written, documents, relations = _with_documents_drawn(fs, pack, kept, kb_dir, notices, texts, vcs, adapter)
     refused = _stored(codec, dump_dir, written, mark)
     return ExtractOutcome(
         ok=not failed,

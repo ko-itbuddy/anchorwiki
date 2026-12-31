@@ -68,12 +68,11 @@ class RouteMap:
     excluded: dict[str, list[tuple[str, str, int]]] = field(default_factory=dict)
     programs: dict[str, ProgramRead] = field(default_factory=dict)  # repo -> what a program that is not ours read of it
     left: dict[str, frozenset[str] | None] = field(default_factory=dict)  # repo with rows of it -> files it did not look at; None: all
-    waits: dict[tuple[str, str, int], bool | str] = field(default_factory=dict)
     copied: list[tuple[str, str, int, str, int, bool]] = field(default_factory=list)
     timings: dict[str, dict[str, float]] = field(default_factory=dict)  # repo -> {"server_start": s, "query": s}
 
 
-ExtraMap = Callable[[RouteMap, str, Mapping[str, str], Sequence[Call], Sequence[Route]], Sequence[Route]]
+ExtraMap = Callable[[RouteMap, str, Mapping[str, str], list[Call], Sequence[Route]], Sequence[Route]]
 
 
 def server_problem(use: ServerUse, pinned: Mapping[str, str]) -> str:
@@ -341,7 +340,9 @@ def build_route_map(
         if extras is not None:
             extra = tree.load(repo, root, (extra_files,)) if extra_files is not None else None
             files = {**loaded.files, **extra.files} if extra is not None else loaded.files
-            routes[start_routes:] = extras(result, repo, files, calls[start_calls:], routes[start_routes:])
+            selected = calls[start_calls:]
+            routes[start_routes:] = extras(result, repo, files, selected, routes[start_routes:])
+            calls[start_calls:] = selected
         if repo not in call_sources:
             _declare_named(result, repo, loaded.files, callers, _named_files(repo, calls, routes, result.gaps, result.uses))
         parts = (submodules or {}).get(repo, Submodules())
@@ -362,5 +363,8 @@ def build_route_map(
     _account_servers(result, servers, earlier, needed)
     result.routes, result.requests = routes, calls
     result.links, call_gaps, result.uncalled = join(calls, routes, config)
+    linked = {(c.repo, c.file, c.line, c.column) for c in (link.call for link in result.links)}
+    result.uses = [u for u in result.uses if u.type != "external_system"
+                   or (u.repo, u.file, u.line, u.column) not in linked]
     result.gaps = sorted(result.gaps + call_gaps, key=lambda g: (g.side, g.repo, g.file, g.line, g.reason))
     return result

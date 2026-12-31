@@ -1,18 +1,34 @@
+import ast
 import json
 import unittest
+from unittest.mock import patch
 
 from kagkit.adapters.call_graph.overrides import concrete
-from kagkit.adapters.call_graph.sites import python_code
+from kagkit.adapters.call_graph.sites import parse_code, python_code
 from kagkit.adapters.route_map.broker_configs import configured_messages, rabbit_bindings
 from kagkit.adapters.route_map.copied_values import compare
 from kagkit.adapters.route_map.middleware_chain import UNKNOWN, middleware
 from kagkit.adapters.route_map.service_waits import waits
+from kagkit.application.map_uc import RouteMap
 from kagkit.domain.doc_fences import inspect
 from kagkit.domain.renamed_drift import classify
 from kagkit.domain.route_map import Call, Route
+from scripts.map import _extras, as_data, as_text
 
 
 class ExtraCodeRelationsTest(unittest.TestCase):
+    def test_preview_includes_external_http_hosts_and_join_drift(self):
+        found = RouteMap()
+        calls = [Call("shop", "app.py", 3, "GET", (), base="https://example.invalid")]
+        files = {"status.csv": "value\nopen\n", "seed.sql": "INSERT INTO status (value) VALUES ('closed');"}
+        _extras(found, "shop", files, calls, ())
+        external, = found.uses
+        self.assertEqual((external.rel, external.type, external.name, external.attrs),
+                         ("requests", "external_system", "example.invalid", {"kind": "http"}))
+        self.assertEqual(json.loads(json.dumps(as_data(found, {})))["external_systems"][0]["name"], external.name)
+        self.assertIn("shop:app.py:3 -> example.invalid", as_text(found, {}))
+        self.assertEqual([(gap.reason, gap.rel) for gap in found.gaps], [("copied-values-drift", "joined")])
+
     def test_broker_requires_exact_destination_and_vhost(self):
         raw = {
             "exchanges": [{"name": "orders", "type": "direct", "vhost": "/"}],
@@ -70,3 +86,43 @@ class ExtraCodeRelationsTest(unittest.TestCase):
         self.assertEqual(opened, 2)
         self.assertEqual(classify({"old.py": b"pass"}, {"new.py": b"pass"}), {"old.py": ("이름이 바뀜", "new.py")})
         self.assertEqual(classify({"old.py": b"pass"}, {"a.py": b"pass", "b.py": b"pass"}), {})
+
+    def test_named_fastapi_dependencies_parse_once(self):
+        code = ("import fastapi as fa\nimport fastapi\ndef check(): pass\n"
+                "def read(user=fa.Depends(check), other=fastapi.Depends(choose())): pass\n"
+                "def list_items(user=fastapi.Depends(check)): pass\n")
+        routes = [Route("shop", "web.py", line, "GET", (), name)
+                  for line, name in ((4, "read"), (5, "list_items"))]
+        with patch("ast.parse", wraps=ast.parse) as parse:
+            found, gaps = middleware(routes, {"web.py": code})
+        self.assertEqual(parse.call_count, 1)
+        self.assertEqual([[before.name for before in route.before] for route in found], [["check"], ["check"]])
+        self.assertEqual([gap.detail for gap in gaps], [UNKNOWN])
+
+    def test_waits_use_call_columns_and_parse_once(self):
+        code = "import asyncio\nasync def run():\n    await request(); asyncio.create_task(request())\n"
+        line = code.splitlines()[2]
+        calls = [Call("shop", "web.py", 3, "GET", (), column=col)
+                 for col in (line.index("request"), line.rindex("request"))]
+        with patch("ast.parse", wraps=ast.parse) as parse:
+            found = waits(calls, {"web.py": code})
+        self.assertEqual(parse.call_count, 1)
+        self.assertEqual(list(found.values()), [True, False])
+
+    def test_broker_vhosts_and_config_lines(self):
+        raw = {
+            "exchanges": [{"name": "orders", "type": "direct", "vhost": "staff"}],
+            "queues": [{"name": "ready", "vhost": host} for host in ("staff", "/")],
+            "bindings": [{"source": "orders", "destination": "ready", "destination_type": "queue",
+                          "vhost": host, "routing_key": "created"} for host in ("staff", "/")],
+        }
+        self.assertEqual([(item.vhost, item.queue) for item in rabbit_bindings(json.dumps(raw))], [("staff", "ready")])
+        entry = '[[bindings]]\nrole = "publishes"\ntopic = "orders.created"\n'
+        found = configured_messages("shop", {"kafka.toml": entry + "\n" + entry})
+        self.assertEqual([item.spot.line for item in found], [1, 5])
+
+    def test_exported_typescript_classes_override(self):
+        path = "api.ts"
+        source = ("export class Base { get(item: string): string { return item; } }\n"
+                  "export class Shop extends Base { get(item: string): string { return item; } }")
+        self.assertEqual(len(concrete({path: source}, {path: parse_code(path, source, "typescript")})[path]), 1)

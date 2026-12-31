@@ -30,9 +30,21 @@ def _string(node: Node | None) -> str:
     if node is None or node.type not in ("string", "template_string"):
         return ""
     raw = text(node)
-    if len(raw) < 2 or raw[0] != raw[-1] or "\\" in raw or any(c.type == "template_substitution" for c in node.children):
+    if not 2 <= len(raw) <= 1_048_576 or raw[0] != raw[-1] or any(
+        child.type == "template_substitution" for child in node.children
+    ):
         return ""
-    return raw[1:-1]
+    escapes = {"'": "'", '"': '"', "\\": "\\", "n": "\n", "r": "\r", "t": "\t"}
+    chars = iter(raw[1:-1])
+    decoded = []
+    for char in chars:
+        if char == "\\":
+            escaped = escapes.get(next(chars, ""))
+            if escaped is None:
+                return ""
+            char = escaped
+        decoded.append(char)
+    return "".join(decoded)
 
 
 def _table(place: Place, name: str, changes: Sequence[AddColumn | AddKey], dialect: str, schema: str = "") -> Statement:

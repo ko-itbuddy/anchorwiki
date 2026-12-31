@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Set
+import ast
+from collections.abc import Callable, Iterable, Mapping, Set
 from dataclasses import dataclass
 
 from kagkit.domain.code_facts import SymbolFact
@@ -84,57 +85,63 @@ def recompute(
     return result
 
 
-def python_inheritance(files: Mapping[str, str]) -> tuple[dict[tuple[str, str], tuple[tuple[str, str], ...]], set[tuple[str, str]]]:
-    """Resolve module-level direct bases through explicit Python imports."""
-    import ast
+def _base_names(path: str, tree: ast.Module, modules: Mapping[str, str]) -> dict[str, tuple[tuple[str, str], ...]]:
+    package = path.removesuffix(".py").replace("/", ".").split(".")[:-1]
+    names: dict[str, tuple[str, str]] = {}
+    aliases: dict[str, str] = {}
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            names[node.name] = (path, node.name)
+        elif isinstance(node, ast.Import):
+            for name in node.names:
+                root = name.name.split(".")[0]
+                aliases[name.asname or root] = name.name if name.asname else root
+        elif isinstance(node, ast.ImportFrom) and node.level <= len(package):
+            prefix = package[:len(package) - node.level + 1] if node.level else []
+            imported = ".".join([*prefix, *([node.module] if node.module else [])])
+            for name in node.names:
+                names[name.asname or name.name] = (modules.get(imported, imported), name.name)
+    bases = {}
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        resolved = []
+        for expr in node.bases:
+            base = expr.value if isinstance(expr, ast.Subscript) else expr
+            if isinstance(base, ast.Name) and base.id in names:
+                resolved.append(names[base.id])
+            elif isinstance(base, ast.Attribute):
+                root, dot, rest = ast.unparse(base.value).partition(".")
+                if root in aliases:
+                    imported = aliases[root] + (dot + rest if dot else "")
+                    resolved.append((modules.get(imported, imported), base.attr))
+        bases[node.name] = tuple(resolved)
+    return bases
 
-    modules: dict[str, str] = {}
-    trees: dict[str, ast.Module] = {}
-    for path, content in files.items():
+
+def python_inheritance(
+    files: Mapping[str, str], *, available: Iterable[str] = (), read: Callable[[str], str] | None = None,
+) -> tuple[dict[tuple[str, str], tuple[tuple[str, str], ...]], set[tuple[str, str]]]:
+    """Resolve direct bases, opening additional files only for imports named by those bases."""
+    modules = {path.removesuffix(".py").removesuffix("/__init__").replace("/", "."): path
+               for path in (*files, *available) if path.endswith(".py")}
+    bases: dict[tuple[str, str], tuple[tuple[str, str], ...]] = {}
+
+    def parse(path: str, content: str) -> None:
         if not path.endswith(".py"):
-            continue
+            return
         try:
-            trees[path] = ast.parse(content)
+            tree = ast.parse(content)
         except (SyntaxError, ValueError, RecursionError):
-            continue
-        modules[path.removesuffix(".py").removesuffix("/__init__").replace("/", ".")] = path
-    classes = {(path, node.name): node for path, tree in trees.items() for node in tree.body if isinstance(node, ast.ClassDef)}
-    parents: dict[tuple[str, str], tuple[tuple[str, str], ...]] = {}
-    protocols: set[tuple[str, str]] = set()
-    for path, tree in trees.items():
-        module = path.removesuffix(".py").replace("/", ".")
-        package = module.split(".")[:-1]
-        names: dict[str, tuple[str, str]] = {}
-        aliases: dict[str, str] = {}
-        for node in tree.body:
-            if isinstance(node, ast.ClassDef):
-                names[node.name] = (path, node.name)
-            elif isinstance(node, ast.Import):
-                for name in node.names:
-                    aliases[name.asname or name.name.split(".")[0]] = name.name if name.asname else name.name.split(".")[0]
-            elif isinstance(node, ast.ImportFrom) and node.level <= len(package):
-                prefix = package[:len(package) - node.level + 1] if node.level else []
-                imported = ".".join([*prefix, *([node.module] if node.module else [])])
-                for name in node.names:
-                    names[name.asname or name.name] = (modules.get(imported, imported), name.name)
-        for node in tree.body:
-            if not isinstance(node, ast.ClassDef):
-                continue
-            class_name = node.name
-            resolved = []
-            for expr in node.bases:
-                base = expr.value if isinstance(expr, ast.Subscript) else expr
-                if isinstance(base, ast.Name):
-                    target = names.get(base.id)
-                elif isinstance(base, ast.Attribute):
-                    root, dot, rest = ast.unparse(base.value).partition(".")
-                    imported = aliases.get(root, "") + (dot + rest if dot else "")
-                    target = (modules.get(imported, imported), base.attr) if root in aliases else None
-                else:
-                    target = None
-                if target in {("typing", "Protocol"), ("typing_extensions", "Protocol")}:
-                    protocols.add((path, class_name))
-                if target is not None and target in classes and target != (path, class_name):
-                    resolved.append(target)
-            parents[path, class_name] = tuple(resolved)
-    return parents, protocols
+            return
+        bases.update(((path, name), targets) for name, targets in _base_names(path, tree, modules).items())
+
+    for path, content in files.items():
+        parse(path, content)
+    if read is not None:
+        local = set(modules.values())
+        for path in sorted({p for targets in bases.values() for p, _ in targets} & local - files.keys()):
+            parse(path, read(path))
+    protocols = {key for key, targets in bases.items()
+                 if ("typing", "Protocol") in targets or ("typing_extensions", "Protocol") in targets}
+    return {key: tuple(t for t in targets if t != key and t in bases) for key, targets in bases.items()}, protocols

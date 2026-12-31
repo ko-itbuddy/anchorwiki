@@ -3,7 +3,7 @@ import unittest
 
 from kagkit.adapters.ddl.by_file import DefinitionReader
 from kagkit.application.db_schema_uc import DdlSource, read_db_schema
-from kagkit.domain.db_schema import POSTGRES
+from kagkit.domain.db_schema import MYSQL, POSTGRES
 
 
 class OrmDdlAndRoutinesTest(unittest.TestCase):
@@ -33,3 +33,31 @@ class OrmDdlAndRoutinesTest(unittest.TestCase):
         self.assertEqual(set(routines), {"item_count", "item_event"})
         self.assertEqual(routines["item_count"].mentions, {"items"})
         self.assertEqual(routines["item_event"].table.name, "items")
+
+    def test_escaped_migration_sql_literal(self):
+        source = (r"import { Migration } from '@mikro-orm/migrations'; "
+                  r"class Migration1 extends Migration { up() { "
+                  r"this.addSql('create table things (name text default \'untitled\')'); } }")
+        found = read_db_schema([DdlSource("shop", {"migration.ts": source}, "shop", "public", POSTGRES)],
+                               DefinitionReader())
+        self.assertEqual([table.name for table in found.catalog.tables.values()], ["things"])
+
+    def test_mysql_reads_writes_and_calls(self):
+        sql = ("DELIMITER //\nCREATE PROCEDURE refresh_items() BEGIN\n"
+               "INSERT INTO stock (id) SELECT id FROM items;\nDELETE FROM old_stock;\nCALL helper();\nEND//\n")
+        found = read_db_schema([DdlSource("shop", {"ddl.sql": sql}, "shop", "", MYSQL)], DefinitionReader())
+        routine, = found.routines
+        self.assertEqual(routine.reads, {"items"})
+        self.assertEqual(routine.writes, {"stock", "old_stock"})
+        self.assertEqual(routine.calls, ("helper",))
+
+    def test_postgres_static_calls_and_dynamic_sql(self):
+        sql = ("SET search_path TO staff;\n"
+               "CREATE PROCEDURE refresh_items() LANGUAGE plpgsql AS $$\n"
+               "BEGIN\nPERFORM helper();\nEXECUTE command;\nEND;\n$$;\n")
+        found = read_db_schema([DdlSource("shop", {"ddl.sql": sql}, "shop", "public", POSTGRES)], DefinitionReader())
+        routine, = found.routines
+        self.assertEqual(routine.routine_schema, "staff")
+        self.assertEqual(routine.calls, ("helper",))
+        self.assertEqual((routine.place.line, routine.place.line_end), (2, 7))
+        self.assertEqual([gap.reason for gap in found.gaps], ["routine-dynamic"])

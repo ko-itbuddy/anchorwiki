@@ -19,7 +19,9 @@ def _local_bases(files: Mapping[str, str]) -> dict[tuple[str, str], tuple[tuple[
         if not grammar or "extends" not in source:
             continue
         root = parse_loosely(grammar, source.encode())
-        classes = [node for node in root.named_children if node.type == "class_declaration"]
+        declarations = [field(node, "declaration") if node.type == "export_statement" else node
+                        for node in root.named_children]
+        classes = [node for node in declarations if node is not None and node.type == "class_declaration"]
         for node in classes:
             name = field(node, "name")
             if name is None:

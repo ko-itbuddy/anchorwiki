@@ -34,27 +34,33 @@ def _name(value: object) -> str:
     ) else ""
 
 
+def vhost_name(value: object) -> str:
+    if isinstance(value, str) and 0 < len(value) <= 255 and all(c.isalnum() or c in "/._-" for c in value):
+        return value
+    return ""
+
+
 def rabbit_bindings(data: str) -> tuple[QueueBinding, ...]:
     try:
         raw = json.loads(data)
     except (ValueError, RecursionError):
         return ()
-    exchanges: dict[str, set[str]] = {}
+    exchanges: dict[tuple[str, str], set[str]] = {}
     for entry in _items(raw, "exchanges"):
         exchange_type = entry.get("type")
-        if entry.get("vhost") == "/" and (name := _name(entry.get("name"))) and isinstance(exchange_type, str):
-            exchanges.setdefault(name, set()).add(exchange_type)
-    queues = {_name(entry.get("name")) for entry in _items(raw, "queues") if entry.get("vhost") == "/"} - {""}
+        if (vhost := vhost_name(entry.get("vhost"))) and (name := _name(entry.get("name"))) and isinstance(exchange_type, str):
+            exchanges.setdefault((vhost, name), set()).add(exchange_type)
+    queues = {(vhost_name(entry.get("vhost")), _name(entry.get("name"))) for entry in _items(raw, "queues")}
     result = []
     for entry in _items(raw, "bindings"):
-        if entry.get("vhost") != "/" or entry.get("destination_type") != "queue":
+        if not (vhost := vhost_name(entry.get("vhost"))) or entry.get("destination_type") != "queue":
             continue
         exchange, queue = _name(entry.get("source")), _name(entry.get("destination"))
-        kinds = exchanges.get(exchange, set())
+        kinds = exchanges.get((vhost, exchange), set())
         key = entry.get("routing_key")
-        if exchange and queue in queues and len(kinds) == 1 and (kind := next(iter(kinds))) in {"direct", "fanout", "topic"}:
+        if exchange and queue and (vhost, queue) in queues and len(kinds) == 1 and (kind := next(iter(kinds))) in {"direct", "fanout", "topic"}:
             if isinstance(key, str) and (key == "" or _name(key)):
-                result.append(QueueBinding(exchange, kind, key, queue))
+                result.append(QueueBinding(exchange, kind, key, queue, vhost))
     return tuple(dict.fromkeys(result))
 
 
@@ -63,12 +69,51 @@ def _entries(raw: Entry) -> Iterator[tuple[dict[str, str], int]]:
         yield {key: value.value for key, value in entry.children.items() if value.plain}, entry.line
 
 
+def _toml_binding_lines(data: str) -> list[int]:
+    lines = []
+    multiline = ""
+    for number, raw in enumerate(data.splitlines(), 1):
+        line = raw.lstrip()
+        if not multiline and line.startswith("[["):
+            name, ending, tail = line[2:].partition("]]")
+            if ending and name.strip() in {"bindings", '"bindings"', "'bindings'"} and (
+                not tail.strip() or tail.lstrip().startswith("#")
+            ):
+                lines.append(number)
+        position = 0
+        while position < len(line):
+            char = line[position]
+            if char == "#" and not multiline:
+                break
+            if multiline and line.startswith(multiline, position):
+                position += 3
+                multiline = ""
+                while position < len(line) and line[position] == char:
+                    position += 1
+                continue
+            if char == "\\" and multiline == '"' * 3:
+                position += 2
+                continue
+            if not multiline and char in {'"', "'"}:
+                if line.startswith(char * 3, position):
+                    multiline = char * 3
+                    position += 3
+                    continue
+                position += 1
+                while position < len(line) and line[position] != char:
+                    position += 2 if char == '"' and line[position] == "\\" else 1
+            position += 1
+    return lines
+
+
 def _bindings(path: str, data: str) -> Iterator[tuple[dict[str, object], int]]:
     try:
         if path.endswith(".toml"):
             raw = tomllib.loads(data)
-            for entry in _items(raw, "bindings"):
-                yield entry, 1
+            lines = _toml_binding_lines(data)
+            entries = list(_items(raw, "bindings"))
+            if len(entries) == len(lines):
+                yield from zip(entries, lines, strict=True)
         else:
             for raw_yaml in parse_yaml(data):
                 for values, line in _entries(raw_yaml):

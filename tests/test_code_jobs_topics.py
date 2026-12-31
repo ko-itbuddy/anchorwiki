@@ -2,16 +2,20 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock
 
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.application.code_rows import CodeRows, _Writer
-from kagkit.application.extract_uc import _job_rows
+from kagkit.application.extract_uc import _job_inputs, _job_rows, _join_modules, plain_summary
 from kagkit.domain.code_facts import SymbolFact
 from kagkit.domain.code_jobs import python_inheritance, recompute
 from kagkit.domain.korean_stem import search_text
 from kagkit.domain.model import Locator, Rows, Source
+from kagkit.domain.row_hash import compute_row_sha256
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import NO_PACK, EvidenceKindSpec, FieldSpec, NodeTypeSpec, RelSpec
+from tests.living_codec import WikiCodec
+from tests.test_id_migration import _KB, commit
 
 
 def track_pack():
@@ -24,8 +28,8 @@ def track_pack():
         "overrides": (("function",), ("function",)),
         "publishes": (("function", "module"), ("queue", "topic")),
         "consumes": (("function", "module"), ("queue", "topic")),
-        "same_value": (("module",), ("module",)),
-        "references": (("document", "module", "procedure", "trigger"), ("module", "table", "external_system")),
+        "requests": (("function", "class", "module"), ("external_system",)),
+        "references": (("document",), ("module",)),
         "documents": (("document",), ("module",)),
     }
     types = {kind for src, dst in ends.values() for kind in (*src, *dst)}
@@ -96,3 +100,55 @@ class CodeJobsTopicsTest(unittest.TestCase):
         self.assertEqual(protocols, {("api.py", "Store")})
         self.assertEqual(parents["store.py", "Shop"], (("api.py", "Store"),))
         self.assertEqual(parents["other.py", "Shop"], (("other.py", "Store"),))
+
+    def test_reviewed_summary_is_preserved(self):
+        rows = Rows()
+        path, name = "app.py", "save_cart"
+        node_id = new_id("function", "shop", path, name)
+        key = f"node:{node_id}"
+        summary = plain_summary("function", name, path)
+        node = {"id": node_id, "type": "function", "label": name, "summary": summary,
+                "attrs_json": "{}", "origin": "extract", "confidence": "heuristic"}
+        rows.upsert("node", node)
+        proof = {"row_key": key, "seq": 1, "kind": "code", "source": "shop", "anchor_json": "{}",
+                 "locator_json": Locator("code", {"path": path, "line": 1, "line_end": 2}).to_json()}
+        rows.upsert("evidence", proof)
+        rows.upsert("review", {"row_key": key, "row_sha256": compute_row_sha256("node", node, [proof]),
+                               "verdict": "refuted", "reason": "checked", "round": 1,
+                               "reviewer_checklist_version": "1", "reviewed_at": "2026-12-31T00:00:00Z"})
+        _job_inputs(rows, CodeRows(made={key}))
+        self.assertEqual(rows.get("node", (node_id,)), node)
+
+    def test_only_imported_unchanged_module_is_read(self):
+        files = {"checkout.py": "from api import Store\nclass Shop(Store): pass\n",
+                 "api.py": "from typing import Protocol\nclass Store(Protocol): pass\n"}
+        symbols = {"checkout.py": [SymbolFact("class", "Shop", 2, 2)],
+                   "api.py": [SymbolFact("class", "Store", 2, 2)], "archive.py": []}
+        vcs = Mock()
+        vcs.show.side_effect = lambda src, tip, path: files[path]
+        _join_modules(Mock(rows=Rows()), Source("shop", "code", "."), "tip", vcs, symbols, {"checkout.py"})
+        self.assertEqual([call.args[2] for call in vcs.show.call_args_list], ["checkout.py", "api.py"])
+
+    def test_deleting_last_file_retires_jobs(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        kb = _KB(root)
+        if "job" not in kb.pack.node_types:
+            extra = track_pack()
+            code = kb.pack.evidence_kinds["code"]
+            nodes = {kind: extra.node_types[kind] for kind in ("job", "topic")}
+            rels = {rel: extra.rels[rel] for rel in ("does", "done_by", "about")}
+            kinds = {**kb.pack.evidence_kinds, "code": replace(code, node_types=(*code.node_types, *nodes))}
+            kb.pack = replace(kb.pack, node_types={**kb.pack.node_types, **nodes},
+                              evidence_kinds=kinds, rels={**kb.pack.rels, **rels})
+            kb.codec = WikiCodec(pack=kb.pack)
+        repo = root / "shop"
+        commit(repo, {"checkout.py": "def save_cart():\n    return True\n"})
+        kb.source("shop", repo)
+        kb.extract()
+        job = new_id("job", "shop", "checkout.py", "save_cart")
+        self.assertIsNotNone(kb.rows().get("node", (job,)))
+        (repo / "checkout.py").unlink()
+        commit(repo, {})
+        kb.extract()
+        self.assertIsNone(kb.rows().get("node", (job,)))
+        self.assertFalse(any(job in row["row_key"] for row in kb.rows().table("evidence")))

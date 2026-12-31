@@ -7,7 +7,9 @@ the rest are gaps.
 
 from __future__ import annotations
 
-from kagkit.adapters.route_map.broker_configs import config_kind, configured_messages, rabbit_bindings
+from dataclasses import replace
+
+from kagkit.adapters.route_map.broker_configs import config_kind, configured_messages, rabbit_bindings, vhost_name
 from kagkit.adapters.route_map.backend import ABSOLUTE, VERBS, finished, placeholders, slashed, variables, with_server
 from kagkit.adapters.route_map.java_code import (
     REST_CLIENT,
@@ -19,8 +21,9 @@ from kagkit.adapters.route_map.java_code import (
     invocations,
     label,
 )
-from kagkit.adapters.route_map.messages import uses_of
-from kagkit.adapters.route_map.spring_queues import SpringQueues, is_settings
+from kagkit.adapters.route_map.messages import RABBITMQ, message_gap, uses_of
+from kagkit.adapters.route_map.spring_queues import SpringQueues, _module, is_settings
+from kagkit.adapters.route_map.spring_settings import same_key
 from kagkit.adapters.route_map.spring_schedules import schedules
 from kagkit.adapters.route_map.spring_routes import _SHORTCUTS, _arguments, _Mark
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, named, parse, parse_loosely, text, walk
@@ -101,7 +104,19 @@ class SpringClientReader:
                     found += _declared(java, repo, name, node)
         for item in dict.fromkeys(found):
             result.request(item)
-        messages = SpringQueues(repo, java, files).result
+        queues = SpringQueues(repo, java, files)
+        messages = queues.result
+        queues_found, messages.messages = messages.messages, []
+        for message in queues_found:
+            settings = queues.settings.get(_module(message.spot.file))
+            if message.broker != RABBITMQ or settings is None:
+                messages.messages.append(message)
+                continue
+            values = settings.values.get(same_key("spring.rabbitmq.virtual-host"), {"/"})
+            if len(values) == 1 and not settings.unread and (vhost := vhost_name(next(iter(values)))):
+                messages.messages.append(replace(message, vhost=vhost))
+            else:
+                messages.gaps.append(message_gap(message.role, message.broker, message.spot, "vhost_not_certain"))
         messages.messages.extend(configured_messages(repo, files))
         for path, data in files.items():
             if config_kind(path) == "rabbitmq":

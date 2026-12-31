@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from kagkit.domain.db_schema import (
     Catalog,
     Gap,
+    POSTGRES,
     Place,
     Reference,
     SourceDdl,
@@ -40,6 +41,22 @@ class DbSchema:
     create_tables_read: int = 0
 
 
+def _routines_in(statements: Sequence[Statement], schema: str) -> list[Statement]:
+    events = [s for s in statements if s.action in {"use", "routine"}]
+    routines = []
+    current = schema
+    for statement in sorted(events, key=lambda s: s.place.line):
+        if statement.action == "use":
+            if statement.dialect == POSTGRES:
+                current = statement.path[0] if statement.path else schema
+            else:
+                current = statement.name
+        else:
+            default = current or ("public" if statement.dialect == POSTGRES else "")
+            routines.append(replace(statement, routine_schema=default))
+    return routines
+
+
 def read_db_schema(sources: Sequence[DdlSource], reader: DdlReader) -> DbSchema:
     catalog = Catalog()
     result = DbSchema(reader.name, catalog)
@@ -58,9 +75,10 @@ def read_db_schema(sources: Sequence[DdlSource], reader: DdlReader) -> DbSchema:
             own = shown.get(file) or everywhere
             dialect = source.dialect or (next(iter(own)) if len(own) == 1 else "")
             ddl = reader.read(source.name, file, source.files[file], dialect)
-            result.routines.extend(s for s in ddl.statements if s.action == "routine")
+            routines = _routines_in(ddl.statements, source.schema)
+            result.routines.extend(routines)
             read.append((file, tuple(s for s in ddl.statements if s.action != "routine")))
-            result.gaps.extend(gap for s in ddl.statements if s.action == "routine" for gap in s.gaps)
+            result.gaps.extend(gap for s in routines for gap in s.gaps)
             made = sum(s.action in ("create", "like") for s in ddl.statements)
             result.create_tables_in_text += ddl.create_tables_in_text
             result.create_tables_read += made

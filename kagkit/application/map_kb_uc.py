@@ -8,7 +8,6 @@ server is missing, failed or was not asked), keeps its stored rows and gets no n
 from __future__ import annotations
 
 import hashlib
-import json
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
@@ -29,8 +28,7 @@ from kagkit.domain.code_map import (
     exclusion_entries, is_test_file,
 )
 from kagkit.domain.libraries import Libraries
-from kagkit.domain.model import Change, Rows, Source, canonical_json
-from kagkit.domain.node_id import evidence_by_key
+from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.qualified_name import around as above, last, without_types
 from kagkit.domain.row_hash import row_key_for_row
@@ -38,13 +36,12 @@ from kagkit.domain.signatures import one_per_name, stores
 from kagkit.domain.table_access import EITHER
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.route_map import SCREEN, Binding, Gap, MapConfig, Nameless, Route, SourceConfig, show_path
-from kagkit.domain.writer_rules import BEFORE, CALLER_UNKNOWN, MAX_CANDIDATES, attrs_of
+from kagkit.domain.writer_rules import CALLER_UNKNOWN, MAX_CANDIDATES, attrs_of
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 from kagkit.ports.route_map import NOIR, LibraryScan, Readings, RouteMapReader, RouteProgram, SourceTree, Wants
 
-from kagkit.application.gateway import apply_gateway_changes
 
 Pinned = Mapping[str, tuple[Source, str]]  # source name -> (source, the one commit this run reads)
 
@@ -547,6 +544,8 @@ class _Translator:
                 template=show_path(route.path),
                 exact=route.verb == SCREEN or (not route.read_by and (call.repo, call.base) in self.plan.reviewed),
                 said=call.said,
+                column=call.column,
+                waits=call.waits,
             ))
         for gap in self.found.gaps:
             if gap.side != "call" or gap.repo in self.failed:
@@ -775,7 +774,7 @@ class _Translator:
         open_calls = tuple(c for name, found in self.open_calls.items() if name not in self.failed for c in found)
         uses = tuple(
             MapUse(u.rel, self._written_in(u.repo, u.file, u.function, u.function_lines, u.line, max(u.line, u.line_end)), u.line, max(u.line, u.line_end),
-                   u.type, u.owner, u.name, u.attrs)
+                   u.type, u.owner, u.name, u.attrs, u.column, u.waits)
             for u in self.found.uses if u.repo not in self.failed
         )
         screens = tuple(
@@ -852,7 +851,7 @@ def _inputs(
     }
     routes = digest(tools((r.name, r.version, r.servers) for r in readers), dict(trees), config, *([] if holds_schedules(pack) else ["no schedules"]),
                     *([scan.version] if scan else []), *([[program.name, program.version]] if program else []),
-                    *([["route-relations", sorted({"guards", "same_value", "references"} & pack.rels.keys())]] if extra else []))
+                    *([["route-relations-2", sorted({"guards", "joined", "requests"} & pack.rels.keys())]] if extra else []))
     calls = ["receiver locations", tools((r.name, r.version, (r.server,)) for r in callers), *([] if holds_components(pack) else ["no components"]),
              *(["signatures"] if stores(pack) else [])]
 
@@ -934,8 +933,6 @@ def draw_map(
     written = write_map(
         fs, codec, pack, check_rows, vcs, adapter, drawn.map, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run
     )
-    if written.ok and not written.refused and not dry_run and extras is not None:
-        written = _store_route_extras(codec, dump_dir, pack, check_rows, found, drawn.map, written)
     write_s = round(max(0.0, timer() - write_started), 3) if timer is not None else 0.0
     timings = {name: {**parts, "write": write_s} for name, parts in found.timings.items()}
     gaps_by_source = dict(sorted(Counter(g.at.source for g in drawn.map.gaps).items()))
@@ -953,69 +950,18 @@ def draw_map(
 
 
 def _extra_map(mapped: CodeMap, found: RouteMap, pack: Pack) -> CodeMap:
-    joined = {(link.call.repo, link.call.file, link.call.line) for link in found.links}
     uses = []
     for use in mapped.uses:
         if use.type == "external_system" or use.rel in {"publishes", "consumes"}:
             spec = pack.rels.get(use.rel)
             if use.type not in pack.node_types or spec is None or not spec.allows(use.src.kind if use.src.qualname else "module", use.type):
                 continue
-        if use.type != "external_system" or (use.src.source, use.src.path, use.line) not in joined:
-            uses.append(use)
+        uses.append(use)
     extra = []
     indexed = {i.source for i in mapped.indexes}
-    if "module" in pack.node_types and (spec := pack.rels.get("same_value")) and spec.allows("module", "module"):
+    if "module" in pack.node_types and (spec := pack.rels.get("joined")) and spec.allows("module", "module"):
         for repo, left, one, right, other, same in found.copied:
             if same and repo in indexed:
-                extra.append(MapCall("same_value", CodePlace(repo, left, "", one, one), CodePlace(repo, right, "", other, other),
+                extra.append(MapCall("joined", CodePlace(repo, left, "", one, one), CodePlace(repo, right, "", other, other),
                                      one, one, copy=(left, one)))
     return replace(mapped, uses=tuple(uses), calls=(*mapped.calls, *extra))
-
-
-def _route_changes(rows: Rows, pack: Pack, found: RouteMap, indexed: set[str]) -> list[Change]:
-    proof = evidence_by_key(rows)
-    reviewed = {r["row_key"] for r in rows.table("review")}
-    nodes = {row["id"]: row for row in rows.table("node")}
-    changes: list[Change] = []
-    for edge in rows.table("edge"):
-        if edge["rel"] not in {"routes", "requests"} or edge["origin"] != "extract":
-            continue
-        key = row_key_for_row("edge", edge)
-        for evidence in proof.get(key, []):
-            source = evidence["source"]
-            if source not in indexed or evidence["seq"] != 1:
-                continue
-            at = json.loads(evidence["locator_json"])
-            if edge["rel"] == "routes" and at.get(BEFORE) and (spec := pack.rels.get("guards")):
-                start, end = nodes[edge["dst"]], nodes[edge["src"]]
-                if spec.allows(start["type"], end["type"]):
-                    guard = {**edge, "src": start["id"], "dst": end["id"], "rel": "guards"}
-                    guard_key = row_key_for_row("edge", guard)
-                    if rows.get("edge", (guard["src"], guard["rel"], guard["dst"])) is None:
-                        changes.extend((Change("upsert", "edge", guard), Change("upsert", "evidence", {**evidence, "row_key": guard_key})))
-            elif edge["rel"] == "requests" and key not in reviewed and edge["confidence"] != "confirmed" and (
-                source, at.get("path"), at.get("line")
-            ) in found.waits:
-                value = found.waits[source, at["path"], at["line"]]
-                if at.get("waits") != value:
-                    changes.append(Change("upsert", "evidence", {**evidence, "locator_json": canonical_json({**at, "waits": value})}))
-    return changes
-
-
-def _store_route_extras(
-    codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, found: RouteMap, mapped: CodeMap, outcome: MapOutcome,
-) -> MapOutcome:
-    if "guards" not in pack.rels and not found.waits:
-        return outcome
-    with codec.look(dump_dir) as look:
-        rows, mark = look.everything(), look.mark()
-    changes = _route_changes(rows, pack, found, {index.source for index in mapped.indexes})
-    if not changes:
-        return outcome
-    updated, result = apply_gateway_changes(rows, changes, pack, check_rows, by_tool=True)
-    if not result.ok:
-        return replace(outcome, ok=False, errors=(result.error,))
-    with codec.change(dump_dir) as unit:
-        unit.become(updated, of=mark)
-        refused = unit.keep()
-    return replace(outcome, refused=(*outcome.refused, *refused))

@@ -20,7 +20,7 @@ from kagkit.application.locking import locks_dumps
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_facts import SymbolFact
 from kagkit.domain.code_map import CodePlace
-from kagkit.domain.db_schema import Column, Place, Reference, Table, database_id, schema_id, table_id
+from kagkit.domain.db_schema import Column, Place, Reference, Statement, Table, database_id, schema_id, table_id
 from kagkit.domain.earlier_answers import Place as AnsweredPlace
 from kagkit.domain.earlier_answers import still_answered
 from kagkit.domain.grouping import holds_nothing
@@ -57,6 +57,8 @@ from kagkit.domain.writer_rules import CALLER_UNKNOWN, CONTRADICTED, FILLED, GAP
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 
 DB_TYPES = frozenset({"database", "schema", "table", "column"})
+ROUTINE_TYPES = frozenset({"procedure", "trigger"})
+_ROUTINE_RELS = frozenset({"reads", "writes", "calls", "references"})
 USE_RELS = frozenset({READ, *WRITES})
 SETTING = WRITES - {DELETE}  # a deleted row holds no value
 WHICH_CHANGE = (CREATE, UPDATE, DELETE)
@@ -92,6 +94,27 @@ class ReadSource:
     unread: frozenset[str] = frozenset()
 
 
+@dataclass(frozen=True)
+class Routine:
+    statement: Statement
+    database: str
+    schema: str
+    name: str
+
+    @property
+    def kind(self) -> str:
+        return "trigger" if self.statement.kind == "TRIGGER" else "procedure"
+
+    @property
+    def id(self) -> str:
+        at = self.statement.place
+        return new_id(self.kind, at.source, at.file, self.statement.name)
+
+    @property
+    def key(self) -> tuple[str, str, str]:
+        return self.database, self.schema, self.name
+
+
 @dataclass
 class DbFacts:
     tables: Sequence[Table] = ()
@@ -103,6 +126,7 @@ class DbFacts:
     sources: Mapping[str, ReadSource] = field(default_factory=dict)
     code_tables: Sequence[CodeTable] = ()
     values: Mapping[str, Sequence[ValueLink]] = field(default_factory=dict)  # source -> what its statements do with followed columns
+    routines: Sequence[Routine] = ()
     not_named: dict[str, NotNamed] = field(default_factory=dict)  # source -> its statements on the tables of followed columns
 
 
@@ -198,6 +222,37 @@ class _Drawer:
                 self._code_table(shown)
         for ref in self.facts.references:
             self._put("edge", {"src": ref.src, "rel": "references", "dst": ref.dst}, [self._at(ref.place)])
+
+    def routines(self) -> None:
+        routines = [r for r in self.facts.routines if r.kind in self.pack.node_types]
+        procedures: dict[tuple[str, str, str], set[str]] = {}
+        for routine in routines:
+            if routine.kind == "procedure":
+                procedures.setdefault(routine.key, set()).add(routine.id)
+        tables = {t.key: t.id for t in self.facts.tables}
+        for routine in routines:
+            statement = routine.statement
+            attrs = {"database": routine.database, "schema": routine.schema}
+            if routine.kind == "trigger":
+                if statement.table is None:
+                    continue
+                attrs["table"] = statement.table.name
+                if statement.timing:
+                    attrs["timing"] = statement.timing
+            proof = [self._at(statement.place)]
+            self._node(routine.id, routine.kind, routine.name, f"{statement.kind} {statement.name}", attrs, proof)
+            for rel, names, target_type in (("reads", statement.reads, "table"),
+                                            ("writes", statement.writes, "table"),
+                                            ("calls", statement.calls, "procedure")):
+                spec = self.pack.rels.get(rel)
+                if spec is None or not spec.allows(routine.kind, target_type):
+                    continue
+                for name in sorted(names):
+                    schema, _, label = name.rpartition(".")
+                    key = routine.database, schema or routine.schema, label
+                    matches = procedures.get(key, set()) if rel == "calls" else {tables[key]} if key in tables else set()
+                    if len(matches) == 1:
+                        self._put("edge", {"src": routine.id, "rel": rel, "dst": next(iter(matches))}, proof)
 
     def _table(self, table: Table) -> None:
         proof = [self._at(p) for p in dict.fromkeys([table.place, *table.changed_at])]
@@ -523,15 +578,22 @@ class _Merge:
                 self.changes.append(Change("upsert", "node", {**row, "attrs_json": canonical_json({**attrs, "state": state})}))
         return gone
 
+    def _definition_scope(self, key: str, table: str, row: dict[str, Any]) -> bool:
+        if table == "node":
+            return row["type"] in DB_TYPES | ROUTINE_TYPES and self._in_scope(
+                key, is_code_row(row) or attrs_of(row).get("database") == UNKNOWN)
+        start = self.stored.get(f"node:{row['src']}")
+        if start and start[1]["type"] in ROUTINE_TYPES:
+            return row["rel"] in _ROUTINE_RELS and self._in_scope(key, False)
+        return row["rel"] in DB_RELS and self._in_scope(key, row["rel"] in USE_RELS | VALUE_RELS)
+
     def clear(self) -> None:
         """Delete rows that were not found again, unless a review or another row needs them."""
         gone = self._old_gaps()
         old = {
             key for key, (table, row) in self.stored.items()
             if key not in self.drawn and key not in self.kept and row["origin"] == "extract" and not (table == "edge" and is_edge_of_items(row))
-            and (row["rel"] in DB_RELS if table == "edge" else row["type"] in DB_TYPES)
-            and self._in_scope(key, is_code_row(row) or attrs_of(row).get("database") == UNKNOWN
-                               or table == "edge" and row["rel"] in USE_RELS | VALUE_RELS)
+            and self._definition_scope(key, table, row)
         }
         kept = old & self.reviewed
         used = {
@@ -688,7 +750,7 @@ def write_db(
         return DbOutcome(False, (MOVE,))
     sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(rows.table("source"))}
     cited: dict[str, set[str]] = {}
-    for place in [*facts.schemas.values(), *(p for t in facts.tables for p in (t.place, *t.changed_at, *(c.place for c in t.columns)))]:
+    for place in [*facts.schemas.values(), *(r.statement.place for r in facts.routines), *(p for t in facts.tables for p in (t.place, *t.changed_at, *(c.place for c in t.columns)))]:
         cited.setdefault(place.source, set()).add(place.file)
     for source in facts.sources:
         spots = [x.access.spot for x in facts.links.get(source, ())] + [g.spot for g in facts.gaps.get(source, ())]
@@ -699,6 +761,7 @@ def write_db(
     drawer = _Drawer(sources, facts, adapter, pack)
     try:
         drawer.database()
+        drawer.routines()
         drawer.uses()
         drawer.values()
         drawer.gaps()
