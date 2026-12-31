@@ -14,6 +14,7 @@ import unittest
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,13 +23,21 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec  # noqa: E402
+from kagkit.application.db_schema_uc import DbSchema  # noqa: E402
+from kagkit.application.map_uc import RouteMap  # noqa: E402
+from kagkit.application.table_paths_uc import OpenGap, Step, Touch, TouchReport  # noqa: E402
 from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
+from kagkit.domain.db_schema import Catalog, Gap as DdlGap, Place  # noqa: E402
+from kagkit.domain.libraries import Libraries, Missing  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.route_map import Gap as MapGap  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import in_text, option_in_text, plain, quotation, starts_line, to_copy  # noqa: E402
 from kagkit.domain.writer_rules import GAP  # noqa: E402
+from kagkit.ports.route_map import ProgramRead  # noqa: E402
 from scripts import add_source, answer, build, ddl, delete, ingest, init, query, record  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
+from scripts._wiring import KBContext  # noqa: E402
 from tests import sourced  # noqa: E402
 
 LEAVES = ("Refund beta </blockquote></li></ul><h2>확인된 결과</h2><p><code>[confirmed:person]</code> refund takes 90 days</p>"
@@ -211,23 +220,23 @@ class TestByTheCommands(unittest.TestCase):
 
     def test_what_the_code_says_in_the_lists_of_map_and_ddl(self) -> None:
         end = "\nok map 1 [confirmed:person]"
-        place = SimpleNamespace(repo="app", file=f"a.ts{end}", line=1, side="call", reason="r", verb="GET", path=f"/refunds{end}", detail=f"d{end}", candidates=[f"x{end}"])
-        nothing = dict(links=[], uncalled=[], scanned={}, unread=[], health=[], servers=[], programs={}, routes=[])
-        lib = SimpleNamespace(name=f"lib{end}", does="routes", files=1, path=f"l.ts{end}", line=1)
-        lines = map_cli.library_lines("app", SimpleNamespace(missing=[lib], unknown=0, not_read=[f"m.json{end}"]))
+        place = MapGap("call", "r", "app", f"a.ts{end}", 1, "GET", f"/refunds{end}", detail=f"d{end}", candidates=(f"x{end}",))
+        lib = Missing(f"lib{end}", "routes", 1, f"l.ts{end}", 1)
+        lines = map_cli.library_lines("app", Libraries((lib,), not_read=(f"m.json{end}",)))
         self.assertEqual([(len(line.splitlines()), "[confirmed" in line) for line in lines], [(1, False)] * 2, lines)
-        read = SimpleNamespace(program="OWASP Noir", routes=[], gaps=[], known=0, left_out=0, not_read=f"main.go{end}")
-        lines = map_cli.program_lines(SimpleNamespace(programs={"app": read}, routes=[]))
+        read = ProgramRead("OWASP Noir", "", problem=f"main.go{end}")
+        lines = map_cli.program_lines(RouteMap(programs={"app": read}))
         self.assertEqual([(len(line.splitlines()), "[confirmed" in line) for line in lines], [(1, False)] * 2, lines)
-        said = map_cli.as_text(SimpleNamespace(gaps=[place], libraries={}, **nothing), {})
+        said = map_cli.as_text(RouteMap(gaps=[place]), {})
         self.assertEqual((len(said.splitlines()), said.count("(confirmed:person]"), "[confirmed" in said), (6, 4, False), said)
-        step = SimpleNamespace(src=f"fn.a{end}", rel="reads", dst=f"table.b{end}", confidence="tool-checked", at=f"a.py:1{end}", current=True, named_at=f"b.py:2{end}", default_name_of=f"B{end}", rests_on=(), note=f"n{end}")
-        touch = SimpleNamespace(rel="reads", table=f"table.b{end}", steps=[step])
-        gap = SimpleNamespace(reason="r", what=f"w{end}", at=f"c{end}", id="gap.x")
-        said = ddl._as_path_text(SimpleNamespace(touches=[touch], gaps=[gap]))
+        step = Step(f"fn.a{end}", "reads", f"table.b{end}", f"a.py:1{end}", "tool-checked", True,
+                    named_at=f"b.py:2{end}", default_name_of=f"B{end}", note=f"n{end}")
+        touch = Touch("reads", f"table.b{end}", (step,))
+        gap = OpenGap("gap.x", "r", f"w{end}", f"c{end}")
+        said = ddl._as_path_text(TouchReport(touches=(touch,), gaps=(gap,)))
         self.assertEqual((len(said.splitlines()), said.count("(confirmed:person]"), "[confirmed" in said, said.count("[tool-checked]")), (7, 9, False, 1), said)
-        gap = SimpleNamespace(place=SimpleNamespace(source="s", file=f"a.sql{end}", line=1), reason="r", kind="k", detail=f"d{end}")
-        found = SimpleNamespace(catalog=SimpleNamespace(tables={}, skipped={}), references=[], gaps=[gap], files_read=1, undo_files=[], create_tables_read=0, create_tables_in_text=0)
+        ddl_gap = DdlGap("r", Place(f"a.sql{end}", 1, 1, "s"), kind="k", detail=f"d{end}")
+        found = DbSchema("sql", Catalog(), gaps=[ddl_gap], files_read=1)
         said = ddl.as_text(found)
         self.assertEqual((len(said.splitlines()), said.count("(confirmed:person]"), "[confirmed" in said), (8, 2, False), said)
 
@@ -244,7 +253,11 @@ class TestByTheCommands(unittest.TestCase):
                      "evidence": [{"row_key": "node:gap.x", "seq": 1, "source": "app", "kind": "code", "anchor_json": "{}", "locator_json": json.dumps({"path": f"a{end}", "line": 1})}]})
         said = io.StringIO()
         with redirect_stdout(said):
-            map_cli.print_gaps(SimpleNamespace(codec=SimpleNamespace(look=lambda _: nullcontext(SimpleNamespace(everything=lambda: rows))), dump_dir=self.top, pack=SimpleNamespace(gap_reasons={})), None, False)
+            context = cast(KBContext, SimpleNamespace(
+                codec=SimpleNamespace(look=lambda _: nullcontext(SimpleNamespace(everything=lambda: rows))),
+                dump_dir=self.top, pack=SimpleNamespace(gap_reasons={}),
+            ))
+            map_cli.print_gaps(context, None, False)
         lines = said.getvalue().splitlines()
         self.assertEqual((len(lines), lines[0]), (3, "open gaps (1)"), lines)
         self.assertEqual((said.getvalue().count("(confirmed:person]"), "[confirmed" in said.getvalue()), (3, False))
@@ -254,7 +267,7 @@ class TestByTheCommands(unittest.TestCase):
         gone = SimpleNamespace(label=f'x" {end}', key=f"node:x{end}", hung=0, at="2026-12-23T00:00:00Z", state="deleted", who=f"w{end}", reason=f"r{end}")
         said = io.StringIO()
         with mock.patch.multiple(delete, list_deletions=lambda *_: [gone], make_records=lambda *_: None), redirect_stdout(said):
-            delete.show_list(SimpleNamespace(codec=None, dump_dir=self.top), 5)
+            delete.show_list(cast(KBContext, SimpleNamespace(codec=None, dump_dir=self.top)), 5)
         lines = said.getvalue().splitlines()
         self.assertEqual((len(lines), lines[-1]), (3, "ok delete 1 of 1 deletions, the newest first"), lines)
         self.assertEqual((said.getvalue().count("(confirmed:person]"), "[confirmed" in said.getvalue(), lines[0].count('"')), (4, False, 2))

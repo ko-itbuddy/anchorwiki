@@ -48,7 +48,7 @@ class AtlassianMcp:
         self._begin()
         answer = self._request("tools/call", {"name": tool, "arguments": arguments})
         if answer.get("isError"):
-            raise ServiceRefused(0, f"{tool} was refused: the ticket or page is not there, or this account may not read it")
+            raise ServiceRefused(0, f"{tool} was refused: the ticket or page is not there, or this account may not read it. {TOKEN_WAY}")
         return answer
 
     def tools(self) -> list[dict[str, Any]]:
@@ -81,6 +81,8 @@ class AtlassianMcp:
         if "error" in answer or not isinstance(answer.get("result"), dict):
             fault = answer.get("error")
             code = fault.get("code") if isinstance(fault, dict) else None
+            if code in (401, 403):
+                raise self._refused(code)
             raise ServiceRefused(0, f"the server refused {method} ({code if isinstance(code, int) else 'no number'})")
         return answer["result"]
 

@@ -173,6 +173,10 @@ class AtlassianSignIn:
             self._keys().delete(ACCOUNT)
         return old is not None, old is not None and self._revoke(old)
 
+    def has_credentials(self) -> bool:
+        """Whether a sign-in is stored, without renewing it or calling Atlassian."""
+        return self._read() is not None
+
     def access(self, refused: str = "") -> str:
         """A token that is good for a request now. `refused` is one that the server did not take."""
         with self._alone():
@@ -186,6 +190,8 @@ class AtlassianSignIn:
             try:
                 answer = self._token(now.token_url, {"grant_type": "refresh_token", "refresh_token": now.refresh, "client_id": now.client})
             except _Refused as exc:
+                if exc.code in (401, 403) and exc.word not in _ENDED:
+                    raise NotSetUp(f"Atlassian refused to renew the sign-in ({exc}). Sign in again: {LOGIN}. {TOKEN_WAY}") from None
                 if exc.word not in _ENDED:
                     raise SignInFailed(f"the sign-in could not be renewed, the server answered {exc}: try again later") from None
                 self._keys().delete(ACCOUNT)
@@ -198,7 +204,7 @@ class AtlassianSignIn:
 
     @staticmethod
     def _over() -> NotSetUp:
-        return NotSetUp(f"the sign-in to Atlassian has ended, as it does after some time without use. Sign in again: {LOGIN}")
+        return NotSetUp(f"the sign-in to Atlassian has ended, as it does after some time without use. Sign in again: {LOGIN}. {TOKEN_WAY}")
 
     def _keys(self) -> KeyStorePort:
         if self._store is None:

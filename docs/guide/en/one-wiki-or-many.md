@@ -92,4 +92,6 @@ Separate per-project wikis do not stay isolated. You can link an item in your wi
 
 Links work across GitHub, GitLab, and self-hosted Git hosts using your local `anc peers` list and each wiki's unique `kb.id`. Two different wikis sharing the same name are distinguished with `--as <alias>`, and renames keep existing links intact.
 
-Full details are in [Linking items across KBs](../../reference.md#다른-kb의-항목과-잇기) (Korean).
+Full details are in [Linking items across KBs][reference-다른-kb의-항목과-잇기] (Korean).
+
+[reference-다른-kb의-항목과-잇기]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#다른-kb의-항목과-잇기

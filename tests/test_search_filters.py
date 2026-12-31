@@ -11,6 +11,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 for entry in (str(ROOT), str(ROOT / "tests")):
@@ -18,13 +19,14 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-import test_leads  # noqa: E402
-from hosted import accept_places  # noqa: E402
-from asking import decisions_in  # noqa: E402
+from tests.hosted import accept_places  # noqa: E402
+from tests.asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
+from tests.test_filters import POLICY_FIELDS  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.application.fetch_uc import STAMP_REL  # noqa: E402
 from kagkit.application.query_uc import NOTHING, QueryOutcome, execute_query  # noqa: E402
 from kagkit.domain.decision import QUOTE_CHANGED, standing  # noqa: E402
 from kagkit.domain.filters import FilterError, Page, Where, read_where  # noqa: E402
@@ -33,7 +35,7 @@ from kagkit.domain.model import PERSON, Rows  # noqa: E402
 from kagkit.domain.pack_schema import FieldSpec  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
 from scripts import answer, build, fetch, query  # noqa: E402
-from test_leads import PACK, said, small_kb  # noqa: E402
+from tests.test_leads import PACK, said, small_kb  # noqa: E402
 
 LIBRARY = ROOT / "examples" / "town-library"
 FIELDS = {name: FieldSpec(name, kind, required=False) for name, kind in {"size": "int", "due": "date", "open": "bool", "team": "text"}.items()}
@@ -41,18 +43,23 @@ WORK = replace(PACK, node_types={**PACK.node_types, "option": replace(PACK.node_
 
 
 def work(rows: Rows, node: str, **attrs: object) -> None:
-    rows.upsert("node", {**rows.get("node", (node,)), "type": "option", "attrs_json": json.dumps(attrs)})
+    row = rows.get("node", (node,))
+    assert row is not None
+    rows.upsert("node", {**row, "type": "option", "attrs_json": json.dumps(attrs)})
 
 
 def decision(rows: Rows, node: str, state: str) -> None:
+    row = rows.get("node", (node,))
+    assert row is not None
     attrs = {"state": state, "question": "q", "owner": "o", "default": "none"}
     if state == "valid":
         attrs |= {"decided_on": "2026-01-02", "decided_by": "o"}
-    rows.upsert("node", {**rows.get("node", (node,)), "type": "decision", "attrs_json": json.dumps(attrs)})
+    rows.upsert("node", {**row, "type": "decision", "attrs_json": json.dumps(attrs)})
 
 
 def review(rows: Rows, node: str, verdict: str, by: str = "v1") -> None:
     row = rows.get("node", (node,))
+    assert row is not None
     rows.upsert("review", {
         "row_key": f"node:{node}", "round": 1, "verdict": verdict, "row_sha256": compute_row_sha256("node", row, []), "reason": "r",
         "reviewer_checklist_version": by, "reviewed_at": "2026-01-01T00:00:00+00:00",
@@ -65,7 +72,10 @@ def docs(rows: Rows) -> None:
 
 class SearchFiltersTest(unittest.TestCase):
     def setUp(self) -> None:
-        test_leads.LeadsTest.setUp(self)
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        stamp = self.folder / STAMP_REL
+        stamp.parent.mkdir()
+        stamp.write_text(json.dumps({"docs": SystemClock().now().isoformat()}), encoding="utf-8")
 
     def ask(self, rows: Rows, where: Where, text: str = "gizmo", plan: QueryPlan | None = None, page: Page | None = None) -> QueryOutcome:
         store = SqliteStore(str(self.folder / "index.sqlite"))
@@ -76,7 +86,7 @@ class SearchFiltersTest(unittest.TestCase):
             dump_dir=str(self.folder), check_store_fresh=False, question=text, plan=plan, where=where, page=page,
         )
 
-    def ids(self, rows: Rows, **given: object) -> str:
+    def ids(self, rows: Rows, **given: Any) -> str:
         done = self.ask(rows, read_where(WORK, **given))
         self.assertTrue(done.ok, done.errors)
         return "".join(sorted(n["id"][-1] for n in done.bundle["s1"]["items"]))
@@ -112,7 +122,9 @@ class SearchFiltersTest(unittest.TestCase):
         work(rows, "rule.a", size=9, due="2026-01-31", open=True, team="Ops East")
         work(rows, "rule.b", size=10, due="2026-02-01", open=False, team="sales")
         work(rows, "rule.c")
-        rows.upsert("node", {**rows.get("node", ("rule.d",)), "confidence": "confirmed"})
+        row = rows.get("node", ("rule.d",))
+        assert row is not None
+        rows.upsert("node", {**row, "confidence": "confirmed"})
         for node, verdict, by in (("a", "pass", "v1"), ("b", "pass", PERSON), ("c", "unresolved", "v1")):
             review(rows, f"rule.{node}", verdict, by)
         docs(rows)
@@ -258,7 +270,7 @@ class FilterCommandsTest(unittest.TestCase):
     def test_both_commands_refuse_a_mistake_with_2(self) -> None:
         for command in (query, answer):
             for args, message in (
-                (("--where", "since > 1"), "unknown field 'since'; there are: effective_from, number, owner_team"),
+                (("--where", "since > 1"), f"unknown field 'since'; there are: {POLICY_FIELDS}"),
                 (("--source", "x"), "unknown source 'x'; there are: "), (("--state", "open"), "this pack has none"), (("--in-force",), "this pack has none"),
             ):
                 with self.subTest(command=command.__name__, args=args):

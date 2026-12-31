@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import base64
 import os
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
 from kagkit.adapters.connectors._cloud import CloudDoor
-from kagkit.adapters.connectors._http import BytesGetter, JsonGetter, NotSetUp, default_get_bytes, default_get_json
+from kagkit.adapters.connectors._http import BytesGetter, JsonGetter, NotSetUp, default_get_bytes, default_get_json, same_origin
+from kagkit.adapters.connectors.atlassian_mcp import AtlassianMcp
+from kagkit.adapters.connectors.atlassian_sign_in import TOKEN_WAY
+from kagkit.domain.tool_output import tool_payload
 from kagkit.ports.protocols import BinaryAssetCachePort
 
 
@@ -26,6 +30,8 @@ class AtlassianConnector:
         http_get_json: JsonGetter | None = None,
         http_get_bytes: BytesGetter | None = None,
         image_cache: BinaryAssetCachePort | None = None,
+        mcp: AtlassianMcp | None = None,
+        cloud_id: str = "",
     ) -> None:
         self._base_url = base_url
         self._token = token
@@ -34,8 +40,46 @@ class AtlassianConnector:
         self._get_bytes = http_get_bytes or default_get_bytes
         self._door = CloudDoor(self.kind, self._get_json, self._get_bytes)
         self._cache: BinaryAssetCachePort | None = image_cache
+        self._mcp = None if (token if token is not None else os.environ.get(f"{self.kind.upper()}_TOKEN")) else mcp
+        self._cloud_id = cloud_id
+        self._sites: list[Any] | None = None
+        if self._mcp is not None:
+            self.reader = f"{self.reader}-mcp"
         self.left_out: tuple[str, ...] = ()
         self.answer: dict[str, Any] = {}
+
+    reader: str
+
+    def _mcp_call(self, target: dict[str, Any], tool: str, **arguments: Any) -> dict[str, Any]:
+        assert self._mcp is not None
+        return tool_payload(self._mcp.call(tool, {"cloudId": self._site_id(target), **arguments}), complete=False)
+
+    def _site_id(self, target: dict[str, Any]) -> str:
+        if self._cloud_id:
+            return self._cloud_id
+        assert self._mcp is not None
+        if self._sites is None:
+            raw = tool_payload(self._mcp.call("getAccessibleAtlassianResources", {}), allow_list=True)
+            sites = raw.get("resources", raw.get("results"))
+            if not isinstance(sites, list):
+                raise ValueError("Atlassian did not return an accessible site list")
+            self._sites = sites
+        url = str(target.get("origin_url") or self._base_url or os.environ.get(f"{self.kind.upper()}_BASE_URL") or "")
+        ids = {
+            str(site.get("id") or site.get("cloudId"))
+            for site in self._sites if isinstance(site, dict) and (site.get("id") or site.get("cloudId"))
+            and url and same_origin(str(site.get("url") or ""), url)
+        }
+        if len(ids) != 1:
+            raise NotSetUp(f"no single signed-in Atlassian site matches the address. Supply a full site URL. {TOKEN_WAY}")
+        return ids.pop()
+
+    def _mcp_base(self, target: dict[str, Any]) -> str:
+        url = str(target.get("origin_url") or self._base_url or os.environ.get(f"{self.kind.upper()}_BASE_URL") or "")
+        place = urllib.parse.urlsplit(url)
+        if not place.hostname or place.scheme not in ("http", "https"):
+            raise NotSetUp(f"the Atlassian reader needs the full site URL or its base URL. {TOKEN_WAY}")
+        return f"{place.scheme}://{place.netloc}" + ("/wiki" if self.kind == "confluence" else "")
 
     def _resolve_base_url(self) -> str:
         name = self.kind.upper()

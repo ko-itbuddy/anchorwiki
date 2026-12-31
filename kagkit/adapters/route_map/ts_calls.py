@@ -1235,16 +1235,25 @@ def enclosing_function(call: Ref) -> tuple[str, Lines]:
     return ".".join(reversed(names)), where
 
 
+def _site_property(node: Node) -> Node | None:
+    function = _function(node)
+    return child(function, "property") if function is not None and function.type == "member_expression" else None
+
+
+def _site_position(call: Ref) -> tuple[int, int]:
+    prop = _site_property(call.node)
+    target = prop if prop is not None else call.node
+    return line(target), target.start_point.column
+
+
 def _site_line(call: Ref) -> int:
-    function = _function(call.node)
-    if function is not None and function.type == "member_expression":
-        return line(child(function, "property"))
-    return line(call.node)
+    return _site_position(call)[0]
 
 
 def _finish(project: Project, repo: str, request: Request) -> Call | Gap:
     site, client = request.site, request.client
-    where = (repo, site.file, _site_line(site))
+    site_line, site_column = _site_position(site)
+    where = (repo, site.file, site_line)
     function, function_lines = enclosing_function(site)
     line_end = lines(site.node)[1]
     verb = ""
@@ -1264,7 +1273,7 @@ def _finish(project: Project, repo: str, request: Request) -> Call | Gap:
         return Gap("call", error.reason, *where, verb, "", error.detail, line_end=line_end,
                    function=function, function_lines=function_lines)
     return Call(*where, verb, path, front, function, request.via, line_end, function_lines,
-                env_base=bool(env and front == env))
+                env_base=bool(env and front == env), column=site_column)
 
 
 def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) -> None:

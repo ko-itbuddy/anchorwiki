@@ -35,6 +35,7 @@ from kagkit.ports.path_history import PathHistory
 from kagkit.ports.protocols import Clock, DumpCodec, RowChecker, VersionControl, WorkspaceFS
 
 GONE = "the document is gone"  # the reason of a deletion by this module: only those come back by themselves
+MAX_DOC_BYTES = 2 * 1024 * 1024
 MANY = 5  # so many documents of one source, and more than half of them, do not go without a word
 
 Row = dict[str, Any]
@@ -313,13 +314,18 @@ def _delete(codec: DumpCodec, clock: Clock, pack: Pack, documents: Mapping[Place
 # ---- the rows of the text --------------------------------------------------------------------------
 
 
-def draw_documents(fs: WorkspaceFS, pack: Pack, vcs: VersionControl, rows: Rows, *, kb_dir: str) -> tuple[Rows, int, int]:
+def draw_documents(
+    fs: WorkspaceFS, pack: Pack, vcs: VersionControl, rows: Rows, *, kb_dir: str,
+    observe: Callable[[Source, str, str, Mapping[str, Row]], None] | None = None,
+    listed: dict[str, set[str]] | None = None,
+) -> tuple[Rows, int, int]:
     """(`rows` with a row for each document that has passages and with what the documents name, documents, relations).
 
     Every document of the KB is looked at, not only those of the sources that changed: what one names may be new
     in another source. A text that is not stored, for whatever reason, says nothing here.
     """
-    sources = _doc_sources(rows, pack) if DOCUMENT in pack.node_types else []
+    keeps_documents = DOCUMENT in pack.node_types
+    sources = _doc_sources(rows, pack) if keeps_documents or observe is not None else []
     if not sources:
         return rows, 0, 0
     away = set(folders_away(fs, sources, kb_dir, rows.table))
@@ -333,21 +339,31 @@ def draw_documents(fs: WorkspaceFS, pack: Pack, vcs: VersionControl, rows: Rows,
     places: dict[str, set[str]] = {}
     for raw in sources:
         name = str(raw["name"])
-        stored = chunks.get(name, {})
-        if name in away or not stored:
+        stored = chunks.get(name, {}) if keeps_documents else {}
+        if name in away or (not stored and observe is None):
             continue
         src = resolve_source(raw, kb_dir, fs)
         folder = src.location.replace("\\", "/")
         try:
             files = vcs.list_files(src, sha := vcs.head(src))
+            if listed is not None and not vcs.closed_folders(src):
+                listed[name] = {in_the_cloud(f) or f for f in files}
         except (OSError, RuntimeError, ValueError):
             continue
-        if files == [folder.rpartition("/")[2]] and not fs.exists(fs.join_path(src.location, files[0])):  # the source is this one file
+        if files == [folder.rpartition("/")[2]] and not fs.exists(fs.join_path(src.location, files[0])):
             folder = folder.rpartition("/")[0]
         with_text = {_cited(c)[1] for c in stored.values()}
-        for path in (f for f in files if f in with_text):
+        for path in files:
+            inspect = observe is not None and path.lower().endswith((".md", ".markdown", ".mdown", ".mkd"))
+            if not inspect and path not in with_text:
+                continue
             try:
-                text, digest = vcs.show(src, sha, path), vcs.blob_sha(src, sha, path)
+                text = vcs.show(src, sha, path)
+                if inspect and observe is not None and len(text) <= MAX_DOC_BYTES and len(text.encode("utf-8")) <= MAX_DOC_BYTES:
+                    observe(src, path, text, stored)
+                if path not in with_text:
+                    continue
+                digest = vcs.blob_sha(src, sha, path)
             except (OSError, RuntimeError, ValueError):
                 continue
             blocks = [b for b in blocks_of(name, path, text, titles_only=src.settings.get("mode") == TITLES_MODE) if b.chunk_id in stored]
@@ -366,7 +382,7 @@ def draw_documents(fs: WorkspaceFS, pack: Pack, vcs: VersionControl, rows: Rows,
     edges = {row_key_for_row("edge", e): e for e in rows.table("edge")}
     said, before = 0, dict[str, list[str]]()
     for key, edge in edges.items():
-        if key not in reviewed and is_mention("edge", edge):
+        if key not in reviewed and is_mention("edge", edge) and len(evidence.get(key, [])) <= 1:
             before.setdefault(str(edge["src"]), []).append(key)
     for nid, folder, kind, chunked in texts:
         now: dict[str, tuple[Row, Row]] = {}

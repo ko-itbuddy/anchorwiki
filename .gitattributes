@@ -15,5 +15,17 @@
 /CHANGELOG.md export-ignore
 /scripts/release_notes.py export-ignore
 /agent-src/maintainer export-ignore
+# Contributor guides and extended reference are available in the source repository.
+/CONTRIBUTING.md export-ignore
+/docs/contributing export-ignore
+/docs/i18n/CONTRIBUTING.en.md export-ignore
+/docs/tips-for-contributors.md export-ignore
+/docs/i18n/tips-for-contributors.en.md export-ignore
+/docs/reference.md export-ignore
+/docs/architecture.md export-ignore
+/docs/conventions.md export-ignore
+/docs/grouper.md export-ignore
+/docs/rag-vs-cag-vs-kag.md export-ignore
+/docs/why-peewee.md export-ignore
 # The large drawing is for reading on GitHub.
 /docs/diagrams/kag-architecture.html export-ignore

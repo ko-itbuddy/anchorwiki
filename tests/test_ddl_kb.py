@@ -26,6 +26,7 @@ from kagkit.adapters.table_access.java_types import JavaType  # noqa: E402
 from kagkit.application import db_write_uc  # noqa: E402
 from kagkit.application.group_uc import run_grouping  # noqa: E402
 from kagkit.domain.grouping import Group  # noqa: E402
+from kagkit.domain.pack_schema import FieldSpec, NodeTypeSpec, Pack  # noqa: E402
 from kagkit.domain.qualified_name import without_types  # noqa: E402
 from kagkit.domain.table_access import direction  # noqa: E402
 from kagkit.domain.table_paths import reach  # noqa: E402
@@ -35,9 +36,9 @@ from kagkit.domain.design_unit import DesignUnitSpec, render_unit_markdown  # no
 from scripts import add_source, answer, build, check, ddl, extract, fetch, ingest, init, query, record, review, update  # noqa: E402
 from scripts import pack as pack_script  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
-from test_map_kb import CLOCK, run  # noqa: E402
-from test_map_write import commit, git  # noqa: E402
-from test_table_access import needs_parsers  # noqa: E402
+from tests.test_map_kb import CLOCK, run  # noqa: E402
+from tests.test_map_write import commit, git  # noqa: E402
+from tests.test_table_access import needs_parsers  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402
 from tests.test_lookups_use_an_index import Watch  # noqa: E402
 from tests.test_what_breaks import Near  # noqa: E402
@@ -114,8 +115,25 @@ class TestReach(unittest.TestCase):
         self.assertEqual((list(found), visited), ([("updates", "t")], {"a", "b"}))
 
 
+def _with_routines(pack: Pack) -> Pack:
+    procedure = {"database": FieldSpec("database", "text"), "schema": FieldSpec("schema", "text")}
+    trigger = {**procedure, "table": FieldSpec("table", "text"), "timing": FieldSpec("timing", "text", required=False)}
+    nodes = {**pack.node_types, "procedure": NodeTypeSpec("procedure", "procedure", procedure, writer="tool"),
+             "trigger": NodeTypeSpec("trigger", "trigger", trigger, writer="tool")}
+    rels = {**pack.rels}
+    for rel in ("reads", "writes", "calls"):
+        spec = rels[rel]
+        rels[rel] = replace(spec, src=(*spec.src, "procedure", "trigger"),
+                            dst=(*spec.dst, "procedure") if rel == "calls" else spec.dst)
+    code = pack.evidence_kinds["code"]
+    kinds = {**pack.evidence_kinds, "code": replace(code, node_types=(*code.node_types, "procedure", "trigger"))}
+    return replace(pack, node_types=nodes, rels=rels, evidence_kinds=kinds)
+
+
 @needs_parsers
 class TestTablesInKb(unittest.TestCase):
+    template: Path
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.template = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
@@ -151,6 +169,57 @@ class TestTablesInKb(unittest.TestCase):
 
     def bytes(self) -> dict[str, bytes]:
         return {p.name: p.read_bytes() for p in (self.kb / "dumps").iterdir()}
+
+    def test_routines_validate_with_index_and_are_retired(self) -> None:
+        self.ddl()
+        baseline = self.bytes()
+        sql = ("DELIMITER //\nCREATE PROCEDURE helper() BEGIN SELECT id FROM orders; END//\n"
+               "CREATE PROCEDURE refresh_orders() BEGIN INSERT INTO orders (id) SELECT order_id "
+               "FROM order_item; CALL helper(); END//\n"
+               "CREATE TRIGGER orders_event AFTER INSERT ON orders FOR EACH ROW BEGIN CALL helper(); END//\n")
+        commit(self.root / "db", {"V2__routines.sql": sql})
+        load = ddl.load_kb_context
+
+        def context(path: str, *, reject: bool):
+            ctx = load(path)
+            if "procedure" not in ctx.pack.node_types:
+                pack = _with_routines(ctx.pack)
+                ctx = replace(ctx, pack=pack, codec=WikiCodec(pack=pack))
+            if reject:
+                def check_rows(rows, pack):
+                    faults = faults_of(rows, pack)
+                    if any(node["type"] == "procedure" for node in rows.table("node")):
+                        faults.append("routine rejected by test")
+                    return faults
+                ctx = replace(ctx, check_rows=check_rows)
+            return ctx
+
+        with mock.patch.object(ddl, "load_kb_context", side_effect=lambda path: context(path, reject=True)):
+            variants: tuple[tuple[str, ...], ...] = (("--dry-run",), ())
+            for args in variants:
+                self.assertIn("routine rejected by test", self.ddl(*args, code=1))
+                self.assertEqual(self.bytes(), baseline)
+        with mock.patch.object(ddl, "load_kb_context", side_effect=lambda path: context(path, reject=False)):
+            self.ddl()
+            routines = {n["label"]: n for n in self.rows().table("node") if n["type"] in {"procedure", "trigger"}}
+            self.assertEqual(set(routines), {"helper", "refresh_orders", "orders_event"})
+            for label, node in routines.items():
+                self.assertTrue(node["summary"])
+                attrs = {"database": "db", "schema": "shop"}
+                if label == "orders_event":
+                    attrs.update(table="orders", timing="AFTER")
+                self.assertEqual(attrs_of(node), attrs)
+            ids = {n["id"] for n in routines.values()}
+            edges = {(e["src"], e["rel"], e["dst"]) for e in self.rows().table("edge") if e["src"] in ids}
+            helper, refresh, trigger = (routines[label]["id"] for label in ("helper", "refresh_orders", "orders_event"))
+            self.assertEqual(edges, {(helper, "reads", "table.db/shop/orders"), (refresh, "writes", "table.db/shop/orders"),
+                                     (refresh, "reads", "table.db/shop/order_item"),
+                                     (refresh, "calls", helper), (trigger, "calls", helper)})
+            git(self.root / "db", "rm", "V2__routines.sql")
+            git(self.root / "db", "commit", "-m", "remove routines")
+            self.ddl()
+            self.assertFalse(any(n["id"] in ids for n in self.rows().table("node")))
+            self.assertFalse(any(e["src"] in ids or e["dst"] in ids for e in self.rows().table("edge")))
 
     def edges(self, *rels: str) -> dict[tuple[str, str, str], str]:
         return {(e["src"], e["rel"], e["dst"]): e["confidence"] for e in self.rows().table("edge") if e["rel"] in rels}
@@ -578,7 +647,9 @@ COMMENT ON TABLE orders IS 'what was sold';
     def drawn(self) -> int:
         """How many relations of tools the map counts."""
         said = run(map_cli.main, "--status", "--kb", str(self.kb))[1]
-        return int(re.search(r"^relations drawn by tool=(\d+)", said, re.M)[1])
+        found = re.search(r"^relations drawn by tool=(\d+)", said, re.M)
+        assert found is not None, said
+        return int(found[1])
 
     def shown(self, src: str, dst: str) -> dict[str, str]:
         """The line of this relation in each command, "" where it is not shown."""

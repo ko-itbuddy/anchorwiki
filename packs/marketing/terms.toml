@@ -1,0 +1,10 @@
+[[rules]]
+kind = "title_words"
+node_types = ["*"]
+
+[seed]
+"캠페인" = { concept = "campaign", phrase = "캠페인" }
+"대상 고객" = { concept = "audience", phrase = "대상 고객" }
+"이벤트" = { concept = "analytics_event", phrase = "이벤트" }
+"메시지" = { concept = "message_template", phrase = "메시지 서식" }
+"지표" = { concept = "metric", phrase = "지표" }

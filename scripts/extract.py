@@ -1,4 +1,4 @@
-"""CLI: uv run scripts/extract.py [--source NAME] [--kb DIR]"""
+"""CLI: uv run scripts/extract.py [--source NAME] [--jobs] [--kb DIR]"""
 
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ _PARTS_AT_MOST = 20
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Extract heuristic nodes/edges/evidence using pack rules.")
     parser.add_argument("--source", default=None, help="Limit extraction to one source name")
+    parser.add_argument("--jobs", action="store_true", help="Also index code jobs and topics when the pack supports them")
     add_kb_option(parser)
     args = parser.parse_args(argv)
 
@@ -60,6 +61,7 @@ def main(argv: list[str] | None = None) -> int:
             kb_dir=str(ctx.kb_dir),
             dump_dir=str(ctx.dump_dir),
             source_filter=args.source,
+            jobs=args.jobs,
         )
     except SourceUnreachableError:
         raise
@@ -68,6 +70,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     for name, file, why in res.unread:
         print(one_line(f"FAIL extract source {name!r}: {file} cannot be read: {why}. What was read from it before stays"), file=sys.stderr)
+    for notice in res.notices:
+        print(one_line(notice), file=sys.stderr)
     for name, code_file in res.without_code.items():
         why = f"pack {ctx.pack.name!r} has no extractor for code, so {code_file} and other code is NOT read; facts may cite it" if code_file else (
             "read whole, it holds no program code, so there is nothing to extract")

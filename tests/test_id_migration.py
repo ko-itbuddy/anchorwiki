@@ -18,8 +18,8 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from hosted import HOST, use_host  # noqa: E402
-from old_form import commit, git, old_extract  # noqa: E402
+from tests.hosted import HOST, use_host  # noqa: E402
+from tests.old_form import commit, git, old_extract  # noqa: E402
 
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
@@ -95,12 +95,16 @@ class _KB:
         self.record("node_concept", {"node_id": node_id, "concept": key, "evidence": "hand", "confidence": "heuristic"})
 
     @command_scope()  # as every command of scripts/ runs
-    def migrate(self, *, apply: bool = True, **options: object) -> IdMigration:
+    def migrate(
+        self, *, apply: bool = True, resolve: dict[str, list[str]] | None = None,
+        resolve_paths: tuple[tuple[str, str, str], ...] = (), hold_unreadable: frozenset[str] = frozenset(),
+    ) -> IdMigration:
         git_vcs = make_vcs_by_kind()["code"]
         return migrate_ids(
             self.fs, self.fs, self.codec, self.pack, git_vcs, git_vcs,
             make_evidence_adapters(self.dir)["code"], make_code_analyzers(self.pack), faults_of,
-            kb_dir=str(self.dir), dump_dir=self.dumps, apply=apply, **options,
+            kb_dir=str(self.dir), dump_dir=self.dumps, apply=apply,
+            resolve=resolve, resolve_paths=resolve_paths, hold_unreadable=hold_unreadable,
         )
 
     @command_scope()
@@ -113,12 +117,12 @@ class _KB:
         assert outcome.ok, outcome.errors
 
     @command_scope()
-    def extract(self):
+    def extract(self, *, jobs: bool = False):
         vcs = make_vcs_by_kind()
         fetch_sources(self.fs, self.codec, self.clock, vcs, kb_dir=str(self.dir), dump_dir=self.dumps)
         return extract_sources(
             self.fs, self.codec, self.clock, self.pack, vcs, make_evidence_adapters(self.dir),
-            analyzers=make_code_analyzers(self.pack), kb_dir=str(self.dir), dump_dir=self.dumps,
+            analyzers=make_code_analyzers(self.pack), kb_dir=str(self.dir), dump_dir=self.dumps, jobs=jobs,
         )
 
     def files(self) -> dict[str, bytes]:
@@ -164,12 +168,14 @@ class _Case(unittest.TestCase):
         self.tmp = Path(tmp.name).resolve()
         use_host(self, self.tmp)
 
-    def applied(self, kb: _KB, **options: object) -> IdMigration:
+    def applied(
+        self, kb: _KB, *, resolve: dict[str, list[str]] | None = None, hold_unreadable: frozenset[str] = frozenset(),
+    ) -> IdMigration:
         """Apply, then apply again: the second run must change nothing."""
-        first = kb.migrate(**options)
+        first = kb.migrate(resolve=resolve, hold_unreadable=hold_unreadable)
         self.assertTrue(first.ok, first.errors)
         after = snapshot(kb.rows())
-        second = kb.migrate(**{k: v for k, v in options.items() if k == "hold_unreadable"})
+        second = kb.migrate(hold_unreadable=hold_unreadable)
         self.assertTrue(second.ok, second.errors)
         self.assertEqual((second.applied, snapshot(kb.rows())), (0, after))
         self.assertIn(f'codec = "{DEFAULT_FORMAT}"', (kb.dir / "kb.toml").read_text(encoding="utf-8"))

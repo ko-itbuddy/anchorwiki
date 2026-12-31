@@ -174,7 +174,7 @@ AI에게는 "다른 위키랑 연결해 줘"라고 말하면 됩니다. 이을 �
 
 저장한 뒤에는 `build.py`를 실행합니다. 이렇게 이은 연결은 검토를 통과해야 확정됩니다.
 
-상대 항목이 바뀌거나 없어지면 답에 `changed`나 `gone`으로 나오고 `check.py`가 실패합니다. 내용을 확인한 뒤 `link.py add`를 다시 실행하면 지금 내용으로 맞춰집니다. 상대 위키가 내 컴퓨터에 없으면 `unchecked`로 나옵니다. 직접 잇는 방법은 [참고 문서](../reference.md)에 있습니다.
+상대 항목이 바뀌거나 없어지면 답에 `changed`나 `gone`으로 나오고 `check.py`가 실패합니다. 내용을 확인한 뒤 `link.py add`를 다시 실행하면 지금 내용으로 맞춰집니다. 상대 위키가 내 컴퓨터에 없으면 `unchecked`로 나옵니다. 직접 잇는 방법은 [참고 문서][reference]에 있습니다.
 
 ## 6. GitHub 이슈와 PR 가져오기
 
@@ -227,3 +227,5 @@ uv run scripts/add_source.py github --remove --apply --kb ../team-wiki/kb
 `team-wiki/github/`의 파일은 남으므로 직접 지우고 커밋합니다. git 이력에는 지난 글이 남습니다. GitHub 로그인까지 끝내려면 `gh auth logout`을 실행합니다.
 
 다음: [빈 곳 채우기](fill-gaps.md)
+
+[reference]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md

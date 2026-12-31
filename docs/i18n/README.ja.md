@@ -102,7 +102,7 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 - **推測禁止と SHA-256 変更検知（`4b`):** 似た名前ではつながず、未接続は `gap` として残します。原本が変わると AI 呼び出し 0 回で静的ドリフト検知により旧・新を並べて表示します。
 - **Wiki 間リンク（`anc link`):** 原文をコピーせず `kb.id` で `refers_to` / `same_as` を管理し、`C20_links` で `same`・`changed`・`gone`・`unchecked` を監視します。GitHub・GitLab が混在しても同名衝突は `--as` で回避できます。
 - **外部連携とプライバシー:** Figma・Confluence・Jira と連携可能。プログラム本体はコードを外部へ送信せず、AI エージェント利用時のみ各サービスの規約に従います。
-- **オプションのキーワード分類・自動化（Jev / `anc words --auto`, 既定オフ）:** 索引・質問・影響追跡・変更検知・点検は API キーなしでローカル完結します。`use = "jev"`（`anc words --ask`）と読み取り専用 AI CLI 自動化（`auto_cli = "codex" | "agy"`, `anc words --auto`）は既定で **公開（`public`）Wiki のみ**有効で、個人の非公開 Wiki は保護設定 `keyword-chooser.toml` で `allow_private = true` または `allow_kbs` を明示したときのみ利用でき、`deny_kbs` が最優先でブロックします（詳細: [Jev 分類器（韓国語）](../reference.md#선택형-키워드-분류기-jev)）。 Jev が有効なら、モデルを呼び出す前に `anc words --jev` を実行します。社内の TLS 検査環境では `ca_file` を設定し、`anc doctor` で接続を確認します。
+- **オプションのキーワード分類・自動化（Jev / `anc words --auto`, 既定オフ）:** 索引・質問・影響追跡・変更検知・点検は API キーなしでローカル完結します。`use = "jev"`（`anc words --ask`）と読み取り専用 AI CLI 自動化（`auto_cli = "codex" | "agy"`, `anc words --auto`）は既定で **公開（`public`）Wiki のみ**有効で、個人の非公開 Wiki は保護設定 `keyword-chooser.toml` で `allow_private = true` または `allow_kbs` を明示したときのみ利用でき、`deny_kbs` が最優先でブロックします（詳細: [Jev 分類器（韓国語）][reference-선택형-키워드-분류기-jev]）。 Jev が有効なら、モデルを呼び出す前に `anc words --jev` を実行します。社内の TLS 検査環境では `ca_file` を設定し、`anc doctor` で接続を確認します。
 - **分野・除外フィルター、実行ステータス、クリーン削除:** `anc query` / `anc answer` で `--category` / `--only`・`--exclude-category`・`--exclude-source` により範囲を絞り込めます。プラグインフックが `SessionStart` バナーと `anc` / `kb-*` の状態・所要時間を表示し、`anc self uninstall --dry-run` は Wiki・作業日誌・GitHub データを一切削除しません。
 
 ## 強み 2 · 間違った方向で一晩溶かさない自己改善ループ（`anc log`）
@@ -159,7 +159,7 @@ anc log share <id> --to @team-lessons
 <details>
 <summary><b>困ったとき（終了コード 4・社内証明書・Windows UTF-8）</b></summary>
 
-- **終了コード `4`:** リモート確認不可で停止しています。接続確認、または初回信頼確認（[参考（韓国語）](../reference.md#처음-여는-폴더와-받은-kb)）。
+- **終了コード `4`:** リモート確認不可で停止しています。接続確認、または初回信頼確認（[参考（韓国語）][reference-처음-여는-폴더와-받은-kb]）。
 - **`UnknownIssuer`:** 社内プロキシ環境では `UV_SYSTEM_CERTS=1`、`anc install parsers --yes --system-certificates`、`SSL_CERT_FILE` / `NODE_EXTRA_CA_CERTS` を指定してください。
 - **Windows PowerShell 文字化け:** `[Console]::OutputEncoding = [Text.Encoding]::UTF8` を実行します。
 - **保存形式:** 正本は Git 共有の分割 `dumps/*.sql`（`sqldump-6`, JSON 列ゼロ）テキストで、検索用 `kb.db`（SQLite）は各端末で再構築します。すべての参照はヘキサゴナル `StorePort` を経由し、ドメイン・アプリケーション層を変更せずに外部 RDBMS アダプターへ差し替えられます。原文全体は Git に含めません。
@@ -169,3 +169,6 @@ anc log share <id> --to @team-lessons
 ## 免責・ライセンス
 
 現状有姿で提供されます（[SECURITY.md](../../SECURITY.md)）。ライセンスは **[Elastic License 2.0](../../LICENSE)** です（社内利用・変更・再配布無料、ホスティング提供と Anthropic, PBC および関連会社は有償ライセンスが必要 · [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)）。
+
+[reference-선택형-키워드-분류기-jev]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#선택형-키워드-분류기-jev
+[reference-처음-여는-폴더와-받은-kb]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#처음-여는-폴더와-받은-kb

@@ -46,7 +46,9 @@ def stored(files: dict[str, str], base: Rows | None = None) -> Rows:
     for path, text in files.items():
         own = [{"chunk_id": c.chunk_id, "source": "docs", "locator_json": canonical_json(c.locator), "anchor_json": canonical_json({"sha256": sha256_text(c.text)}),
                 "parent_id": None, "text": c.text} for c in chunk_markdown_sections("docs", path, text)]
-        _draw_document(new_id(DOCUMENT, "docs", path), path, own[0]["text"], "doc", own[0], sha256_text(text), nodes, evidence)
+        first = own[0]["text"]
+        assert first is not None
+        _draw_document(new_id(DOCUMENT, "docs", path), path, first, "doc", own[0], sha256_text(text), nodes, evidence)
         chunks += own
     rows.set_table("chunk", chunks)
     rows.set_table("node", list(nodes.values()))
@@ -110,7 +112,12 @@ class Waits(unittest.TestCase):
     def test_that_a_document_was_read_changes_no_review_of_its_row(self) -> None:
         rows = stored({"fees.md": FEES})
         key = "document.docs/fees.md"
-        before, after = (compute_row_sha256("node", r.get("node", (key,)), r.table("evidence")) for r in (rows, marked(rows, "fees.md")))
+        def row_hash(stored_rows: Rows) -> str:
+            node = stored_rows.get("node", (key,))
+            assert node is not None
+            return compute_row_sha256("node", node, stored_rows.table("evidence"))
+
+        before, after = (row_hash(r) for r in (rows, marked(rows, "fees.md")))
         self.assertEqual(before, after)
         self.assertIn(FILE_HASH, json.loads(rows.table("evidence")[0]["anchor_json"]))
 
@@ -121,8 +128,15 @@ class Waits(unittest.TestCase):
         self.assertEqual(([d.path for d in found.documents], [d.path for d in found.no_text]), (["guide.md"], ["fees.md"]))
 
     def test_a_reader_is_asked_only_for_what_no_tool_and_no_connector_writes(self) -> None:
-        for name, types in {"code-repo": ["policy_rule", "decision", "option"], "policy-docs": ["regulation", "article", "obligation", "penalty"],
-                            "confluence-wiki": ["spec_rule"], "work-log": []}.items():
+        expected = {
+            "code-repo": ["policy_rule", "decision", "option", "idea", "infra_resource",
+                          "environment", "deployment", "measurement", "incident"],
+            "policy-docs": ["regulation", "article", "obligation", "penalty",
+                            "idea", "measurement", "incident", "infra_resource"],
+            "confluence-wiki": ["spec_rule"],
+            "work-log": [],
+        }
+        for name, types in expected.items():
             with self.subTest(name):
                 self.assertEqual(types_to_fill(pack(name), "doc"), types)
 
@@ -232,7 +246,9 @@ class Command(unittest.TestCase):
         self.assertIn("refused line 2:", out)
         self.assertIn("read=2 items=1 relations=0 there already=0 nothing found=1 refused=1 waiting=0", out)
         now = read_rows(ctx.codec, str(ctx.dump_dir))
-        self.assertEqual(now.get("node", ("policy_rule.no-food",))["confidence"], "heuristic")
+        node = now.get("node", ("policy_rule.no-food",))
+        assert node is not None
+        self.assertEqual(node["confidence"], "heuristic")
         self.assertEqual(waits(now), [])
 
 

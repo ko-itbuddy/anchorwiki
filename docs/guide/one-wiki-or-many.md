@@ -92,4 +92,6 @@ git -C "$HOME/work/billing" commit -m "move the wiki in"
 
 GitHub·GitLab·사내 Git 호스트를 가리지 않고 로컬 등록 목록(`anc peers`)과 각 위키의 고유 `kb.id`로 잇습니다. 이름이 같은 서로 다른 위키는 `--as <별칭>`으로 구분해 충돌을 막고, 나중에 상대 위키 이름이 바뀌어도 연결이 유지됩니다.
 
-자세한 규칙은 [다른 KB의 항목과 잇기](../reference.md#다른-kb의-항목과-잇기)에 있습니다.
+자세한 규칙은 [다른 KB의 항목과 잇기][reference-다른-kb의-항목과-잇기]에 있습니다.
+
+[reference-다른-kb의-항목과-잇기]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#다른-kb의-항목과-잇기

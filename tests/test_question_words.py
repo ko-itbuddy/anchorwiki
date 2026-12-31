@@ -8,9 +8,8 @@ from pathlib import Path
 
 import tests  # noqa: F401  (settings of the test run)
 from kagkit.adapters.pack_toml import TomlPackLoader
-from types import SimpleNamespace
-
 from kagkit.application.relations_uc import _named_by_title, _that_it_can_have, _without_empty_guesses, words_of_pack
+from kagkit.domain.found_rows import QueryOutcome
 from kagkit.domain.pack_merge import merge_packs
 from kagkit.domain.pack_read import _rel
 from kagkit.domain.pack_schema import lint_pack
@@ -83,6 +82,7 @@ class Words(unittest.TestCase):
             ("SHOP-7 이 바꾼 함수는?", "SHOP-7", "ticket", {"changes": OUT}), ("which function did SHOP-7 change?", "SHOP-7", "ticket", {"changes": OUT}),
             ("which function was changed by SHOP-7?", "SHOP-7", "ticket", {"changes": OUT}), ("refund 를 바꾼 티켓은?", "refund", "function", {"changes": IN}),
             ("refund 가 바꾸는 테이블은?", "refund", "function", {"updates": OUT}), ("what does refund change?", "refund", "function", {"updates": OUT}),
+            ("refund 는 무엇을 고치나?", "refund", "function", {"updates": OUT}),
             ("누가 orders 를 바꿔?", "orders", "table", {"updates": IN, "changes": IN}),
         ):
             self.assertEqual(across(question, name, kind), want, question)
@@ -113,7 +113,7 @@ class Words(unittest.TestCase):
     def test_a_thing_is_called_by_its_title_where_the_question_asks_for_its_relations(self) -> None:
         items = [{"id": "s", "type": "screen", "label": "환불 신청 화면"}, {"id": "d", "type": "decision", "label": "환불 기한"},
                  {"id": "one", "type": "section", "label": "기한"}, {"id": "f", "type": "function", "label": "환불 기한"}]
-        outcome = SimpleNamespace(bundle={"s1": {"kind": "nodes", "items": items}})
+        outcome = QueryOutcome(True, 0, "", bundle={"s1": {"kind": "nodes", "items": items}})
         for question, want in (("환불 신청 화면이 지키는 정책은?", {"s": "환불 신청 화면"}), ("환불 기한이 정한 것은?", {"d": "환불 기한"}),
                                ("환불 기한이 건드리는 화면은?", {"d": "환불 기한"}), ("환불 신청 화면을 알려 줘", {}),
                                ("환불 신청 화면에서 다음은 어디로?", {"s": "환불 신청 화면"})):

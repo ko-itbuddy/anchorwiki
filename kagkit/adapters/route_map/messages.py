@@ -9,15 +9,16 @@ of the same broker and the same name.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections import defaultdict
 from dataclasses import dataclass, field
+from urllib.parse import quote
 
 from kagkit.adapters.route_map.backend import Spot
 from kagkit.domain.route_map import Gap, MapConfig, Use
 
 PUBLISHES, CONSUMES = "publishes", "consumes"
 RABBITMQ, KAFKA, SQS, LARAVEL = "rabbitmq", "kafka", "sqs", "laravel"
-_KINDS = {RABBITMQ: "queue", KAFKA: "topic", SQS: "queue", LARAVEL: "job"}
+_KINDS = {RABBITMQ: "queue", KAFKA: "topic", SQS: "queue", "sns": "topic", LARAVEL: "job"}
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,7 @@ class Message:
     name: str = ""
     exchange: str = ""
     routing_key: str = ""
+    vhost: str = "/"
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,7 @@ class QueueBinding:
     kind: str  # direct | topic | fanout | headers
     routing_key: str
     queue: str
+    vhost: str = "/"
 
 
 @dataclass
@@ -63,14 +66,25 @@ def message_gap(role: str, broker: str, spot: Spot, reason: str, detail: str = "
 
 def topic_matches(pattern: str, key: str) -> bool:
     """RabbitMQ topic patterns: `*` is one word, `#` any number of words."""
-    def match(p: Sequence[str], k: Sequence[str]) -> bool:
-        if not p:
-            return not k
-        if p[0] == "#":
-            return any(match(p[1:], k[i:]) for i in range(len(k) + 1))
-        return bool(k) and p[0] in ("*", k[0]) and match(p[1:], k[1:])
-
-    return match(pattern.split("."), key.split("."))
+    parts, words = pattern.split("."), key.split(".")
+    pending = [(0, 0)]
+    seen: set[tuple[int, int]] = set()
+    while pending and len(seen) < 65_536:
+        position = pending.pop()
+        if position in seen:
+            continue
+        seen.add(position)
+        p, k = position
+        if p == len(parts):
+            if k == len(words):
+                return True
+        elif parts[p] == "#":
+            if k < len(words):
+                pending.append((p, k + 1))
+            pending.append((p + 1, k))
+        elif k < len(words) and parts[p] in ("*", words[k]):
+            pending.append((p + 1, k + 1))
+    return False
 
 
 def _takes(binding: QueueBinding, key: str) -> bool:
@@ -89,14 +103,20 @@ def uses_of(read: MessageRead, config: MapConfig) -> tuple[list[Use], list[Gap]]
     uses: list[Use] = []
     gaps = list(read.gaps)
     shown: set[tuple] = set()
+    exchanges: dict[tuple[str, str], list[QueueBinding]] = defaultdict(list)
+    queues: dict[tuple[str, str], list[QueueBinding]] = defaultdict(list)
+    for binding in read.bindings:
+        exchanges[binding.vhost, binding.exchange].append(binding)
+        queues[binding.vhost, binding.queue].append(binding)
 
     def use(item: Message, name: str, kind: str, owner: str) -> None:
         s = item.spot
-        key = (item.role, s, owner, item.broker, name)
+        prefix = item.broker if item.vhost == "/" else f"{item.broker}@{quote(item.vhost, safe='')}"
+        key = (item.role, s, owner, prefix, name)
         if key not in shown:
             shown.add(key)
             uses.append(Use(item.role, s.repo, s.file, s.line, s.line_end, s.function, s.function_lines, "queue", owner,
-                        f"{item.broker}/{name}", {"broker": item.broker, "kind": kind}))
+                        f"{prefix}/{name}", {"broker": item.broker, "kind": kind}))
 
     for item in read.messages:
         bound = config.binding(item.spot.repo, f"mq:{item.broker}")
@@ -104,7 +124,7 @@ def uses_of(read: MessageRead, config: MapConfig) -> tuple[list[Use], list[Gap]]
         if bound is None and item.broker != LARAVEL:  # a job class is only known in its own source
             gaps.append(message_gap(item.role, item.broker, item.spot, "unbound_base"))
         if item.exchange:
-            there = [b for b in read.bindings if b.exchange == item.exchange]
+            there = exchanges.get((item.vhost, item.exchange), [])
             if len({b.kind for b in there}) > 1 or any(b.kind == "headers" for b in there):
                 gaps.append(message_gap(item.role, item.broker, item.spot, "exchange_not_certain", item.exchange))
                 continue
@@ -113,9 +133,9 @@ def uses_of(read: MessageRead, config: MapConfig) -> tuple[list[Use], list[Gap]]
                 use(item, queue, _KINDS[item.broker], owner)
             continue
         use(item, item.name, _KINDS[item.broker], owner)
-        for binding in read.bindings if item.role == CONSUMES and item.broker == RABBITMQ else ():
-            if binding.queue != item.name:
-                continue
+        if item.role != CONSUMES or item.broker != RABBITMQ:
+            continue
+        for binding in queues.get((item.vhost, item.name), []):
             if _exact(binding):
                 use(item, f"{binding.exchange}/{binding.routing_key}", "routing-key", owner)
             elif bound is not None:

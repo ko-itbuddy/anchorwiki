@@ -105,4 +105,6 @@ No, I already said payment webhooks must validate the idempotency key first. Rec
 Use impact-report to show how the refund policy change affects the system and its screens. Render the HTML with mark_diagram.py and mark_screen.py. Cite the evidence for each change and mark any unverified links.
 ```
 
-> **Next:** See [Optional Jev keyword classifier](../../reference.md#선택형-키워드-분류기-jev) (KO) for opt-in keyword mapping setup, and [Ask questions](ask.md) for `--category`, `--quick`, and `--max-bytes`.
+> **Next:** See [Optional Jev keyword classifier][reference-선택형-키워드-분류기-jev] (KO) for opt-in keyword mapping setup, and [Ask questions](ask.md) for `--category`, `--quick`, and `--max-bytes`.
+
+[reference-선택형-키워드-분류기-jev]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#선택형-키워드-분류기-jev

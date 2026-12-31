@@ -1,0 +1,8 @@
+name = "marketing"
+version = "0.1.0"
+description_ko = "캠페인, 대상 고객, 분석 이벤트, 메시지 서식, 지표를 다루는 팩"
+checklist_version = "1"
+
+[budget]
+max_steps = 12
+max_rows = 200

@@ -56,8 +56,11 @@ from kagkit.domain.fitting_relations import fitting  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.faults import in_words  # noqa: E402
 from kagkit.application.mask_uc import masked_said  # noqa: E402
-from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, DriftStatus, Rows, normalize_row, row_pk_tuple  # noqa: E402
+from kagkit.adapters.evidence.media_adapter import media_evidence_adapter  # noqa: E402
+from kagkit.application.ops_branch_uc import measurement_problem  # noqa: E402
+from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, DriftStatus, Locator, Rows, normalize_row, row_pk_tuple  # noqa: E402
 from kagkit.domain.node_id import new_id, source_of  # noqa: E402
+from kagkit.domain.ops_facts import CONNECTION_SECRET_MESSAGE, find_connection_secret, idea_problem  # noqa: E402
 from kagkit.domain.removal import PURGED  # noqa: E402
 from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row  # noqa: E402
@@ -86,6 +89,57 @@ class _Refused(Exception):
         self.code = code
 
 
+def _has_connection_secret(value: Any) -> bool:
+    pending = [(value, False)]
+    while pending:
+        item, endpoint = pending.pop()
+        if isinstance(item, str):
+            if item.lstrip().startswith(("{", "[")):
+                try:
+                    decoded = json.loads(item)
+                except (ValueError, RecursionError):
+                    pass
+                else:
+                    pending.append((decoded, endpoint))
+                    continue
+            if find_connection_secret(item, allow_password_only=endpoint):
+                return True
+        elif isinstance(item, dict):
+            pending.extend((key, False) for key in item)
+            pending.extend((part, endpoint or key == "endpoint_env") for key, part in item.items())
+        elif isinstance(item, (list, tuple)):
+            pending.extend((part, endpoint) for part in item)
+    return False
+
+
+def _media_row(ctx: KBContext, rows: Rows, row: dict[str, Any]) -> dict[str, Any] | None:
+    from kagkit.application.sources import resolve_source
+
+    raw = rows.get("source", (str(row.get("source")),))
+    if raw is None or ctx.pack.adapter_of(str(raw["kind"])) != "media":
+        if ctx.pack.adapter_of(str(row.get("kind"))) == "media":
+            raise ValueError("미디어 근거에는 등록한 미디어 원본이 필요합니다.")
+        return None
+    if row.get("kind") not in (None, "", raw["kind"]):
+        raise ValueError("미디어 근거 유형은 등록한 원본과 같아야 합니다.")
+    adapter = media_evidence_adapter()
+    raw_place = row["locator_json"]
+    place = raw_place if isinstance(raw_place, dict) else json.loads(raw_place)
+    if not isinstance(place, dict) or not isinstance(place.get("url"), str):
+        raise ValueError("미디어 근거에 URL이 필요합니다.")
+    loc = adapter.normalize(Locator("media", place))
+    source = resolve_source(raw, str(ctx.kb_dir), ctx.fs)
+    return {**row, "kind": raw["kind"], "locator_json": loc.to_json(), "anchor_json": adapter.anchor(source, loc).to_json()}
+
+
+def _evidence_spelling(ctx: KBContext, rows: Rows, value: str) -> str:
+    source, _, place = value.strip().partition(":")
+    raw = rows.get("source", (source,))
+    if raw is not None and ctx.pack.adapter_of(str(raw["kind"])) == "media":
+        return json.dumps({"source": source, "locator_json": media_evidence_adapter().parse(place).data})
+    return value
+
+
 def _cited_in(ctx: KBContext, rows: Rows, values: list[str]) -> list[dict]:
     """The evidence rows of --evidence; ValueError when one cannot be cited or is not what the source says now."""
     from kagkit.application.cite_uc import evidence_at
@@ -93,7 +147,10 @@ def _cited_in(ctx: KBContext, rows: Rows, values: list[str]) -> list[dict]:
 
     if not values:
         return []
-    found = evidence_at(values, rows, ctx.pack, ctx.fs, str(ctx.kb_dir), make_evidence_adapters(ctx.kb_dir))
+    adapters = {**make_evidence_adapters(ctx.kb_dir), "media": media_evidence_adapter()}
+    spelled = [_evidence_spelling(ctx, rows, value) for value in values]
+    found = evidence_at(spelled, rows, ctx.pack, ctx.fs, str(ctx.kb_dir), adapters)
+    found = [_media_row(ctx, rows, row) or row for row in found]
     for ev in found:
         normalize_row("evidence", {"row_key": "node:_check", "seq": int(ev.get("seq", 1)), **{
             k: ev[k] for k in ("kind", "source", "locator_json", "anchor_json")}})
@@ -294,6 +351,10 @@ def _unwritable(table: str, row: Any) -> str:
         return "invalid JSON: --json must be a JSON object"
     try:
         normalize_row(table, row)
+        if table == "node" and row.get("type") == "idea":
+            return idea_problem(attrs_of(row))
+        if table == "node" and row.get("type") == "measurement":
+            return measurement_problem(attrs_of(row))
     except (ValueError, KeyError, TypeError) as exc:
         return f"invalid row for {table}: {mask_values(str(exc), words=True)}"
     return ""
@@ -311,6 +372,8 @@ def _line(text: str) -> tuple[str, dict[str, Any], dict[str, Any]]:
         given = json.loads(text)
     except ValueError as exc:
         raise ValueError(f"invalid JSON: {mask_values(str(exc), words=True)}") from None
+    if _has_connection_secret(given):
+        raise ValueError(CONNECTION_SECRET_MESSAGE)
     if not isinstance(given, dict):
         raise ValueError("a line must be a JSON object with table and row")
     if unknown := sorted(set(given) - {"table", "row", *_LINE_PARTS}):
@@ -804,6 +867,9 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
+    if _has_connection_secret(vars(args)):
+        print(f"FAIL record {CONNECTION_SECRET_MESSAGE}", file=sys.stderr)
+        return 2
     if args.gaps_file:
         if args.table or args.file or args.gap or args.row_json or args.places or args.name:
             parser.error("--gaps-file takes --kb and optionally --dry-run; put answers in the file")
@@ -1134,8 +1200,17 @@ def _ready(
         found = [*found, *(c for c in replaced if c.row not in [known.row for known in found])]
 
     if claims := cited + ([row_data] if table in CITES_BY_ITSELF else []):
+        if table in CITES_BY_ITSELF:
+            try:
+                if media := _media_row(ctx, rows, row_data):
+                    if table == "chunk":
+                        raise ValueError("미디어 원본은 본문 조각을 저장하지 않습니다.")
+                    row_data.update(media)
+            except (KeyError, ValueError, TypeError) as exc:
+                raise _Refused(str(exc)) from exc
         kinds = {str(s["name"]): str(s["kind"]) for s in rows.table("source")}
         claims = [dict(c, kind=c.get("kind") or kinds.get(str(c.get("source")), "")) for c in claims]
+        claims = [claim for claim in claims if ctx.pack.adapter_of(str(claim["kind"])) != "media"]
         if stale := stale_items(
             ctx.fs, rows, ctx.pack, adapters if adapters is not None else make_evidence_adapters(ctx.kb_dir), claims,
             kb_dir=str(ctx.kb_dir), stored_pieces=stored_pieces,

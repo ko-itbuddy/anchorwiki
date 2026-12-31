@@ -1,0 +1,4 @@
+[kinds.doc]
+adapter = "doc"
+node_types = ["*"]
+locator_schema = { doc_id = "text", section = "text", paragraph = "int" }

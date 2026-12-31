@@ -18,7 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "agent-src"
 COMMANDS = {"add_source": add_source, "check": check, "eval": eval_script, "init": init, "update": update}
 RULE_TYPES = {
-    "code-repo": "policy_rule", "policy-docs": "obligation", "jira-tickets": "requirement", "confluence-wiki": "spec_rule", "ui-design": "spec_rule"}
+    "code-repo": "policy_rule", "policy-docs": "obligation", "jira-tickets": "requirement",
+    "confluence-wiki": "spec_rule", "ui-design": "spec_rule", "marketing": "spec_rule",
+}
 
 
 def text_of(name: str) -> str:
@@ -159,4 +161,5 @@ class SkillExamplesTest(PeersCase):
             args = [word.replace("packs/<name>", str(made)).replace("<name>", "tea") for word in shlex.split(words)]
             code, said = run(COMMANDS[name], *args)
             self.assertEqual(code, 0, f"{name}: {said}")
-        self.assertRegex(said, r"cited=1/1")
+            if name == "eval":
+                self.assertRegex(said, r"cited=1/1")

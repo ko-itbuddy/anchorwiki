@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import io
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,13 +16,16 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from old_form import commit  # noqa: E402
-from test_id_migration import _KB, evidence  # noqa: E402
+from tests.old_form import commit  # noqa: E402
+from tests.test_id_migration import _KB, evidence  # noqa: E402
 
+from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.view_uc import _current  # noqa: E402
 from kagkit.domain.model import Anchor, Locator  # noqa: E402
 from kagkit.domain.node_id import new_id, search_text  # noqa: E402
-from scripts._wiring import make_evidence_adapters  # noqa: E402
+from scripts import extract, fetch, ingest  # noqa: E402
+from scripts._wiring import make_evidence_adapters, open_packs  # noqa: E402
 
 STORE = '''"""Invented store."""
 
@@ -75,14 +81,56 @@ class TestExtract(unittest.TestCase):
         )
         self.assertEqual(calls, [10, 13, 19, 25])
 
+    def test_open_fence_warns_with_code_repo_pack(self) -> None:
+        location = self.tmp / "manual"
+        commit(location, {"guide.md": "# Guide\n\n```python\npass\n"})
+        self.kb.source("manual", location, "doc")
+        self.assertIn("manual/guide.md:3: 닫히지 않은 코드 블록", self.kb.extract().notices)
+
+    def test_document_reference_keeps_both_places_and_retires_an_invalid_line(self) -> None:
+        pack = open_packs(TomlPackLoader(), [ROOT / "packs" / "code-repo"])
+        location = self.tmp / "manual"
+        guide = "# Guide\n\nSee `store.py:5`.\n\n```python\npass\n"
+        commit(location, {"guide.md": guide})
+        self.kb.source("manual", location, "doc")
+
+        def run_commands() -> str:
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                args = ["--kb", str(self.kb.dir)]
+                for command in (fetch.main, ingest.main, extract.main):
+                    self.assertEqual(command(args), 0, out.getvalue() + err.getvalue())
+            return err.getvalue()
+
+        self.assertIn("manual/guide.md:5: 닫히지 않은 코드 블록", run_commands())
+        rows = self.kb.rows()
+        document = new_id("document", "manual", "guide.md")
+        self.assertEqual(rows.get("node", (document,))["type"], "document")
+        edge = (document, "references", new_id("module", "alpha", "store.py"))
+        self.assertIsNotNone(rows.get("edge", edge))
+        key = "edge:" + "|".join(edge)
+        proofs = sorted((row for row in rows.table("evidence") if row["row_key"] == key), key=lambda row: row["seq"])
+        self.assertEqual([(row["seq"], row["kind"], row["source"]) for row in proofs],
+                         [(1, "doc", "manual"), (2, "code", "alpha")])
+        doc_proof, code_proof = proofs
+        self.assertTrue(any(chunk["locator_json"] == doc_proof["locator_json"]
+                            and chunk["source"] == "manual" for chunk in rows.table("chunk")))
+        self.assertEqual(json.loads(code_proof["locator_json"])["line"], 5)
+        self.assertEqual(faults_of(rows, pack), [])
+        commit(location, {"guide.md": guide.replace("store.py:5", "store.py:999")})
+        run_commands()
+        rows = self.kb.rows()
+        self.assertIsNone(rows.get("edge", edge))
+        self.assertFalse(any(row["row_key"] == key for row in rows.table("evidence")))
+
     def test_ids_do_not_depend_on_other_sources_or_files(self) -> None:
-        self.kb.extract()
+        self.assertTrue(self.kb.extract(jobs=True).ok)
         before = {n["id"] for n in self.kb.rows().table("node")}
         other = self.tmp / "beta"
         commit(other, {"store.py": "def write_row(row):\n    return row\n"})
         commit(self.repo, {"sub/store.py": "def write_row(row):\n    return row\n"})
         self.kb.source("beta", other)
-        self.kb.extract()
+        self.assertTrue(self.kb.extract().ok)
         after = {n["id"] for n in self.kb.rows().table("node")}
         self.assertLessEqual(before, after)
         self.assertEqual(
@@ -95,6 +143,18 @@ class TestExtract(unittest.TestCase):
                 "idx.beta/",
             },
         )
+        self.assertTrue(self.kb.extract(jobs=True).ok)
+        with_jobs = {n["id"] for n in self.kb.rows().table("node")}
+        self.assertEqual(
+            with_jobs - after,
+            {
+                "job.alpha/sub/store.py::write_row",
+                "topic.alpha/sub/store.py::row",
+                "job.beta/store.py::write_row",
+                "topic.beta/store.py::row",
+            },
+        )
+        self.assertLessEqual(after, with_jobs)
 
     def test_reextraction_keeps_hand_edits_and_lowers_only_changed_confirmed_rows(self) -> None:
         self.kb.extract()

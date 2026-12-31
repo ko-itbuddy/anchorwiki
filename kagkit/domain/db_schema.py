@@ -264,6 +264,10 @@ class Statement:
     path: tuple[str, ...] = ()  # PostgreSQL search_path of `use`; empty: back to the default
     only: bool = False  # ALTER TABLE ONLY: not the tables that inherit from it
     calls: tuple[str, ...] = ()  # functions that `calls` runs, or that `defines` runs inside
+    reads: frozenset[str] = frozenset()
+    writes: frozenset[str] = frozenset()
+    timing: str = ""
+    routine_schema: str = ""
 
 
 @dataclass(frozen=True)

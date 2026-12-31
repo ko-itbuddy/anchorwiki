@@ -13,7 +13,9 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from kagkit.domain.asked_words import Asked, merged, read_asked
-from kagkit.domain.pack_schema import ANY, RESERVED, ROLES, TWO_WAY, VALID_FIELD_TYPES, VALID_WRITERS, FieldSpec, Names, Pack, RelationMeaning
+from kagkit.domain.pack_schema import (
+    ANY, RESERVED, ROLES, TWO_WAY, VALID_FIELD_TYPES, VALID_WRITERS, FieldSpec, Names, NodeTypeSpec, Pack, RelationMeaning, RelSpec,
+)
 
 PURPOSES = ("structure", "execution", "data", "rule", "change", "order", "conflict", "sameness", "undecided")
 WAYS = ("one", TWO_WAY)
@@ -130,6 +132,8 @@ def _pairs(pack: Pack, name: str) -> tuple[dict[str, RelationMeaning], list[str]
     rel, fits, others = pack.rels[name], {}, []
     for src in rel.src:
         for dst in rel.dst:
+            if any(kind in rel.external_types and kind not in pack.node_types for kind in (src, dst)):
+                continue
             meant = pack.meaning(name, src, dst)
             if meant is None or meant is rel.own:
                 others.append(f"{src} -> {dst}")
@@ -138,9 +142,21 @@ def _pairs(pack: Pack, name: str) -> tuple[dict[str, RelationMeaning], list[str]
     return fits, others
 
 
+def _external_types(rel: RelSpec, types: Mapping[str, NodeTypeSpec], catalogue: Catalogue) -> dict[str, str]:
+    """Allow a named type from a companion pack only where the catalogue joins the roles."""
+    shared = catalogue.relations.get(rel.key)
+    if shared is None or rel.role or shared.writer != rel.writer:
+        return {}
+    pairs = {(a, b) for a in rel.src for b in rel.dst}
+    parts = {**catalogue.parts, **{name: spec.part for name, spec in types.items()}}
+    unmatched = {name for a, b in pairs if not shared.joins(parts.get(a, ""), parts.get(b, "")) for name in (a, b)}
+    return {name: parts[name] for name in (set(rel.src) | set(rel.dst)) - types.keys() - unmatched}
+
+
 def with_meanings(pack: Pack, catalogue: Catalogue) -> Pack:
     """The pack with what the catalogue says of its relations and types."""
     wrong, rels = [], {}
+    types = {name: replace(spec, part=spec.role or catalogue.parts.get(name, "")) for name, spec in pack.node_types.items()}
     for name, rel in pack.rels.items():
         own, words, shared = None, Asked(), catalogue.of(name)
         try:  # words alone give a relation no meaning of its own
@@ -150,8 +166,8 @@ def with_meanings(pack: Pack, catalogue: Catalogue) -> Pack:
                 wrong += [f"relation {name!r}: {what}" for what in _values(own) if not what.startswith("purpose = ''")]
         except (TypeError, ValueError) as exc:
             wrong.append(str(exc))
-        rels[name] = replace(rel, own=own, shared=shared, asked=merged(words, *(meant.asked for _, meant in shared)))
-    types = {name: replace(spec, part=spec.role or catalogue.parts.get(name, "")) for name, spec in pack.node_types.items()}
+        rels[name] = replace(rel, own=own, shared=shared, asked=merged(words, *(meant.asked for _, meant in shared)),
+                             external_types=_external_types(rel, types, catalogue))
     made = replace(pack, rels=rels, node_types=types)
     for name, rel in rels.items():
         if rel.own is None:

@@ -419,6 +419,33 @@
       "node_uid>node.uid CASCADE"
     ]
   },
+  "node_deployment_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* branch:TEXT! environment:TEXT! service:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_environment_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* branch:TEXT description:TEXT host_name:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_external_system_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* endpoint_env:TEXT kind:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
   "node_field_row": {
     "checks": 1,
     "columns": "node_uid:INTEGER!* name:TEXT! nullable:INTEGER path:TEXT! side:TEXT! symbol:TEXT! type:TEXT!",
@@ -506,6 +533,51 @@
       "node_uid>node.uid CASCADE"
     ]
   },
+  "node_idea_row": {
+    "checks": 1,
+    "columns": "node_uid:INTEGER!* proposed_on:TEXT reason:TEXT status:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_incident_row": {
+    "checks": 1,
+    "columns": "node_uid:INTEGER!* occurred_on:TEXT runbook:TEXT severity:TEXT status:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_infra_resource_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* endpoint_env:TEXT environment:TEXT kind:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_job_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* path:TEXT! summary_ko:TEXT! symbols:TEXT! terms_en:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_measurement_row": {
+    "checks": 2,
+    "columns": "node_uid:INTEGER!* environment:TEXT! measured_on:TEXT! method:TEXT! precision:TEXT! unit:TEXT value:ANY!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
   "node_module_row": {
     "checks": 0,
     "columns": "node_uid:INTEGER!* buttons:TEXT language:TEXT path:TEXT! titles:TEXT",
@@ -536,6 +608,15 @@
   "node_policy_rule_row": {
     "checks": 0,
     "columns": "node_uid:INTEGER!* doc_id:TEXT! section:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_procedure_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* body:TEXT database:TEXT! schema:TEXT!",
     "indexes": [],
     "kind": "table strict",
     "refers": [
@@ -653,6 +734,24 @@
   "node_table_row": {
     "checks": 1,
     "columns": "node_uid:INTEGER!* charset:TEXT collation:TEXT comment:TEXT database:TEXT! engine:TEXT environment:TEXT incomplete:INTEGER schema:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_topic_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* synonyms:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_trigger_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* database:TEXT! schema:TEXT! table:TEXT! timing:TEXT",
     "indexes": [],
     "kind": "table strict",
     "refers": [

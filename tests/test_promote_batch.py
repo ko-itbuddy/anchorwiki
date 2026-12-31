@@ -36,6 +36,12 @@ class _Unit:
 class _Codec:
     def __init__(self, rows: Rows) -> None:
         self.rows = rows
+        self.locks = 0
+
+    @contextmanager
+    def locked(self, *_args: object):
+        self.locks += 1
+        yield
 
     @contextmanager
     def look(self, *_args: object):
@@ -72,6 +78,7 @@ class TestPromoteBatch(unittest.TestCase):
              patch.object(promote, "told_of_sessions", return_value=""), redirect_stdout(StringIO()):
             self.assertEqual(promote.main(["node:a", "node:b"]), 0)
         self.assertEqual([call.args[-1] for call in write.call_args_list], ["node:a", "node:b"])
+        self.assertGreaterEqual(context.codec.locks, 1)
 
     def test_all_passed_selects_unpromoted_pass_rows(self) -> None:
         context = _context(_node_rows())
@@ -82,6 +89,7 @@ class TestPromoteBatch(unittest.TestCase):
              patch.object(promote, "promote_row", return_value=SimpleNamespace(ok=True)), \
              patch.object(promote, "told_of_sessions", return_value=""), redirect_stdout(StringIO()):
             self.assertEqual(promote.main(["--all-passed"]), 0)
+        self.assertGreaterEqual(context.codec.locks, 1)
 
     def test_dry_run_has_no_writes(self) -> None:
         context = _context(Rows.empty())
@@ -93,13 +101,16 @@ class TestPromoteBatch(unittest.TestCase):
             code = promote.main(["node:a", "--dry-run"])
         self.assertEqual(code, 0)
         write.assert_not_called()
+        self.assertGreaterEqual(context.codec.locks, 1)
         self.assertIn("would promote node:a", output.getvalue())
 
     def test_unreviewed_and_refuted_rows_are_refused(self) -> None:
         for key in ("node:unreviewed", "node:refuted"):
             with self.subTest(key=key):
-                code, _ = self._run(_context(Rows.empty()), [key, "--dry-run"], [key])
+                context = _context(Rows.empty())
+                code, _ = self._run(context, [key, "--dry-run"], [key])
                 self.assertEqual(code, 1)
+                self.assertGreaterEqual(context.codec.locks, 1)
 
 
 class TestOps507Regressions(unittest.TestCase):

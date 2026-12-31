@@ -7,6 +7,9 @@ the rest are gaps.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
+from kagkit.adapters.route_map.broker_configs import config_kind, configured_messages, rabbit_bindings, vhost_name
 from kagkit.adapters.route_map.backend import ABSOLUTE, VERBS, finished, placeholders, slashed, variables, with_server
 from kagkit.adapters.route_map.java_code import (
     REST_CLIENT,
@@ -18,8 +21,9 @@ from kagkit.adapters.route_map.java_code import (
     invocations,
     label,
 )
-from kagkit.adapters.route_map.messages import uses_of
-from kagkit.adapters.route_map.spring_queues import SpringQueues, is_settings
+from kagkit.adapters.route_map.messages import RABBITMQ, message_gap, uses_of
+from kagkit.adapters.route_map.spring_queues import SpringQueues, _module, is_settings
+from kagkit.adapters.route_map.spring_settings import same_key
 from kagkit.adapters.route_map.spring_schedules import schedules
 from kagkit.adapters.route_map.spring_routes import _SHORTCUTS, _arguments, _Mark
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, named, parse, parse_loosely, text, walk
@@ -58,7 +62,7 @@ def _is_site(node: Node) -> bool:
 
 class SpringClientReader:
     name = "spring-clients"
-    version = f"6+{grammar_version('tree-sitter-java')}+{grammar_version('PyYAML')}"
+    version = f"8+{grammar_version('tree-sitter-java')}+{grammar_version('PyYAML')}"
     side = "call"
     servers: tuple[str, ...] = ("java",)
 
@@ -68,7 +72,7 @@ class SpringClientReader:
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
             return "java"
-        return "spring-config" if is_settings(rel_path) else None
+        return "spring-config" if is_settings(rel_path) or config_kind(rel_path) else None
 
     def count_sites(self, files: dict[str, str]) -> int:
         return sum(_is_site(node) for name, source in files.items() if name.endswith(".java")
@@ -83,7 +87,7 @@ class SpringClientReader:
         result = ReadResult()
         java = JavaCode(server)
         for name, source in one_by_one(sorted(files.items())):
-            if is_settings(name):
+            if is_settings(name) or config_kind(name):
                 continue
             try:
                 java.load(name, parse("java", source))
@@ -100,7 +104,24 @@ class SpringClientReader:
                     found += _declared(java, repo, name, node)
         for item in dict.fromkeys(found):
             result.request(item)
-        uses, gaps = uses_of(SpringQueues(repo, java, files).result, config)
+        queues = SpringQueues(repo, java, files)
+        messages = queues.result
+        queues_found, messages.messages = messages.messages, []
+        for message in queues_found:
+            settings = queues.settings.get(_module(message.spot.file))
+            if message.broker != RABBITMQ or settings is None:
+                messages.messages.append(message)
+                continue
+            values = settings.values.get(same_key("spring.rabbitmq.virtual-host"), {"/"})
+            if len(values) == 1 and not settings.unread and (vhost := vhost_name(next(iter(values)))):
+                messages.messages.append(replace(message, vhost=vhost))
+            else:
+                messages.gaps.append(message_gap(message.role, message.broker, message.spot, "vhost_not_certain"))
+        messages.messages.extend(configured_messages(repo, files))
+        for path, data in files.items():
+            if config_kind(path) == "rabbitmq":
+                messages.bindings.extend(rabbit_bindings(data))
+        uses, gaps = uses_of(messages, config)
         result.uses += [*uses, *schedules(repo, java)]
         result.gaps += gaps
         return result
