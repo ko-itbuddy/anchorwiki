@@ -81,7 +81,13 @@ class TestMarketing(unittest.TestCase):
             write.assert_not_called()
 
     def test_braze_rejects_free_text_customer_information_before_writing(self) -> None:
-        for body in ("Contact é@example.org", "customer_id\n: synthetic-demo-01"):
+        for body in (
+            "담당자는 a@example.org입니다.",
+            "담당자는 é@예제.co.kr입니다.",
+            "Contact é@example.org",
+            "a@example.org.",
+            "customer_id\n: synthetic-demo-01",
+        ):
             response = {"name": "Campaign", "messages": {"webhook": {"body": body}}}
             reader = BrazeConnector(base_url=CAMPAIGN, token="test-only", http_get_json=lambda *_: response)
             with self.subTest(body=body), tempfile.TemporaryDirectory() as tmp:

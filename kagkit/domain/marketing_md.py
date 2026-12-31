@@ -79,7 +79,17 @@ def _has_email(text: str) -> bool:
         if left < at:
             end = at + 1
             limit = min(len(text), end + 255)
+            seen_dot = False
+            ascii_tld = 0
             while end < limit and (text[end].isalnum() or text[end] in _EMAIL_DOMAIN):
+                ch = text[end]
+                if seen_dot and ascii_tld >= 2 and not ch.isascii():
+                    break
+                if ch == ".":
+                    seen_dot = end > at + 1
+                    ascii_tld = 0
+                elif seen_dot:
+                    ascii_tld = ascii_tld + 1 if (ch.isascii() and ch.isalpha() and ascii_tld >= 0) else -1
                 end += 1
             domain = text[at + 1:end]
             # A sentence-ending period is outside the address.
