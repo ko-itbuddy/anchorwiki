@@ -17,7 +17,7 @@ import tests  # noqa: E402, F401
 
 from kagkit.application.log_add_uc import confirm_line, to_confirm  # noqa: E402
 from kagkit.domain.lesson_doubles import Instruction, audit_lessons  # noqa: E402
-from kagkit.domain.lesson_files import Lesson  # noqa: E402
+from kagkit.domain.lesson_files import Lesson, lesson_id  # noqa: E402
 from kagkit.domain.log_lessons import instruction_difference  # noqa: E402
 from kagkit.domain.skill_provenance import promoted_line, promotion_is_present, rewrite_instruction  # noqa: E402
 from scripts import _log_lessons, log  # noqa: E402
@@ -93,24 +93,32 @@ class PromotionCliTest(LogCase):
         skill.write_text(original, encoding="utf-8")
         self.assertIn("Never publish the draft.", self.run_ok(log, *query))
 
-    def test_tracked_shared_skill_syncs_after_apply(self) -> None:
-        owner = self.tmp / ".config" / "skillshare"
-        skill = owner / "skills" / "publication" / "SKILL.md"
+    def _tracked_skill(self, owner: Path, name: str, original: str) -> Path:
+        skill = owner / "skills" / name / "SKILL.md"
         skill.parent.mkdir(parents=True)
-        original = "Publish the draft.\n"
         skill.write_text(original, encoding="utf-8")
         for directory in (owner, skill.parent, skill.parent.parent):
             directory.chmod(0o700)
         skill.chmod(0o600)
         subprocess.run(["git", "init", "--quiet", str(owner)], check=True)
         subprocess.run(["git", "-C", str(owner), "add", "--", str(skill)], check=True)
-        lessons = self.tmp / "lessons.md"
-        lessons.write_text("- Never publish the draft.\n  because: Draft was published too soon. · 2026-12-14 · used 0\n",
+        return skill
+
+    def _register_publication_lesson(self, folder: Path, *kb: str) -> str:
+        sentence = "Never publish the draft."
+        lessons = folder / "lessons.md"
+        lessons.write_text(f"- {sentence}\n  because: Draft was published too soon. · 2026-12-14 · used 0\n",
                            encoding="utf-8")
-        kb = ("--kb", str(self.kb))
         with mock.patch.object(log, "_agrees", return_value=True):
             self.run_ok(log, "files", "add", str(lessons), "--project", "all", *kb)
-        lesson = next(row["id"].rsplit(".", 1)[-1] for row in self.rows().table("node") if row["type"] == "lesson")
+        return lesson_id(sentence)
+
+    def test_tracked_shared_skill_syncs_after_apply(self) -> None:
+        owner = self.tmp / ".config" / "skillshare"
+        original = "Publish the draft.\n"
+        skill = self._tracked_skill(owner, "publication", original)
+        kb = ("--kb", str(self.kb))
+        lesson = self._register_publication_lesson(self.tmp, *kb)
         promote = ("lessons", "--all-projects", "--promote", lesson, "publication", *kb)
         run = subprocess.run
         synced: list[str] = []
@@ -130,6 +138,67 @@ class PromotionCliTest(LogCase):
             self.assertIn(str(skill), self.run_ok(log, *promote, "--apply", "--yes"))
         self.assertEqual(synced, [skill.read_text(encoding="utf-8")])
         self.assertIn("+" + synced[0].strip(), preview)
+
+    def test_apart_lesson_promotes_only_to_a_skill_inside_its_log_boundary(self) -> None:
+        original = "Publish the draft.\n"
+        shared = self._tracked_skill(self.tmp / ".config" / "skillshare", "publication", original)
+        office = self.tmp / "office"
+        owned = self._tracked_skill(office / "project", "owned-publication", original)
+        apart = office / "log"
+        self.run_ok(log, "apart", "add", str(office), "--kb", str(apart), "--name", "office")
+        run = subprocess.run
+        sync = mock.Mock(return_value=subprocess.CompletedProcess(["skillshare", "sync"], 0))
+
+        def observe(args: Any, *positional: Any, **kwargs: Any) -> Any:
+            if args == ["skillshare", "sync"]:
+                return sync(args, *positional, **kwargs)
+            return run(args, *positional, **kwargs)
+
+        with mock.patch.object(Path, "cwd", return_value=office / "project"):
+            lesson = self._register_publication_lesson(office)
+            promote = ("lessons", "--all-projects", "--promote", lesson)
+            with mock.patch.object(subprocess, "run", side_effect=observe):
+                self.assertIn(f"+++ {owned}", self.run_ok(log, *promote, "owned-publication"))
+                self.assertIn(str(owned), self.run_ok(log, *promote, "owned-publication", "--apply", "--yes"))
+                self.assertIn(f"<!-- anchorwiki-lesson:{lesson} -->", owned.read_text(encoding="utf-8"))
+                for flags in ((), ("--apply", "--yes")):
+                    with self.subTest(flags=flags):
+                        code, out = self.call(log, *promote, "publication", *flags)
+                        self.assertEqual(code, 1, out)
+                        self.assertIn("the log office takes only files of lessons below", out)
+                        self.assertNotIn("+++", out)
+        self.assertEqual(shared.read_bytes(), original.encode())
+        sync.assert_not_called()
+        code, out = self.call(log, *promote, "publication", "--kb", str(apart))
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("read and written only from there", out)
+
+    def test_retry_explicit_sync_after_a_shared_skill_write(self) -> None:
+        owner = self.tmp / ".config" / "skillshare"
+        skill = self._tracked_skill(owner, "publication", "Publish the draft.\n")
+        kb = ("--kb", str(self.kb))
+        lesson = self._register_publication_lesson(self.tmp, *kb)
+        apply = ("lessons", "--all-projects", "--promote", lesson, "publication", *kb, "--apply", "--yes")
+        run = subprocess.run
+        command = ["skillshare", "sync"]
+        sync = mock.Mock(side_effect=[subprocess.CompletedProcess(command, code) for code in (1, 0)])
+
+        def observe(args: Any, *positional: Any, **kwargs: Any) -> Any:
+            if args == command:
+                return sync(args, *positional, **kwargs)
+            return run(args, *positional, **kwargs)
+
+        with mock.patch.object(subprocess, "run", side_effect=observe):
+            code, out = self.call(log, *apply, "--sync")
+            self.assertEqual(code, 1, out)
+            self.assertIn("skillshare sync exited 1", out)
+            written = skill.read_bytes()
+            self.assertIn(f"<!-- anchorwiki-lesson:{lesson} -->".encode(), written)
+            self.assertIn("(+0)", self.run_ok(log, *apply, "--sync"))
+            self.assertEqual(sync.call_count, 2)
+            self.assertIn("(+0)", self.run_ok(log, *apply))
+        self.assertEqual(sync.call_args_list, [mock.call(command, check=False, cwd=owner)] * 2)
+        self.assertEqual(skill.read_bytes(), written)
 
     def test_audit_reads_project_root_rules(self) -> None:
         self.write("## 교훈\n- [shared] Too soon -> Never publish the draft. ^abc1\n")

@@ -644,7 +644,7 @@ def _promote_skill(ctx: KBContext, args: Namespace, lesson: Lesson, texts: dict[
     import subprocess
 
     from kagkit.application.skill_provenance_uc import promote_sentence
-    from scripts._log_apart import belongs_elsewhere
+    from scripts._log_apart import belongs_elsewhere, only_for_this_one
 
     if lesson.project and project_for_question(ctx, "", False) != lesson.project:
         raise ValueError("open the lesson's registered project to promote a project lesson")
@@ -652,6 +652,8 @@ def _promote_skill(ctx: KBContext, args: Namespace, lesson: Lesson, texts: dict[
     if not candidates:
         raise ValueError("skill source was not found in the allowed scope")
     target = candidates[0]  # skill_sources orders shared roots first, then project source roots
+    if why := only_for_this_one(ctx, target.path):
+        raise ValueError(why)
     if target.shared and (lesson.files or project_words(lesson.sentence)):
         raise ValueError("a lesson naming project files or packs cannot go into a shared skill")
     if why := belongs_elsewhere(ctx, (lesson.sentence,), (target.path, *lesson.files)):
@@ -670,7 +672,7 @@ def _promote_skill(ctx: KBContext, args: Namespace, lesson: Lesson, texts: dict[
     if not args.apply:
         for line in unified_diff(before.splitlines(keepends=True), rewrite.text.splitlines(keepends=True), fromfile=path, tofile=path):
             print(line, end="" if line.endswith("\n") else "\n\\ No newline at end of file\n")
-    if target.shared and rewrite.written:
+    if target.shared and (rewrite.written or args.sync):
         synced = subprocess.run(["skillshare", "sync"], check=False, cwd=target.owner)
         if synced.returncode:
             print(f"skillshare sync exited {synced.returncode}", file=sys.stderr)
