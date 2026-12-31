@@ -1,6 +1,6 @@
 # How Hooks & Skills Work — Practical Prompt Guide
 
-When you install the AnchorWiki plugin in Claude Code, Codex CLI, Antigravity, or Gemini CLI, **15 skills** and **5 automatic hooks** wire into your agent automatically. This guide explains what runs behind the scenes and how to prompt AnchorWiki for accurate answers with minimal tokens.
+When you install the Gungye Wiki plugin in Claude Code, Codex CLI, Antigravity, or Gemini CLI, **20 skills** and **5 automatic hooks** wire into your agent automatically. This guide explains what runs behind the scenes and how to prompt Gungye Wiki for accurate answers with minimal tokens.
 
 ## 1. What Runs Automatically After Installing the Plugin
 
@@ -10,21 +10,21 @@ flowchart LR
   U --> H2["Prompt hook<br/>(skill_hint.py)"]
   H2 --> A["AI agent<br/>+ matching skill"]
   A --> H3["Tool guard hook<br/>(guard.py / plugin_guard.py)"]
-  H3 --> C["anc command<br/>(local SQLite · dumps/*.sql)"]
+  H3 --> C["gye command<br/>(local SQLite · dumps/*.sql)"]
   C --> P["Before git push<br/>pre-push hook (push_check.py)"]
 ```
 
 | Hook | When it runs | What it does | Safety & cost |
 |---|---|---|---|
 | **Startup notice** (`session_start.py`) | `SessionStart` | Shows the attachment banner and drift or news notices. After compaction or clear, resets the session's `shown.tsv` history and prompts the agent to reload lessons | No network or subprocesses · fail-open |
-| **Activity & elapsed time** (`activity.py`) | After `anc` commands or `kb-*` subagents (`PostToolUse`) | Reports the action, short KB label (`@name`), completion status, and elapsed time (`0.4s`, `1m23s`) via `systemMessage` (Claude/Codex) or inline `user_markdown` (`agy`) | Stores no raw commands, queries, or prompts · fail-open |
+| **Activity & elapsed time** (`activity.py`) | After `gye` commands or `kb-*` subagents (`PostToolUse`) | Reports the action, short KB label (`@name`), completion status, and elapsed time (`0.4s`, `1m23s`) via `systemMessage` (Claude/Codex) or inline `user_markdown` (`agy`) | Stores no raw commands, queries, or prompts · fail-open |
 | **Skill & lesson hint** (`skill_hint.py`) | On every prompt (`UserPromptSubmit` / `BeforeAgent` / `PreInvocation`) | Suggests at most one skill and includes matching project and shared lessons verbatim. Selects the project scope automatically in a clone and prompts the agent to record corrections | Never blocks · skips pastes over 2,000 chars |
-| **Tool guard** (`guard.py` / `plugin_guard.py`) | `PreToolUse` / `BeforeTool` | Shows file-scoped lessons before file reads or edits. Blocks direct writes to `dumps/*.sql` and `kb.db`, agent-side `anc trust`, `git push --no-verify`, and edits to protected settings | Applies `ApartLog` isolation and uses only the standard library in the Windows child process (approve once under `/hooks` in Codex CLI) |
-| **Public push check** (`push_check.py`) | Before `git push` in a wiki repo | Blocks pushing a non-`public` wiki to a public remote | Installed by `anc init` / `anc update`; leaves foreign hooks intact |
+| **Tool guard** (`guard.py` / `plugin_guard.py`) | `PreToolUse` / `BeforeTool` | Shows file-scoped lessons before file reads or edits. Blocks direct writes to `dumps/*.sql` and `kb.db`, agent-side `gye trust`, `git push --no-verify`, and edits to protected settings | Applies `ApartLog` isolation and uses only the standard library in the Windows child process (approve once under `/hooks` in Codex CLI) |
+| **Public push check** (`push_check.py`) | Before `git push` in a wiki repo | Blocks pushing a non-`public` wiki to a public remote | Installed by `gye init` / `gye update`; leaves foreign hooks intact |
 
 > **Why hooks matter:** You do not have to paste "never edit SQL dumps directly" or "check lessons first" into every prompt. Hooks handle the guardrails and routing so you can focus on questions and decisions.
 
-## 2. The 15 Installed Skills (Triggered by Everyday Language)
+## 2. The 20 Installed Skills (Triggered by Everyday Language)
 
 | Area | Skill | Everyday phrases that trigger it |
 |---|---|---|
@@ -43,11 +43,16 @@ flowchart LR
 | | `build-terms` | "search misses this", "group these synonyms" |
 | **Memory & flow** | `log` | "what did I do?", "weekly report", "lessons learned for this file" |
 | | `collab-space` | "run this in another space", "hand off to another tab" |
+| Workflow | `before-change` | Check impact and evidence before editing |
+|  | `context-pack` | Hand a task and evidence to another session |
+|  | `grounded-pr-review` | Review a pull request against its sources |
+|  | `lesson-harvest` | Collect lesson candidates and check skill conflicts |
+|  | `wiki-hygiene` | Inspect gaps, drift, and review status |
 
 ## 3. Four Prompt Habits That Save Tokens & Stop Hallucinations
 
 1. **Include exact names.** Naming a function, `table.column`, or `POST /api/...` triggers deterministic `1a`/`1b`/`1c` graph traversal instead of noisy keyword scanning.
-2. **Ask for lessons and blast radius before editing.** Checking `anc log lessons --files ...` and impact first prevents overnight rework loops.
+2. **Ask for lessons and blast radius before editing.** Checking `gye log lessons --files ...` and impact first prevents overnight rework loops.
 3. **Scope broad questions with category/exclude filters.** Asking only `code` and `decision` (or excluding `log`) keeps outputs tight.
 4. **Demand full-source proof before concluding "unused".** "Not in the wiki" is not "absent from all originals"—ask for `search_originals`.
 
@@ -56,9 +61,9 @@ flowchart LR
 ### (0) Ask your AI to auto-install, update, or cleanly uninstall
 | Action | Command run automatically | Prompt |
 |---|---|---|
-| **Auto-install & wire** | `install.sh` / `install.ps1` (calls `anc self plugins --yes`) | `Run the one-line installer for this OS (install.sh on macOS/Linux, install.ps1 on Windows) to auto-configure AnchorWiki plugins, skills, and hooks for Claude Code, Codex, and Antigravity, then run "anc install parsers --yes" and "anc doctor --no-lsp".` |
-| **Update all CLIs** | `anc self update` | `Run "anc self update" and "anc doctor --no-lsp" to update AnchorWiki and every detected AI tool's (Claude Code, Codex, Antigravity) plugins, skills, and hooks.` |
-| **Clean uninstall** | `anc self uninstall --dry-run` → `--yes` | `Run "anc self uninstall --dry-run" first to show what will be removed and confirm KBs, @work logs, and GitHub repos stay safe; after I confirm, run "anc self uninstall --yes".` |
+| **Auto-install & wire** | `install.sh` / `install.ps1` (calls `gye self plugins --yes`) | `Run the one-line installer for this OS (install.sh on macOS/Linux, install.ps1 on Windows) to auto-configure Gungye Wiki plugins, skills, and hooks for Claude Code, Codex, and Antigravity, then run "gye install parsers --yes" and "gye doctor --no-lsp".` |
+| **Update all CLIs** | `gye self update` | `Run "gye self update" and "gye doctor --no-lsp" to update Gungye Wiki and every detected AI tool's (Claude Code, Codex, Antigravity) plugins, skills, and hooks.` |
+| **Clean uninstall** | `gye self uninstall --dry-run` → `--yes` | `Run "gye self uninstall --dry-run" first to show what will be removed and confirm KBs, @work logs, and GitHub repos stay safe; after I confirm, run "gye self uninstall --yes".` |
 
 ### (1) Check impact before changing code
 ```text
@@ -87,7 +92,7 @@ Look up refund policy only in code and decisions (--category code,decision), exc
 
 ### (6) Map everyday words to keywords (with optional Jev / read-only AI CLI opt-in)
 ```text
-Some searches miss obvious synonyms. Run anc words --ask (or anc words --auto when auto_cli is configured in keyword-chooser.toml) to map deterministic matches and automatic classifications/reviews first, then handle only the remaining words through review.
+Some searches miss obvious synonyms. Run gye words --ask (or gye words --auto when auto_cli is configured in keyword-chooser.toml) to map deterministic matches and automatic classifications/reviews first, then handle only the remaining words through review.
 ```
 
 ### (7) Read lessons on files before editing
@@ -107,4 +112,4 @@ Use impact-report to show how the refund policy change affects the system and it
 
 > **Next:** See [Optional Jev keyword classifier][reference-선택형-키워드-분류기-jev] (KO) for opt-in keyword mapping setup, and [Ask questions](ask.md) for `--category`, `--quick`, and `--max-bytes`.
 
-[reference-선택형-키워드-분류기-jev]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#선택형-키워드-분류기-jev
+[reference-선택형-키워드-분류기-jev]: https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/reference.md#선택형-키워드-분류기-jev

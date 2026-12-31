@@ -11,19 +11,19 @@ fork부터 draft PR까지의 순서입니다. 명령은 macOS, Linux, Windows(Po
 
 ## 2. 이슈 고르기
 
-1. 현황판의 「할 일」이나 [이슈 목록](https://github.com/ko-itbuddy/anchorwiki/issues)에서 고릅니다. 현황판의 작업은 관련 이슈를 묶은 것이라, 처음이라면 그 안의 이슈 하나만 해도 됩니다. 다른 사람이 「하는 중」인 작업의 이슈는 그 사람에게 먼저 물어보세요. 원하는 것이 없으면 새 이슈에 무엇을 왜 바꾸고 싶은지 적습니다. 오타는 이슈 없이 해도 됩니다.
+1. 현황판의 「할 일」이나 [이슈 목록](https://github.com/ko-itbuddy/gungye-wiki/issues)에서 고릅니다. 현황판의 작업은 관련 이슈를 묶은 것이라, 처음이라면 그 안의 이슈 하나만 해도 됩니다. 다른 사람이 「하는 중」인 작업의 이슈는 그 사람에게 먼저 물어보세요. 원하는 것이 없으면 새 이슈에 무엇을 왜 바꾸고 싶은지 적습니다. 오타는 이슈 없이 해도 됩니다.
 2. 시작하기 전에 이슈에 「제가 할게요」라고 댓글을 답니다. 같은 일을 두 사람이 하지 않게 하려는 것입니다. 관리자가 그 이슈의 담당자로 정하고, 이슈가 묶인 작업에도 누가 하는지 댓글로 남깁니다.
 3. 이슈의 마일스톤을 봅니다. `vX.Y.Z`이면 `release/X.Y.Z`에서 작업합니다. 아래의 `<버전>`에는 그 `X.Y.Z`를 넣습니다. 이슈에 마일스톤이 없으면 묶인 작업의 것을 봅니다. 둘 다 없거나 그 브랜치가 아직 없으면 이슈에 물어보세요. 규칙은 [기여 가이드](../../CONTRIBUTING.md#작업은-이슈에서-시작합니다)에 있습니다.
 4. [어느 파일을 고치나](areas.md)에서 그 일에 속한 폴더를 봅니다. 다른 폴더도 고쳐야 하면 이슈에 먼저 적습니다.
 
 ## 3. fork 하고 브랜치 만들기
 
-[저장소](https://github.com/ko-itbuddy/anchorwiki)에서 **Fork**를 누른 뒤 실행합니다. 저장소에 쓰기 권한이 있으면 fork 하지 않고 `<내 계정>` 자리에 `ko-itbuddy`를 넣습니다. 나머지는 모두 같습니다.
+[저장소](https://github.com/ko-itbuddy/gungye-wiki)에서 **Fork**를 누른 뒤 실행합니다. 저장소에 쓰기 권한이 있으면 fork 하지 않고 `<내 계정>` 자리에 `ko-itbuddy`를 넣습니다. 나머지는 모두 같습니다.
 
 ```bash
-git clone https://github.com/<내 계정>/anchorwiki.git
-cd anchorwiki
-git remote add upstream https://github.com/ko-itbuddy/anchorwiki.git
+git clone https://github.com/<내 계정>/gungye-wiki.git
+cd gungye-wiki
+git remote add upstream https://github.com/ko-itbuddy/gungye-wiki.git
 git fetch upstream release/<버전>
 git switch --no-track -c feat/<what-changes> upstream/release/<버전>
 ```
@@ -82,7 +82,7 @@ uv run --extra map --extra ddl python tests/ready_for_pr.py
 
 ```bash
 git push -u origin HEAD
-gh pr create --repo ko-itbuddy/anchorwiki --base release/<버전> --draft
+gh pr create --repo ko-itbuddy/gungye-wiki --base release/<버전> --draft
 ```
 
 `gh`가 없으면 푸시할 때 나온 주소를 웹에서 엽니다.

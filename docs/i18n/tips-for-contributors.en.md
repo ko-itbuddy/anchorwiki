@@ -6,7 +6,7 @@ These are the places where a change to this repository easily goes wrong, sorted
 
 - Run the commands in the folder of the repository and put your own values for `<...>`. `test_<name>.py` is the test file that you are writing or changing.
 - For the whole way with every command, read [Your first contribution](../contributing/first-contribution.en.md). To find the folders of your work, see [Which files to change](../contributing/areas.md).
-- Before you write a helper script, read [Scripts we write for ourselves](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md).
+- Before you write a helper script, read [Scripts we write for ourselves](https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/maintainers/scripts.md).
 
 ## When you write a test
 
@@ -17,9 +17,9 @@ These are the places where a change to this repository easily goes wrong, sorted
 - Check: The second command has to fail for the reason you expect, and the last one has to pass. `HEAD~1` is the commit before the code changed; with several commits, put the id of that commit. **The first command throws away code that is not committed, so commit first.**
 
 ```bash
-git restore --source=HEAD~1 -- kagkit scripts packs
+git restore --source=HEAD~1 -- gungye_wiki scripts packs
 uv run python -m unittest discover -s tests -p test_<name>.py
-git restore --source=HEAD -- kagkit scripts packs
+git restore --source=HEAD -- gungye_wiki scripts packs
 uv run python -m unittest discover -s tests -p test_<name>.py
 ```
 
@@ -151,9 +151,9 @@ uv run python -m unittest discover -s tests -p test_old_python.py
 uv run --group dev --extra map --extra ddl tests/test_mypy_errors.py
 ```
 
-### Keep rules in `kagkit/`, not in `scripts/`, and functions within 100 lines <!-- lesson:f7e040 -->
+### Keep rules in `gungye_wiki/`, not in `scripts/`, and functions within 100 lines <!-- lesson:f7e040 -->
 
-- Do: Put code that decides something into `kagkit/domain` or `kagkit/application`. `scripts/` only reads the options and shows the result. Divide a long function by what it does.
+- Do: Put code that decides something into `gungye_wiki/domain` or `gungye_wiki/application`. `scripts/` only reads the options and shows the result. Divide a long function by what it does.
 - Why: Even when every import points the right way, a rule can sit inside a long function of `scripts/`. No other command can use it there, so somebody writes the same rule again.
 - Check: The test below looks at the direction of imports and at the length of functions. After dividing a long function, ask the same questions before and after and compare the answers.
 
@@ -234,7 +234,7 @@ uv run python -m unittest discover -s tests -p test_missing_folder.py
 
 - Do: Do not repeat a group that repeats itself, such as `(#+)*`. Write the pattern so that it passes over a line or a piece once.
 - Why: On a line that does not match, such a pattern tries every way to cut it. A comment line of thirty `#` can take minutes.
-- Check: Try 30 repeats of each word of your pattern, and one line of 1 MB. This test also finds and tries the patterns in `kagkit/` and `scripts/`.
+- Check: Try 30 repeats of each word of your pattern, and one line of 1 MB. This test also finds and tries the patterns in `gungye_wiki/` and `scripts/`.
 
 ```bash
 uv run python -m unittest discover -s tests -p test_patterns_end.py
@@ -274,7 +274,7 @@ uv run python -m cProfile -s cumulative scripts/answer.py --kb examples/shop/kb 
 
 ### Read and change rows through SQLite
 
-- Do: Use `codec.look()` and `codec.change()` to read, create, change or delete rows. Do not open, parse or write `dumps/*.sql` in a command or in `kagkit/application`. Only the storage parts (`kagkit/adapters/store`, `kagkit/adapters/codec`) export to these files and import from them.
+- Do: Use `codec.look()` and `codec.change()` to read, create, change or delete rows. Do not open, parse or write `dumps/*.sql` in a command or in `gungye_wiki/application`. Only the storage parts (`gungye_wiki/adapters/store`, `gungye_wiki/adapters/codec`) export to these files and import from them.
 - Why: "The SQL files are the original" means that git keeps these files and people share them. Code that took it for "the program works on the files" passes by the foreign keys and type checks, and reads every file for each command.
 - Check: The test below fails when more places read or write the files themselves.
 
@@ -296,7 +296,7 @@ uv run python -m unittest discover -s tests -p test_fewer_regular_expressions.py
 
 - Do: Give it text with a tag or a quote that never ends, and see that not one letter is missing. Run it with the lowest Python that is supported and with the newest.
 - Why: The standard library reads differently from version to version. In Python 3.11.17 `html.parser` drops the text behind `<p x="1>` without a word; 3.11.11 does not.
-- Check: For HTML use `WholeHtml` of `kagkit/domain/whole_html.py` in place of `HTMLParser`. It keeps the text behind a tag that never ends.
+- Check: For HTML use `WholeHtml` of `gungye_wiki/domain/whole_html.py` in place of `HTMLParser`. It keeps the text behind a tag that never ends.
 
 ### Try a new reader on two public projects
 
@@ -312,11 +312,11 @@ git -C <folder of the public project> grep -cE "<sign in the original>"
 
 - Do: Make a wiki with the new program and run the commands of the old version on a copy of it, one by one. Try commands that read and commands that write.
 - Why: `check.py` and `query.py` may stop at a format that they do not know while one command that writes goes on and damages the wiki.
-- Check: Write "the old version stops" in the pull request only for commands that you ran. First set two variables so that the trial [does not touch your own settings](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md#try-things-without-your-own-settings). At the end, go back to your folder; `git worktree remove ../anchorwiki-old` removes the folder.
+- Check: Write "the old version stops" in the pull request only for commands that you ran. First set two variables so that the trial [does not touch your own settings](https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/maintainers/scripts.md#try-things-without-your-own-settings). At the end, go back to your folder; `git worktree remove ../gungye-wiki-old` removes the folder.
 
 ```bash
-git worktree add ../anchorwiki-old v<old version>
-cd ../anchorwiki-old
+git worktree add ../gungye-wiki-old v<old version>
+cd ../gungye-wiki-old
 uv run scripts/check.py --kb <copy>
 uv run scripts/build.py --kb <copy>
 uv run scripts/query.py --kb <copy> "<word>"
@@ -350,7 +350,7 @@ uv run python -m unittest discover -s tests -p test_ready_for_pr.py
 
 - Do: Find the lines that were added to a list of exceptions in the tests. Run the program to see whether the reason given for each line is true. When you ask for a change, say where and why, how to repair it and how to check it.
 - Why: If a new option is excepted "because it prints nothing" and does print rows, every check is green and nobody has looked at that output.
-- Check: Look for lines with `+` in lists such as `LEFT_OUT`. Before you fetch the branch, see [which files to read first](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/releasing.md#합치기-전에-읽고-다른-버전에도-합치기) (Korean).
+- Check: Look for lines with `+` in lists such as `LEFT_OUT`. Before you fetch the branch, see [which files to read first](https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/releasing.md#합치기-전에-읽고-다른-버전에도-합치기) (Korean).
 
 ```bash
 git diff upstream/release/<version>...HEAD -- tests

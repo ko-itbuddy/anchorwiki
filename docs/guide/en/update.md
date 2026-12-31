@@ -158,9 +158,13 @@ If something was written into the wiki while the merge was open, the command wri
 
 **Do not pick one side in the web editor.** The record of what the other person deleted would be gone without a trace: `restore.py` could no longer bring it back, and nobody could see who deleted it and why. The dates would be lost too.
 
+## Local cache and source checks
+
+Use `gye cache stats` to inspect cache usage and `gye cache prune` to clear entries. C8 warns when evidence exists only in a local commit. Use `gye answer --sync manual --offline` for previously fetched evidence, then run `gye check` when the originals are reachable.
+
 ## Move a knowledge base of an older format
 
-A knowledge base of an older format has to move once. Every command says so and changes nothing until it has moved. Older versions of AnchorWiki do not open the moved one, so everyone in the team updates first. Then one person runs these in a terminal.
+A knowledge base of an older format has to move once. Every command says so and changes nothing until it has moved. Older versions of Gungye Wiki do not open the moved one, so everyone in the team updates first. Then one person runs these in a terminal.
 
 A knowledge base of the format `sqldump-4` can be read and written without a move. Its files hold text copied from your originals, though, so `update.py` and `check.py` say in one line how to move it. Begin below at `migrate.py`.
 
@@ -176,20 +180,20 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 
 - **The first four lines take the files that each computer makes for itself out of Git.** These are the search file `kb.db` and the folder `.state`. The files stay on the computer. If they are out already, the fourth line can say that there is nothing to commit: go on with the next one.
 - **Nothing is lost.** `migrate.py` copies the old files to `kb/.state/backup/`, reads every line, gives every row a number of its own and compares the new files with the old ones before it exchanges them. Its last line says `all N rows moved`.
-- **The new files hold no text copied from your originals.** The command puts these texts into the database of this computer, reads each one again from its original and compares it with the old one. If one does not come back equal it stops and shows how many are missing, by source and file. Put the original back and run it again, or add `--without-text-of <source>` to move without them: they stay in the database and the backup of this computer then, and other computers do not get them. The old text is still in the Git history, which AnchorWiki does not change.
+- **The new files hold no text copied from your originals.** The command puts these texts into the database of this computer, reads each one again from its original and compares it with the old one. If one does not come back equal it stops and shows how many are missing, by source and file. Put the original back and run it again, or add `--without-text-of <source>` to move without them: they stay in the database and the backup of this computer then, and other computers do not get them. The old text is still in the Git history, which Gungye Wiki does not change.
 - **When it stops, nothing is exchanged.** It says what stands in the way: a line that cannot be read, a file in `dumps/` that it does not know, or a backup that Git would take in (add the line `.state/` to `.gitignore`). Put that right and run the same command again.
 - **A run that was broken off** needs no cleaning up: run the same command again.
-- **From before version 0.2.0**, it is moved twice: first with AnchorWiki 0.5.0, `uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb`, then with this version and the `--format` command above.
+- **From before version 0.2.0**, it is moved twice: first with Gungye Wiki 0.5.0, `uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb`, then with this version and the `--format` command above.
 - **A knowledge base outside Git** has nothing to commit: leave out the `git` lines. `--format` keeps the old files in `kb/.state/backup/`, and a copy of the whole knowledge base folder made before the move is enough as a second safety.
 - **With a pack of your own**, a line that begins with `note:` names the types and relations that this version can draw and your pack lacks, with the lines to copy. The knowledge base works without them.
 
 ### From 0.8.x to 0.9.0 (moving is optional)
 
-> This section applies when upgrading from `0.8.x` to `0.9.0` or any `0.9.x` (`0.9.1+`). On an unmigrated `sqldump-5` wiki, `anc query` and `anc answer` work right away, whereas read-only `anc check` exits `1` on `C4_store_fresh` until you run `anc build --kb <dir>` (`uv run scripts/build.py --kb <dir>`) once to refresh the local SQLite store schema.
+> This section applies when upgrading from `0.8.x` to `0.9.0` or any `0.9.x` (`0.9.1+`). On an unmigrated `sqldump-5` wiki, `gye query` and `gye answer` work right away, whereas read-only `gye check` exits `1` on `C4_store_fresh` until you run `gye build --kb <dir>` (`uv run scripts/build.py --kb <dir>`) once to refresh the local SQLite store schema.
 
 A wiki made with 0.8.x (`sqldump-5`) is read and written by 0.9.0 as it is, and 0.8.3 still reads it after 0.9.0 has written to it. A wiki made new by 0.9.0 has the new storage format `sqldump-6`. It does not pack the values that differ by type, the place and the original's marks of evidence and passages, or the settings of a source into one JSON column, but writes them to files of side tables.
 
-**0.8.3 does not open a moved wiki, or one made new by 0.9.0.** It says `unknown codec adapter: 'sqldump-6'` and ends with `1`. When everybody who shares the wiki has updated AnchorWiki, one person runs this, with nothing left uncommitted.
+**0.8.3 does not open a moved wiki, or one made new by 0.9.0.** It says `unknown codec adapter: 'sqldump-6'` and ends with `1`. When everybody who shares the wiki has updated Gungye Wiki, one person runs this, with nothing left uncommitted.
 
 ```bash
 git -C ../team-wiki pull
@@ -204,9 +208,9 @@ git -C ../team-wiki push
 - **A copy `kb.db-legacy-...` is made** only when the old database holds something that cannot be told from the files, or a text that was not taken over, and you are told then. Delete it when nothing is missing. With more than three copies `check.py` names their number and size. If you use 0.8.3 in turn with it, each build of 0.8.3 makes a copy.
 - **For a wiki that you do not move,** run `build.py` once after updating to 0.9.0, too. The new version keeps the text of the passages that this computer had, and `build.py` reads what is still missing from the originals.
 - **If you use 0.8.3 and 0.9.0 in turn on a wiki that was not moved,** run `build.py` once after each switch before `check.py` passes. Questions work either way.
-- **Update every copy of AnchorWiki on a computer together,** such as a clone and a plugin. With a private wiki of the new format on your list (moved, or made by 0.9.0, the work log too), 0.8.3 stops `add_source.py`, `update.py` and `check.py` of a public wiki with exit code `1`.
-- **Everyone else** updates AnchorWiki, runs `git -C ../team-wiki pull` and then `build.py` once.
-- **On Windows** the git that AnchorWiki starts is given `core.longpaths=true`. If a `git` that you run yourself says that a file name is too long, turn on `git config --global core.longpaths true`.
+- **Update every copy of Gungye Wiki on a computer together,** such as a clone and a plugin. With a private wiki of the new format on your list (moved, or made by 0.9.0, the work log too), 0.8.3 stops `add_source.py`, `update.py` and `check.py` of a public wiki with exit code `1`.
+- **Everyone else** updates Gungye Wiki, runs `git -C ../team-wiki pull` and then `build.py` once.
+- **On Windows** the git that Gungye Wiki starts is given `core.longpaths=true`. If a `git` that you run yourself says that a file name is too long, turn on `git config --global core.longpaths true`.
 - **A script of yours that reads `kb.db`, and a `SELECT` of `--global-sql`,** cannot read the column `attrs_json`. The columns `locator_json`, `anchor_json` and `settings_json` are not in the database either. This holds for a wiki that was not moved, too.
 
 ### Several wikis at once
@@ -239,9 +243,9 @@ uv run scripts/migrate.py --back --kb ../team-wiki/kb --apply
 
 From 0.9.0 a wiki of 0.2.0 to 0.5.0 is moved by one command too, with the [steps above](#from-08x-to-090-moving-is-optional). In place of `check.py`, run `uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb`, which reads the originals again. Before that `check.py` may fail with `C8_evidence_servable`.
 
-### When updating AnchorWiki stops
+### When updating Gungye Wiki stops
 
-If `git pull` fails in the folder of AnchorWiki, your clone may be on a branch such as `release/0.8.0`, which was used to make one version. That branch is deleted when the version is published. In the folder of AnchorWiki run the lines below, one after the other. From then on `git pull` is enough.
+If `git pull` fails in the folder of Gungye Wiki, your clone may be on a branch such as `release/0.8.0`, which was used to make one version. That branch is deleted when the version is published. In the folder of Gungye Wiki run the lines below, one after the other. From then on `git pull` is enough.
 
 ```bash
 git remote set-branches origin "*"
@@ -250,11 +254,11 @@ git checkout main
 git pull
 ```
 
-Where a security program of your company inspects internet traffic, `migrate.py`, which you run after `git pull`, may end with `invalid peer certificate`: the packages it needs could not be fetched. In the folder of AnchorWiki run `sh scripts/anc install parsers --yes --system-certificates` once. On Windows it is `scripts\anc.cmd install parsers --yes --system-certificates`. For this one download it uses the certificates that your computer trusts. It fetches from `pypi.org` and `files.pythonhosted.org`, also when your computer is set to a package server of your company.
+Where a security program of your company inspects internet traffic, `migrate.py`, which you run after `git pull`, may end with `invalid peer certificate`: the packages it needs could not be fetched. In the folder of Gungye Wiki run `sh scripts/gye install parsers --yes --system-certificates` once. On Windows it is `scripts\gye.cmd install parsers --yes --system-certificates`. For this one download it uses the certificates that your computer trusts. It fetches from `pypi.org` and `files.pythonhosted.org`, also when your computer is set to a package server of your company.
 
 ### Scripts of your own
 
-A script that imports the Python code of AnchorWiki has to be changed for 0.8.0. Everything is now stored through SQLite, so `codec.read` and `codec.write` are gone. Without the change you see `'SqlDumpCodec' object has no attribute 'read'`.
+A script that imports the Python code of Gungye Wiki has to be changed for 0.8.0. Everything is now stored through SQLite, so `codec.read` and `codec.write` are gone. Without the change you see `'SqlDumpCodec' object has no attribute 'read'`.
 
 | 0.5.0 | From 0.8.0 |
 |---|---|
@@ -268,8 +272,8 @@ Reading and changing only the rows you need is faster than reading and writing a
 ```python
 import sys
 
-sys.path.insert(0, "/work/anchorwiki")  # the folder of AnchorWiki
-from kagkit.ports.rows import Why
+sys.path.insert(0, "/work/gungye-wiki")  # the folder of Gungye Wiki
+from gungye_wiki.ports.rows import Why
 from scripts._wiring import load_kb_context
 
 ctx = load_kb_context("../team-wiki/kb")
@@ -288,7 +292,7 @@ for one in refused:  # when a row was refused, nothing was stored
 sys.exit(1 if refused else 0)
 ```
 
-- **To run it**, use the packages of AnchorWiki too: `uv run --project /work/anchorwiki python my_script.py`.
+- **To run it**, use the packages of Gungye Wiki too: `uv run --project /work/gungye-wiki python my_script.py`.
 - **Always look at what `keep` returns.** If it is not empty, some rows were refused. With `Why(whole=True)` one refused row means that nothing is stored.
 - **After it has stored something**, run `build.py` and `check.py`.
 - **A script may use** `load_kb_context`, `codec.look` and `codec.change`, inside them `get`, `find`, `everything`, `mark`, `put`, `take`, `become` and `keep`, and `Why`. When a version changes one of these, this guide says how to change your script. Anything else may change without notice.
@@ -301,11 +305,11 @@ sys.exit(1 if refused else 0)
 | `추적 안 함` | The folder is not in git. It is read, but changes and deletions are not followed. |
 | Exit code `4` | A remote repository could not be checked. Check the connection and run again. |
 | `git was not started` · `names places outside its own repository` | Settings or a folder that this computer has not accepted yet. See [Folders opened for the first time][reference-처음-여는-폴더와-받은-kb] (Korean). |
-| `unknown codec adapter: 'sqldump-6'` | The AnchorWiki of this computer is older than 0.9.0. Update it. |
-| `FAIL C4_store_fresh` (right after `0.8.x → 0.9.x`) | The local `kb.db` of an unmigrated `sqldump-5` wiki still has the older schema. Run `anc build --kb <dir>` (`uv run scripts/build.py --kb <dir>`) once before running `anc check`. |
+| `unknown codec adapter: 'sqldump-6'` | The Gungye Wiki of this computer is older than 0.9.0. Update it. |
+| `FAIL C4_store_fresh` (right after `0.8.x → 0.9.x`) | The local `kb.db` of an unmigrated `sqldump-5` wiki still has the older schema. Run `gye build --kb <dir>` (`uv run scripts/build.py --kb <dir>`) once before running `gye check`. |
 | `KB repository is behind` | The team repository has newer knowledge. Get it first with `git -C ../team-wiki pull`. (Or enable `dumps/`-only fast-forward updates with `fetch.py --auto-pull on`.) |
 
 Next: [Read the marks on an answer](badges.md)
 
-[reference-행을-지우고-되살리기]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#행을-지우고-되살리기
-[reference-처음-여는-폴더와-받은-kb]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#처음-여는-폴더와-받은-kb
+[reference-행을-지우고-되살리기]: https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/reference.md#행을-지우고-되살리기
+[reference-처음-여는-폴더와-받은-kb]: https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/reference.md#처음-여는-폴더와-받은-kb

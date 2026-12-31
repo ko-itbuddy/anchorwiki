@@ -11,7 +11,7 @@ Before making anything, the AI shows what it will make and where, and waits for 
 
 | | One in each project | One for all |
 |---|---|---|
-| Where the wiki is | `kb/` inside the repository, committed with the code | `~/anchorwiki/<name>` if it is yours alone, the team's git repository if a team uses it |
+| Where the wiki is | `kb/` inside the repository, committed with the code | `~/gungye-wiki/<name>` if it is yours alone, the team's git repository if a team uses it |
 | Fits when | each repository has its own owners, or changes of the wiki are reviewed with the code | you ask how repositories connect, such as screens and APIs, or want to ask several at once |
 | What someone who gets it needs | that repository | the wiki, and the repositories it reads |
 
@@ -23,7 +23,7 @@ Either way, a push that would bring a repository with a wiki into a public repos
 
 ## Make it with commands
 
-Run these in the AnchorWiki folder. The example repositories are `$HOME/work/shop` and `$HOME/work/billing`, and both have commits. The commands work as they are in the shells of macOS and Linux and in PowerShell. `~` inside quotes does not become the home folder, so they say `$HOME`.
+Run these in the Gungye Wiki folder. The example repositories are `$HOME/work/shop` and `$HOME/work/billing`, and both have commits. The commands work as they are in the shells of macOS and Linux and in PowerShell. `~` inside quotes does not become the home folder, so they say `$HOME`.
 
 ### One in each project
 
@@ -42,15 +42,15 @@ For `billing`, do the same with its name.
 ### One for all
 
 ```bash
-git init -b main "$HOME/anchorwiki/all"
-uv run scripts/init.py --pack code-repo --name all --visibility private --kb "$HOME/anchorwiki/all"
-uv run scripts/add_source.py shop "$HOME/work/shop" --kind code --kb "$HOME/anchorwiki/all"
-uv run scripts/add_source.py billing "$HOME/work/billing" --kind code --kb "$HOME/anchorwiki/all"
-uv run scripts/peers.py add "$HOME/anchorwiki/all"
+git init -b main "$HOME/gungye-wiki/all"
+uv run scripts/init.py --pack code-repo --name all --visibility private --kb "$HOME/gungye-wiki/all"
+uv run scripts/add_source.py shop "$HOME/work/shop" --kind code --kb "$HOME/gungye-wiki/all"
+uv run scripts/add_source.py billing "$HOME/work/billing" --kind code --kb "$HOME/gungye-wiki/all"
+uv run scripts/peers.py add "$HOME/gungye-wiki/all"
 uv run scripts/update.py --kb all
 uv run scripts/query.py 'late fee' --kb all
-git -C "$HOME/anchorwiki/all" add -A
-git -C "$HOME/anchorwiki/all" commit -m "add the wiki"
+git -C "$HOME/gungye-wiki/all" add -A
+git -C "$HOME/gungye-wiki/all" commit -m "add the wiki"
 ```
 
 For a wiki that a team shares in a repository of its own, see [Start a team knowledge base](start-a-team-kb.md).
@@ -59,11 +59,11 @@ For a wiki that a team shares in a repository of its own, see [Start a team know
 
 ### Move a wiki beside a repository into it
 
-Say "move the wiki into the repository", or use these commands. The example is a `billing` wiki made earlier in `$HOME/anchorwiki/billing`. The first line only shows what would happen.
+Say "move the wiki into the repository", or use these commands. The example is a `billing` wiki made earlier in `$HOME/gungye-wiki/billing`. The first line only shows what would happen.
 
 ```bash
-uv run scripts/move_wiki.py --kb "$HOME/anchorwiki/billing" --to "$HOME/work/billing/kb"
-uv run scripts/move_wiki.py --kb "$HOME/anchorwiki/billing" --to "$HOME/work/billing/kb" --apply
+uv run scripts/move_wiki.py --kb "$HOME/gungye-wiki/billing" --to "$HOME/work/billing/kb"
+uv run scripts/move_wiki.py --kb "$HOME/gungye-wiki/billing" --to "$HOME/work/billing/kb" --apply
 uv run scripts/peers.py add "$HOME/work/billing/kb"
 uv run scripts/update.py --kb billing
 uv run scripts/query.py 'late fee' --kb billing
@@ -83,15 +83,15 @@ Do "One in each project" for each repository. What is read from code is read aga
 
 ## Link items across separate wikis
 
-Separate per-project wikis do not stay isolated. You can link an item in your wiki to an item in any peer wiki listed by `anc peers list`:
+Separate per-project wikis do not stay isolated. You can link an item in your wiki to an item in any peer wiki listed by `gye peers list`:
 
-- `anc link find <peer-wiki> "<words>"`: find the target item ID in the peer wiki.
-- `anc link add <local-item> <peer-wiki> <peer-item> --rel refers_to`: record a one-way reference (`refers_to`) or identity (`same_as`). The link lives only in your wiki; raw content from the peer wiki is never copied.
-- `anc link scan <peer-wiki>` / `--apply`: propose links by unique shared external keys (Jira ticket key, Confluence page ID, or Figma frame key).
-- `anc link list`: report each link's live state (`same`, `changed`, `gone`, or `unchecked`). When a linked item changes or disappears, `anc check` (`C20_links`) flags it.
+- `gye link find <peer-wiki> "<words>"`: find the target item ID in the peer wiki.
+- `gye link add <local-item> <peer-wiki> <peer-item> --rel refers_to`: record a one-way reference (`refers_to`) or identity (`same_as`). The link lives only in your wiki; raw content from the peer wiki is never copied.
+- `gye link scan <peer-wiki>` / `--apply`: propose links by unique shared external keys (Jira ticket key, Confluence page ID, or Figma frame key).
+- `gye link list`: report each link's live state (`same`, `changed`, `gone`, or `unchecked`). When a linked item changes or disappears, `gye check` (`C20_links`) flags it.
 
-Links work across GitHub, GitLab, and self-hosted Git hosts using your local `anc peers` list and each wiki's unique `kb.id`. Two different wikis sharing the same name are distinguished with `--as <alias>`, and renames keep existing links intact.
+Links work across GitHub, GitLab, and self-hosted Git hosts using your local `gye peers` list and each wiki's unique `kb.id`. Two different wikis sharing the same name are distinguished with `--as <alias>`, and renames keep existing links intact.
 
 Full details are in [Linking items across KBs][reference-다른-kb의-항목과-잇기] (Korean).
 
-[reference-다른-kb의-항목과-잇기]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#다른-kb의-항목과-잇기
+[reference-다른-kb의-항목과-잇기]: https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/reference.md#다른-kb의-항목과-잇기

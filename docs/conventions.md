@@ -93,7 +93,7 @@ Atlassian Cloud에서는 **읽기 권한만 있는 토큰**을 쓰세요. [API �
 
 범위(scope)를 정하지 않은 토큰도 됩니다. 다만 그 토큰은 계정이 할 수 있는 쓰기와 삭제까지 모두 할 수 있습니다.
 
-범위를 정한 토큰은 `api.atlassian.com`에서만 받아들여집니다([Atlassian 안내](https://support.atlassian.com/confluence/kb/scoped-api-tokens-in-confluence-cloud/)). AnchorWiki는 먼저 사이트에 묻고, 거절되면 그쪽으로 묻습니다. 따로 설정할 것은 없습니다. 토큰은 이 두 곳에만 보냅니다.
+범위를 정한 토큰은 `api.atlassian.com`에서만 받아들여집니다([Atlassian 안내](https://support.atlassian.com/confluence/kb/scoped-api-tokens-in-confluence-cloud/)). Gungye Wiki는 먼저 사이트에 묻고, 거절되면 그쪽으로 묻습니다. 따로 설정할 것은 없습니다. 토큰은 이 두 곳에만 보냅니다.
 
 ### 토큰을 넣는 곳
 

@@ -2,20 +2,20 @@
 
 [English](docs/i18n/CONTRIBUTING.en.md)
 
-`anchorwiki`에 대한 기여를 적극 환영합니다!
+`gungye-wiki`에 대한 기여를 적극 환영합니다!
 
 **처음이라면** [처음 기여하기](docs/contributing/first-contribution.md)에 fork부터 draft PR까지의 명령이 있습니다. 일마다 고칠 폴더는 [어느 파일을 고치나](docs/contributing/areas.md)에 있습니다.
 
 **고치다가 막히면** [기여할 때 도움이 되는 팁](docs/tips-for-contributors.md)에서 지금 하는 일에 맞는 제목만 읽어 보세요. 테스트, 인자 바꾸기, 새 옵션, 속도 같은 상황별로 있습니다.
 
-새 클론에서 `uv run scripts/project.py`를 실행하면 공용 스킬 15개와 `contribute`를 로컬에 설치합니다. 관리자 스킬 6개도 쓰려면 `uv run scripts/project.py --maintainer`를 실행하세요. 기본 명령을 다시 실행하면 수정하지 않은 관리자 스킬 사본을 지웁니다. Git은 로컬 스킬을 추적하지 않습니다.
+새 클론에서 `uv run scripts/project.py`를 실행하면 공용 스킬 20개와 `contribute`를 로컬에 설치합니다. 관리자 스킬 6개도 쓰려면 `uv run scripts/project.py --maintainer`를 실행하세요. 기본 명령을 다시 실행하면 수정하지 않은 관리자 스킬 사본을 지웁니다. Git은 로컬 스킬을 추적하지 않습니다.
 
 ## 환영하는 기여 분야
 - **새 도메인 팩 (`packs/<이름>/`)**: 법률, 의료, 연구 논문, 게임 기획, 인프라 운영 등
-- **새 커넥터 (`kagkit/adapters/connectors/`)**: Notion, Linear, Slack, GitLab/Gitee, Google Docs 등 (`ConnectorPort` 구현)
-- **새 읽기 모델 어댑터 (`kagkit/adapters/reader/`)**: `llama.cpp`, `vLLM`, `LM Studio` 등 (`ReaderPort` 구현)
+- **새 커넥터 (`gungye_wiki/adapters/connectors/`)**: Notion, Linear, Slack, GitLab/Gitee, Google Docs 등 (`ConnectorPort` 구현)
+- **새 읽기 모델 어댑터 (`gungye_wiki/adapters/reader/`)**: `llama.cpp`, `vLLM`, `LM Studio` 등 (`ReaderPort` 구현)
 - **새 저장소/코덱 어댑터**: PostgreSQL, DuckDB, Lance 등 (`KnowledgeStore` / `DumpCodec` 구현)
-- **묶음 알고리즘 (`kagkit/adapters/grouper/`)**: 관련 있는 함수·테이블·API 묶기 ([방법](docs/grouper.md))
+- **묶음 알고리즘 (`gungye_wiki/adapters/grouper/`)**: 관련 있는 함수·테이블·API 묶기 ([방법](docs/grouper.md))
 - **다국어 번역 (`docs/i18n/`)**: 오타 수정, 신규 언어 README 추가
 - **Rust 네이티브 GUI 툴**: `Agenda`의 멀티 레포 그래프 탐색기·번들 뷰어 개발 참여
 
@@ -30,13 +30,13 @@
 
 작업은 두 가지로 만듭니다. 관련 있는 이슈를 묶거나, 이슈에서 나오지 않은 개선, 개편, 실험을 바로 올립니다.
 
-1. **이슈:** 고치고 싶은 것이 있으면 [이슈를 엽니다](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose). 무엇을 왜 바꾸고 싶은지 적습니다.
-2. **작업 만들기:** [아직 묶이지 않은 이슈](https://github.com/ko-itbuddy/anchorwiki/issues?q=is%3Aissue+is%3Aopen+no%3Aparent-issue+-label%3Atask+-label%3Arelease)에서 같은 곳을 고치거나 함께 시험할 것을 골라 하위 이슈로 답니다. 개수에 제한을 두지 않습니다. 일부를 다음 버전에 미루려고 한 문제나 요청을 쪼개지 않습니다. 고칠 곳과, 같은 곳을 고치는 다른 작업의 번호도 적습니다. 개선, 개편, 실험은 하위 이슈 없이 만들고, 끝났다는 증거를 적습니다.
+1. **이슈:** 고치고 싶은 것이 있으면 [이슈를 엽니다](https://github.com/ko-itbuddy/gungye-wiki/issues/new/choose). 무엇을 왜 바꾸고 싶은지 적습니다.
+2. **작업 만들기:** [아직 묶이지 않은 이슈](https://github.com/ko-itbuddy/gungye-wiki/issues?q=is%3Aissue+is%3Aopen+no%3Aparent-issue+-label%3Atask+-label%3Arelease)에서 같은 곳을 고치거나 함께 시험할 것을 골라 하위 이슈로 답니다. 개수에 제한을 두지 않습니다. 일부를 다음 버전에 미루려고 한 문제나 요청을 쪼개지 않습니다. 고칠 곳과, 같은 곳을 고치는 다른 작업의 번호도 적습니다. 개선, 개편, 실험은 하위 이슈 없이 만들고, 끝났다는 증거를 적습니다.
 3. **맡기:** 시작하기 전에 담당자에 자기 이름을 넣고 카드를 「하는 중」으로 옮깁니다. 그리고 「제가 할게요」, 먼저 할 일, 고칠 폴더와 브랜치 이름을 댓글로 적습니다. 「하는 중」이나 「확인 중」인 다른 작업과 고칠 곳이 겹치면 먼저 그 사람과 이야기합니다. 한 작업을 끝내고 다음 작업을 맡습니다. 다른 사람의 답을 기다리는 동안에만 하나를 더 맡을 수 있습니다.
 4. **브랜치:** 마일스톤이 브랜치를 정합니다. `vX.Y.Z`이면 `release/X.Y.Z`입니다. 이 브랜치의 최신 커밋에서 자기 브랜치를 만들고 `git commit -s`로 커밋합니다. 하위 이슈는 작업의 마일스톤을 따릅니다. 마일스톤이 없거나 그 `release/X.Y.Z` 브랜치가 아직 없으면 시작하지 않은 버전입니다. 버전을 이끄는 관리자나 저장소 주인에게 먼저 물어보세요. 이미 자기 컴퓨터에서 해 보던 것이 있으면 최신 `release/X.Y.Z`에서 새 브랜치를 만들어 커밋을 옮기고(`git cherry-pick -s`), 잰 숫자는 다시 잽니다.
 5. **PR:** 다 되지 않았어도 일찍 같은 `release/X.Y.Z`로 draft PR을 열고, 작업과 이슈의 번호를 적습니다. GitHub는 처음에 `main`을 골라 두니 대상 브랜치(base)를 바꿔야 합니다. 처음 여는 PR은 관리자가 승인해야 검사가 시작됩니다.
 6. **진행 상황:** 하루 일을 멈추거나, 막히거나, 계획이 바뀌면 작업에 댓글을 한 번 답니다. 어디까지 했고, 다음에 무엇을 하고, 무엇이 필요한지 적습니다. 새로 발견한 문제는 이슈로 열고 관련 작업에 연결합니다.
-7. **끝내기:** 다 되면 PR의 draft를 풀고, 볼 사람을 정합니다. 만든 사람이 아닌 다른 사람이 보고, 그 버전을 이끄는 관리자가 합칩니다. 이끄는 사람이 만든 PR은 다른 관리자가 합칩니다. 버전마다 이끄는 사람은 [고정한 이슈](https://github.com/ko-itbuddy/anchorwiki/issues)에 적혀 있습니다.
+7. **끝내기:** 다 되면 PR의 draft를 풀고, 볼 사람을 정합니다. 만든 사람이 아닌 다른 사람이 보고, 그 버전을 이끄는 관리자가 합칩니다. 이끄는 사람이 만든 PR은 다른 관리자가 합칩니다. 버전마다 이끄는 사람은 [고정한 이슈](https://github.com/ko-itbuddy/gungye-wiki/issues)에 적혀 있습니다.
 
 **카드는 그 작업을 하는 사람이 그때그때 옮깁니다.**
 
@@ -89,11 +89,11 @@
 | `release/X.Y.Z` | 마일스톤 `vX.Y.Z`에서 하는 일. 모든 작업은 여기서 시작해 여기로 돌아옵니다. 버전을 내면 `main`에 들어가고 지워집니다 |
 | `feat/`, `fix/`, `perf/`, `docs/` | 작업 하나 |
 
-- `release/X.Y.Z`는 저장소 주인과 관리자가 만듭니다. 여러 버전이 함께 열려 있을 수 있고, 버전마다 관리자 한 사람이 이끕니다. 관리자가 지킬 규칙은 [새 버전 내기](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/releasing.md#반드시-보이는-곳에서-만들기)에 있고, 버전마다 하는 일과 이끄는 사람은 [고정한 이슈](https://github.com/ko-itbuddy/anchorwiki/issues)에서 볼 수 있습니다.
+- `release/X.Y.Z`는 저장소 주인과 관리자가 만듭니다. 여러 버전이 함께 열려 있을 수 있고, 버전마다 관리자 한 사람이 이끕니다. 관리자가 지킬 규칙은 [새 버전 내기](https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/releasing.md#반드시-보이는-곳에서-만들기)에 있고, 버전마다 하는 일과 이끄는 사람은 [고정한 이슈](https://github.com/ko-itbuddy/gungye-wiki/issues)에서 볼 수 있습니다.
 - 작업은 `feat/`·`fix/`·`perf/`·`docs/` 중 하나에 영어 이름을 붙인 브랜치에서 합니다. 예: `fix/stale-fetch`
 - 브랜치 이름에는 무엇이 바뀌는지를 영어 낱말 두 개에서 네 개로 적습니다. 버전이나 `second`, `next`, `tip` 같은 순서 표시는 넣지 않습니다. 합칠 때 이름이 커밋 메시지에 남아 공개되므로, 자기 컴퓨터에만 있는 브랜치도 같습니다.
 - PR은 CI가 통과해야 합칩니다. `main`이나 `next`로 연 PR에는 대상 브랜치를 바꾸라는 안내가 나옵니다. PR의 CI는 `ready` 검사와, 바꾼 것과 관련된 시험을 Linux 여덟 대에 나눠 돌립니다. 새로 푸시하면 앞 커밋의 검사는 멈춥니다.
-- 푸시해도 GitHub에서는 아무 검사도 시작하지 않습니다. 전체 검사는 버전을 낼 때 합니다. 순서는 [새 버전 내기](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/releasing.md)에 있습니다.
+- 푸시해도 GitHub에서는 아무 검사도 시작하지 않습니다. 전체 검사는 버전을 낼 때 합니다. 순서는 [새 버전 내기](https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/releasing.md)에 있습니다.
 - Windows 테스트는 `tests/verify.py --part`가 여덟으로 나눠 함께 돌립니다. 파일마다 걸린 시간(`tests/test-seconds.json`)으로 양을 맞추고, 오래 걸리는 파일은 더 잘게 나눕니다. 새 `tests/test_*.py`는 자동으로 들어가고, 마지막 작업이 모든 테스트가 한 번씩 돌았는지 셉니다. 나눈 양이 고르지 않게 되면 `gh run view <번호> --log > <파일>`로 로그를 받아 `uv run python tests/verify.py --read-times <파일>`로 시간을 새로 적습니다.
 - `main`은 버전을 낼 때만, 태그를 붙인 커밋까지 앞으로 옮깁니다. GitHub가 `main`에서만 읽는 이슈 양식(`.github/ISSUE_TEMPLATE/`)은 예외입니다.
 - `main`과 `release/X.Y.Z`에는 강제 푸시(force push)를 하지 않습니다.
@@ -101,7 +101,7 @@
 
 ## 유지보수 스킬 켜기
 
-이 저장소에는 AnchorWiki를 함께 만드는 사람을 위한 Claude Code 스킬이 있습니다. AnchorWiki를 쓰기만 하는 사람에게는 필요 없어서 **기본으로 꺼져 있습니다.** 계속 기여할 분은 켜 두세요.
+이 저장소에는 궁예위키를 함께 만드는 사람을 위한 Claude Code 스킬이 있습니다. 궁예위키를 쓰기만 하는 사람에게는 필요 없어서 **기본으로 꺼져 있습니다.** 계속 기여할 분은 켜 두세요.
 
 | 스킬 | 하는 일 |
 |---|---|
@@ -121,9 +121,9 @@
 - 버전은 `MAJOR.MINOR.PATCH` 형식입니다.
 - 이미 만든 지식 베이스를 쓰는 사람이 무언가 해야 하는 변경이 "호환이 깨지는 변경"입니다.
 - 1.0.0 전에는 호환이 깨지는 변경이 있으면 `MINOR`를 올립니다.
-- 릴리스는 세 가지를 갖춥니다: 버전 필드 갱신, [`CHANGELOG.md`](https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md) 항목, 전체 검사를 통과한 커밋에 붙인 git 태그 `vX.Y.Z`. 0.8.0과 1.0.0부터의 모든 버전은 Windows, Linux, macOS에서 모두 통과해야 하고, 그 밖의 버전은 macOS에서 통과하면 됩니다.
-- 버전의 기준은 `kagkit/__init__.py`의 `__version__`입니다. 바꾼 뒤 `pyproject.toml`을 맞추고 `uv lock`과 `uv run scripts/project.py`를 실행합니다.
-- 태그와 릴리스까지의 순서, 되돌리는 방법은 [새 버전 내기](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/releasing.md)에 있습니다.
+- 릴리스는 세 가지를 갖춥니다: 버전 필드 갱신, [`CHANGELOG.md`](https://github.com/ko-itbuddy/gungye-wiki/blob/main/CHANGELOG.md) 항목, 전체 검사를 통과한 커밋에 붙인 git 태그 `vX.Y.Z`. 0.8.0과 1.0.0부터의 모든 버전은 Windows, Linux, macOS에서 모두 통과해야 하고, 그 밖의 버전은 macOS에서 통과하면 됩니다.
+- 버전의 기준은 `gungye_wiki/__init__.py`의 `__version__`입니다. 바꾼 뒤 `pyproject.toml`을 맞추고 `uv lock`과 `uv run scripts/project.py`를 실행합니다.
+- 태그와 릴리스까지의 순서, 되돌리는 방법은 [새 버전 내기](https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/releasing.md)에 있습니다.
 
 ## 서명(DCO)
 
@@ -132,8 +132,8 @@ PR의 모든 커밋에는 `Signed-off-by` 줄이 있어야 합니다. `git commi
 ## 어댑터와 도메인 팩
 
 - 어댑터와 팩은 이 저장소 안에 둡니다.
-- 어댑터는 [이슈](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose)를 먼저 열고 시작합니다.
-- 어댑터는 `kagkit/ports/protocols.py`의 포트를 구현합니다. 등록까지의 순서는 [다른 도구 연결하기](docs/reference.md#다른-도구-연결하기)를 참고하세요.
+- 어댑터는 [이슈](https://github.com/ko-itbuddy/gungye-wiki/issues/new/choose)를 먼저 열고 시작합니다.
+- 어댑터는 `gungye_wiki/ports/protocols.py`의 포트를 구현합니다. 등록까지의 순서는 [다른 도구 연결하기](docs/reference.md#다른-도구-연결하기)를 참고하세요.
 - 테스트는 지어낸 예시 자료(fixture)를 쓰고 네트워크에 접속하지 않습니다.
 - 포트를 바꾸려면 PR보다 이슈를 먼저 엽니다.
 - 받아들일지는 관리자가 정합니다.
@@ -155,7 +155,7 @@ uv run --extra map --extra ddl python tests/ready_for_pr.py
 
 테스트 파일 하나만 돌리려면 `uv run python -m unittest discover -s tests -p test_version.py`처럼 이름을 넣습니다.
 
-macOS와 Linux에서는 여러 파일을 한 번에 돌릴 수 있습니다. 커밋하지 않은 변경도 함께 시험합니다. 시험을 돌리는 스크립트를 따로 만들지 마세요. 이유와 규칙은 [직접 쓰는 스크립트의 규칙](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md)(영어)에 있습니다.
+macOS와 Linux에서는 여러 파일을 한 번에 돌릴 수 있습니다. 커밋하지 않은 변경도 함께 시험합니다. 시험을 돌리는 스크립트를 따로 만들지 마세요. 이유와 규칙은 [직접 쓰는 스크립트의 규칙](https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/maintainers/scripts.md)(영어)에 있습니다.
 
 ```bash
 uv run python tests/verify.py --files test_version test_guard
@@ -186,7 +186,7 @@ uv run python tests/bench.py --list
 ```
 
 ## 핵심 규칙
-1. **헥사고날 경계 유지**: `kagkit/domain/`·`kagkit/application/`에는 I/O import를 넣지 않습니다(`C13_layers`가 자동 검증).
+1. **헥사고날 경계 유지**: `gungye_wiki/domain/`·`gungye_wiki/application/`에는 I/O import를 넣지 않습니다(`C13_layers`가 자동 검증).
 2. **투영 파일 직접 수정 금지**: 에이전트 규칙·스킬·플러그인은 `agent-src/`만 편집하고 `uv run scripts/project.py`로 재생성합니다.
 3. **보안·프라이버시**: 실제 회사 데이터·내부 호스트·API 토큰·바이너리 이미지는 절대 커밋하지 않습니다(`security_audit.py` 통과 필수).
 4. **기여 라이선스**: PR 제출 시 본 저장소 [`LICENSE`](LICENSE) 조건에 따라 배포되는 데 동의하는 것으로 간주합니다.

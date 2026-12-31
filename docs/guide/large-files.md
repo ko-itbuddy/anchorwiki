@@ -1,6 +1,6 @@
 # 대용량 파일·클라우드 저장소 연동 (git-annex · S3 · NCP · Google Drive)
 
-Git 저장소에 큰 바이너리·영상·디자인 원본·데이터셋을 직접 커밋하면 복제와 push가 느려지고 저장소 호스트의 용량 한도에 걸립니다. AnchorWiki의 `dumps/` 디렉터리도 Git 한도(100MB)를 피하려고 테이블별로 자동 분할 저장됩니다.
+Git 저장소에 큰 바이너리·영상·디자인 원본·데이터셋을 직접 커밋하면 복제와 push가 느려지고 저장소 호스트의 용량 한도에 걸립니다. 궁예위키의 `dumps/` 디렉터리도 Git 한도(100MB)를 피하려고 테이블별로 자동 분할 저장됩니다.
 
 대용량 파일은 **Git 바깥의 클라우드 저장소**에 두고, Git에는 작은 포인터 파일과 메타데이터 문서만 남기세요.
 
@@ -14,13 +14,13 @@ Git 저장소에 큰 바이너리·영상·디자인 원본·데이터셋을 직
 
 > **Windows 참고:** `git-annex`는 Windows 네이티브 지원이 제한적입니다. Windows 사용자가 함께 작업한다면 `WSL` 안에서 쓰거나 `DVC` · `Git LFS`를 우선 검토하세요.
 
-## 2. AnchorWiki와 함께 쓸 때 꼭 지킬 규칙
+## 2. 궁예위키와 함께 쓸 때 꼭 지킬 규칙
 
-- **`kb/dumps/*.sql`, `kb.db*`는 절대 `git-annex`나 `Git LFS`로 감싸지 마세요.** AnchorWiki는 무결성을 위해 `dumps/` 안의 심볼릭 링크를 거부합니다.
+- **`kb/dumps/*.sql`, `kb.db*`는 절대 `git-annex`나 `Git LFS`로 감싸지 마세요.** 궁예위키는 무결성을 위해 `dumps/` 안의 심볼릭 링크를 거부합니다.
 - **DDL·코드 소스**도 심볼릭 링크는 건너뛰므로 일반 Git 파일로 두고, 영상·이미지·원본 데이터 등 **대용량 자산 폴더(`assets/` 등)**에만 `git-annex`를 적용하세요.
-- AnchorWiki에는 대용량 파일 자체가 아니라 요약·목적·경로·원본 링크를 담은 문서만 등록해 검색하세요. (외부 드라이브/영상 주소 링크 근거는 이슈 `#127`, 로컬 미보유 `git-annex` 포인터 감지는 이슈 `#364`에서 다룹니다.)
+- 궁예위키에는 대용량 파일 자체가 아니라 요약·목적·경로·원본 링크를 담은 문서만 등록해 검색하세요. (외부 드라이브/영상 주소 링크 근거는 이슈 `#127`, 로컬 미보유 `git-annex` 포인터 감지는 이슈 `#364`에서 다룹니다.)
 - **자격 증명은 Git에 넣지 마세요.** 액세스 키·비밀 키·`rclone.conf`는 환경 변수나 로컬 설정에만 둡니다.
-- **최초 1회 신뢰 승인(`anc trust`):** `git-annex`는 저장소 `.git/config`에 `annex.*`, `remote.*.annex-*`, `filter.annex.*` 키를 추가하므로 AnchorWiki의 `anc check`/`anc eval`/`anc update`가 `exit 4`(`not_trusted`)로 멈출 수 있습니다. 본인이나 사용 중인 도구가 쓴 설정인지 확인한 뒤 사람 터미널에서 `anc trust --kb <KB경로>`를 한 번 실행해 승인하세요(에이전트가 대신 승인하지 않습니다).
+- **최초 1회 신뢰 승인(`gye trust`):** `git-annex`는 저장소 `.git/config`에 `annex.*`, `remote.*.annex-*`, `filter.annex.*` 키를 추가하므로 궁예위키의 `gye check`/`gye eval`/`gye update`가 `exit 4`(`not_trusted`)로 멈출 수 있습니다. 본인이나 사용 중인 도구가 쓴 설정인지 확인한 뒤 사람 터미널에서 `gye trust --kb <KB경로>`를 한 번 실행해 승인하세요(에이전트가 대신 승인하지 않습니다).
 
 ## 3. `git-annex` 설정 예시 (AWS S3 · NCP Object Storage · Google Drive)
 
@@ -108,11 +108,11 @@ git annex drop assets/demo-video.mp4                 # 사본 확인 후 로컬 
 
 ## 4. `Git LFS`와 `push_check` 훅 함께 쓰기
 
-AnchorWiki KB 저장소에서 나중에 `git-lfs`를 켜면 `pre-push` 훅이 겹칠 수 있습니다.
+궁예위키 KB 저장소에서 나중에 `git-lfs`를 켜면 `pre-push` 훅이 겹칠 수 있습니다.
 
-1. `anc push_check --off --kb <KB경로>`
+1. `gye push_check --off --kb <KB경로>`
 2. `git lfs install`
-3. `anc push_check --on --kb <KB경로>` → 기존 `git-lfs` `pre-push` 훅에 넣을 한 줄이 출력됩니다.
+3. `gye push_check --on --kb <KB경로>` → 기존 `git-lfs` `pre-push` 훅에 넣을 한 줄이 출력됩니다.
 4. 안내된 한 줄을 `.git/hooks/pre-push` 상단에 덧붙이세요.
 
 `push_check`와 Git 호스트별 공개 범위 설정은 [회사 환경·Git 서비스별 보안 설정](company-security.md)을 함께 보세요.
