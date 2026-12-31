@@ -207,6 +207,48 @@ class CodeJobsTopicsTest(unittest.TestCase):
         self.assertIsNotNone(kb.rows().get("node", (job,)))
         (repo / "checkout.py").unlink()
         commit(repo, {})
-        kb.extract(jobs=True)
+        outcome = kb.extract(jobs=True)
+        self.assertTrue(outcome.ok, outcome.errors)
         self.assertIsNone(kb.rows().get("node", (job,)))
         self.assertFalse(any(job in row["row_key"] for row in kb.rows().table("evidence")))
+
+    def test_moving_file_after_plain_extract_retires_jobs(self):
+        self._assert_plain_extract_retires_jobs("basket.py")
+
+    def test_deleting_file_after_plain_extract_retires_jobs(self):
+        self._assert_plain_extract_retires_jobs(None)
+
+    def _assert_plain_extract_retires_jobs(self, destination: str | None) -> None:
+        root = Path(self.enterContext(TemporaryDirectory()))
+        kb = _KB(root)
+        if "job" not in kb.pack.node_types:
+            kb.pack = with_track_jobs(kb.pack)
+            kb.codec = WikiCodec(pack=kb.pack)
+        repo = root / "shop"
+        commit(repo, {"checkout.py": "def save_cart():\n    return True\n",
+                      "catalog.py": "def list_items():\n    return []\n"})
+        kb.source("shop", repo)
+        old_job = new_id("job", "shop", "checkout.py", "save_cart")
+
+        def old_counts() -> tuple[int, int]:
+            rows = kb.rows()
+            nodes = int(rows.get("node", (old_job,)) is not None)
+            evidence = sum(old_job in row["row_key"] for row in rows.table("evidence"))
+            return nodes, evidence
+
+        first = kb.extract(jobs=True)
+        self.assertTrue(first.ok, first.errors)
+        self.assertEqual(old_counts(), (1, 4))
+        if destination is None:
+            (repo / "checkout.py").unlink()
+        else:
+            (repo / "checkout.py").rename(repo / destination)
+        commit(repo, {})
+        plain = kb.extract()
+        self.assertTrue(plain.ok, plain.errors)
+        final = kb.extract(jobs=True)
+        self.assertTrue(final.ok, final.errors)
+        self.assertEqual(old_counts(), (0, 0))
+        if destination is not None:
+            new_job = new_id("job", "shop", destination, "save_cart")
+            self.assertIsNotNone(kb.rows().get("node", (new_job,)))

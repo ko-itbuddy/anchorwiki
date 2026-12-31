@@ -196,19 +196,16 @@ def _job_moves(
     rows: Rows, src: Source, vcs: VersionControl, commit: str,
     blobs: Mapping[tuple[str, str], str], notices: list[str],
 ) -> set[str]:
-    index = rows.get("node", (new_id(INDEX, src.name, ""),))
-    previous = str(attrs_of(index).get("commit", "")) if index else ""
-    if not previous:
-        previous = next((str(json.loads(e["anchor_json"]).get("commit", "")) for e in rows.table("evidence")
-                         if e["source"] == src.name and e["row_key"].startswith("node:job.")), "")
-    if previous == commit:
-        return set()
     try:
         current = set(vcs.list_files(src, commit))
     except (OSError, RuntimeError, ValueError):
         return set()
     gone = {path for name, path in blobs if name == src.name and path not in current}
-    if not previous:
+    # Plain extraction advances the source index without refreshing job evidence.
+    previous = next((str(at) for e in rows.table("evidence")
+                     if e["source"] == src.name and e["row_key"].startswith("node:job.")
+                     and (at := json.loads(e["anchor_json"]).get("commit"))), "")
+    if not previous or previous == commit:
         return gone
 
     def code_paths(paths: Collection[str]) -> set[str]:
@@ -504,13 +501,15 @@ def extract_sources(
         # What a document names may be new although nothing was read here, as when the map drew the code of this source.
         drawn, documents, relations = _with_documents_drawn(fs, pack, drawing.rows, kb_dir, notices, texts, vcs, adapter)
         only_documents = documents > 0 and "doc" in read_by
+        retired_jobs = jobs and any(node["type"] == "job" and drawn.get("node", (node["id"],)) is None
+                                    for node in rows.table("node"))
         gives_rows = _should_give_rows(pack, [s.kind for s in sources], [s.name for s in code_sources], code)
-        if gives_rows and not drawing.unread and not only_documents:
+        if gives_rows and not drawing.unread and not (only_documents or retired_jobs):
             failed += [f"source {name!r}: {why}" for name, why in code.nothing_read.items()]
             failed.append("empty input: zero extractor matches; ingest.py stores the passages, and record.py records facts")
         if not code.without_code:  # else that such a source was read is kept below, with the documents
             refused = _stored(codec, dump_dir, drawn, mark) if drawn.to_dict() != rows.to_dict() else ()
-            if only_documents:
+            if only_documents or retired_jobs:
                 return ExtractOutcome(
                     ok=True, exit_code=0, nodes_written=documents, edges_written=relations, errors=[], refused=refused,
                     unread=tuple(drawing.unread), notices=tuple(notices))

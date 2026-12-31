@@ -10,9 +10,19 @@ from kagkit.domain.writer_rules import attrs_of
 
 _IDEA_STATES = {"new", "trying", "adopted", "dropped"}
 _PASSWORD_KEYS = frozenset({"password", "pwd", "passwd"})
-_CONNECTION_KEYS = frozenset({
-    "host", "hostaddr", "port", "server", "address", "addr", "database", "dbname",
-    "user", "username", "uid", "user_id", "dsn", "driver", "service", "sslmode",
+_LIBPQ_KEYS = frozenset({
+    "application_name", "fallback_application_name", "options", "connect_timeout",
+    "client_encoding", "target_session_attrs", "channel_binding", "sslmode",
+    "sslcompression", "sslcert", "sslkey", "sslkeylogfile", "sslrootcert", "sslcrl",
+    "sslcrldir", "sslsni", "sslpassword", "ssl_min_protocol_version",
+    "ssl_max_protocol_version", "sslnegotiation", "require_auth", "krbsrvname", "gsslib",
+    "gssencmode", "gssdelegation", "keepalives", "keepalives_idle", "keepalives_interval",
+    "keepalives_count", "tcp_user_timeout", "requirepeer", "passfile",
+    "load_balance_hosts", "service", "host", "hostaddr", "port", "dbname", "user",
+    "requiressl",
+})
+_CONNECTION_KEYS = _LIBPQ_KEYS | frozenset({
+    "server", "address", "addr", "database", "username", "uid", "user_id", "dsn", "driver",
 })
 _URL_END = frozenset("#\\\"'<>")
 _WRAPPER_END = {"[": "]", "(": ")", "{": "}"}

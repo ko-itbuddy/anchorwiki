@@ -33,8 +33,12 @@ from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
 from kagkit.domain.row_uids import key_of  # noqa: E402
 from kagkit.domain.stored_tables import with_parents  # noqa: E402
+from scripts import add_source, init, record  # noqa: E402
+from scripts._wiring import load_kb_context  # noqa: E402
 from tests.made_tables import make  # noqa: E402
+from tests.old_form import commit  # noqa: E402
 from tests.test_keys_stay_hidden import INVENTED  # noqa: E402
+from tests.test_peers import run  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 FIELDS = {"a.b": "text", 'q"q': "int?", "it's": "date?", "a b": "float?", "[0]": "bool?", "model_config": "int?", "copy": "int?", "_a": "int?"}
@@ -169,6 +173,46 @@ def rows_with(table: str, **change) -> Rows:
         rows.set_table("evidence", [])
     rows.set_table(table, [dict(rows.table(table)[0], **change), *rows.table(table)[1:]])
     return rows
+
+
+class RecordConnectionTest(unittest.TestCase):
+    def test_connection_password_is_refused_before_row_validation(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        kb = str(root / "kb")
+        docs = root / "docs"
+        value = "Zq7" + "mtR4vKp2"
+        heading = 'Setup "database"'
+        commit(docs, {"guide.md": f"# {heading}\n\nConnection setup.\n"})
+        code, output = run(init, "--kb", kb, "--pack", "code-repo")
+        self.assertEqual(code, 0, output)
+        code, output = run(add_source, "docs", str(docs), "--kind", "doc", "--kb", kb)
+        self.assertEqual(code, 0, output)
+        context = load_kb_context(kb, sources="skip")
+
+        cases = (
+            ("connection", "application_name=app password=synthetic-pw", 2),
+            ("assignment", f"password={value}", 1),
+            ("location", "ORDER_DB_PASSWORD is kept in vault at kv/order/live/db, owner order-team", 0),
+        )
+        for node_id, summary, expected in cases:
+            with self.subTest(node=node_id):
+                row = {"id": node_id, "type": "module", "label": "Setup", "summary": summary,
+                       "attrs_json": {"path": "guide.md"}, "origin": "agent", "confidence": "heuristic"}
+                code, output = run(record, "node", "--kb", kb, "--json", json.dumps(row),
+                                   "--evidence", f"docs:guide.md:{heading}")
+                self.assertFalse(any(v in output for v in (value, "synthetic-pw")),
+                                 "the password appeared in CLI output")
+                self.assertEqual(code, expected, output)
+                with context.codec.look(str(context.dump_dir)) as unit:
+                    stored = unit.get("node", (node_id,))
+                    evidence = list(unit.find("evidence", row_key=f"node:{node_id}"))
+                if expected:
+                    self.assertIsNone(stored)
+                    self.assertEqual(evidence, [])
+                else:
+                    self.assertEqual(stored and stored["summary"], summary)
+                    self.assertEqual(len(evidence), 1)
+                    self.assertIn(heading, json.loads(evidence[0]["locator_json"])["section"])
 
 
 class RowsRefusedTest(unittest.TestCase):
