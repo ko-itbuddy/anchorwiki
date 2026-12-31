@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
-from dataclasses import replace
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 
 from kagkit.adapters.route_map.java_code import REST_TEMPLATE, JavaCode, invocations
 from kagkit.adapters.route_map.middleware_chain import UNKNOWN
-from kagkit.adapters.route_map.syntax import Node, field, parse_loosely, text, walk
+from kagkit.adapters.route_map.syntax import Node, field, parse_loosely, walk
 from kagkit.domain.route_map import Call
+
+_Span = tuple[int, int | None, int, bool | str]
+_GRAMMARS = {"ts": "typescript", "js": "typescript", "tsx": "tsx", "java": "java"}
 
 
 def _method(node: ast.expr) -> str:
@@ -68,20 +71,73 @@ def _python_calls(calls: Sequence[Call], data: str) -> dict[int, Call]:
     return result
 
 
-def _syntax(root: Node, line: int) -> bool | str:
-    calls = [node for node in walk(root) if node.start_point.row + 1 == line and node.type == "call_expression"]
-    if len(calls) != 1 or (parent := calls[0].parent) is None or not parent.children:
+def _syntax_wait(node: Node) -> bool | str:
+    parent = node.parent
+    if parent is None:
         return UNKNOWN
-    word = text(parent.children[0])
-    return (word == "await") if word in {"await", "void"} else UNKNOWN
-
-
-def _java(java: JavaCode, root: Node, path: str, line: int) -> bool | str:
-    calls = [node for node in invocations(root) if (name := field(node, "name")) is not None
-             and name.start_point.row + 1 == line]
-    if len(calls) == 1 and (obj := field(calls[0], "object")) is not None and java.kind(path, obj, (REST_TEMPLATE,)):
+    first = parent.child(0)
+    word = first.type if first is not None else ""
+    if parent.type == "await_expression" or word == "await":
         return True
-    return UNKNOWN
+    return False if parent.type == "unary_expression" and word == "void" else UNKNOWN
+
+
+def _syntax(root: Node) -> dict[int, list[_Span]]:
+    spans: dict[int, list[_Span]] = defaultdict(list)
+    for node in walk(root):
+        if node.type != "call_expression":
+            continue
+        fn = field(node, "function")
+        prop = field(fn, "property") if fn is not None else None
+        line, column = node.start_point
+        spans[line + 1].append((column, prop.start_point.column if prop is not None else None,
+                                node.end_point.row + 1, _syntax_wait(node)))
+    return spans
+
+
+def _java(java: JavaCode, root: Node, path: str) -> dict[int, list[_Span]]:
+    spans: dict[int, list[_Span]] = defaultdict(list)
+    for node in invocations(root):
+        name = field(node, "name")
+        if name is None:
+            continue
+        obj = field(node, "object")
+        value = True if obj is not None and java.kind(path, obj, (REST_TEMPLATE,)) else UNKNOWN
+        line = name.start_point.row + 1
+        spans[line].append((node.start_point.column, name.start_point.column, line, value))
+    return spans
+
+
+def _indexed_calls(
+    result: list[Call], indexes: list[int], parsed: Mapping[int, list[_Span]], *, name_line: bool,
+) -> None:
+    groups: dict[tuple[int, int], list[int]] = defaultdict(list)
+    for index in indexes:
+        call = result[index]
+        end = call.line if name_line else call.line_end or call.line
+        groups[call.line, end].append(index)
+
+    by_span: dict[tuple[int, int], list[_Span]] = defaultdict(list)
+    for line, spans in parsed.items():
+        for span in sorted(spans, key=lambda item: item[0]):
+            by_span[line, span[2]].append(span)
+    for key, selected in groups.items():
+        spans = by_span[key]
+        by_column: dict[int, bool | str] = {}
+        for start, alias, _, waits_value in spans:
+            for column in (start, alias):
+                if column is not None:
+                    by_column[column] = waits_value if by_column.get(column, waits_value) == waits_value else UNKNOWN
+        for position, index in enumerate(selected):
+            call = result[index]
+            value: bool | str = UNKNOWN
+            if call.column is not None:
+                value = by_column.get(call.column, UNKNOWN)
+            elif len(spans) == 1:
+                value = spans[0][3]
+            elif len(spans) == len(selected):
+                value = spans[position][3]
+            result[index] = replace(call, waits=value)
 
 
 def waiting_calls(calls: Sequence[Call], files: Mapping[str, str]) -> list[Call]:
@@ -93,19 +149,16 @@ def waiting_calls(calls: Sequence[Call], files: Mapping[str, str]) -> list[Call]
     for path, indexes in by_file.items():
         data = files.get(path, "")
         ext = path.rsplit(".", 1)[-1]
-        grammar = {"ts": "typescript", "js": "javascript", "tsx": "tsx", "java": "java"}.get(ext, "")
         if ext == "py":
             selected = _python_calls([calls[index] for index in indexes], data)
             for position, call in selected.items():
                 result[indexes[position]] = call
-        elif grammar and data:
+        elif data and (grammar := _GRAMMARS.get(ext)):
             root = parse_loosely(grammar, data.encode())
             if ext == "java":
                 java.load(path, root)
-            for index in indexes:
-                call = calls[index]
-                value = _java(java, root, path, call.line) if ext == "java" else _syntax(root, call.line)
-                result[index] = replace(call, waits=value)
+            parsed = _java(java, root, path) if ext == "java" else _syntax(root)
+            _indexed_calls(result, indexes, parsed, name_line=ext == "java")
     return result
 
 

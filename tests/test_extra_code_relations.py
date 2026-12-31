@@ -8,7 +8,9 @@ from kagkit.adapters.call_graph.sites import parse_code, python_code
 from kagkit.adapters.route_map.broker_configs import configured_messages, rabbit_bindings
 from kagkit.adapters.route_map.copied_values import compare
 from kagkit.adapters.route_map.middleware_chain import UNKNOWN, middleware
+from kagkit.adapters.route_map import service_waits
 from kagkit.adapters.route_map.service_waits import waits
+from kagkit.adapters.route_map.syntax import walk
 from kagkit.application.map_uc import RouteMap
 from kagkit.domain.doc_fences import inspect
 from kagkit.domain.renamed_drift import classify
@@ -108,6 +110,63 @@ class ExtraCodeRelationsTest(unittest.TestCase):
             found = waits(calls, {"web.py": code})
         self.assertEqual(parse.call_count, 1)
         self.assertEqual(list(found.values()), [True, False])
+
+    def test_typescript_waits_use_columns_on_the_same_line(self):
+        code = 'async function f() { await fetch("/a"); void fetch("/b"); }'
+        for ext in ("ts", "js", "tsx"):
+            with self.subTest(extension=ext):
+                path = f"web.{ext}"
+                calls = [Call("shop", path, 1, "GET", (), column=col)
+                         for col in (code.index("fetch"), code.rindex("fetch"))]
+                self.assertEqual(list(waits(calls, {path: code}).values()), [True, False])
+
+    def test_waits_use_method_columns_for_multiline_typescript_and_same_line_java(self):
+        ts = 'async function f() { await client.get(\n    "/a"); void client.get("/b"); }'
+        ts_calls = [
+            Call("shop", "web.ts", 1, "GET", (), column=ts.index("get"), line_end=2),
+            Call("shop", "web.ts", 2, "GET", (), column=ts.splitlines()[1].index("get")),
+        ]
+        self.assertEqual(list(waits(ts_calls, {"web.ts": ts}).values()), [True, False])
+        java_line = 'client.getForObject("/a", String.class); other.toString();'
+        java = ("import org.springframework.web.client.RestTemplate;\n"
+                f"class Web {{ void f(RestTemplate client, Object other) {{\n{java_line}\n}} }}")
+        java_calls = [Call("shop", "Web.java", 3, "GET", (), column=java_line.index(method))
+                      for method in ("getForObject", "toString")]
+        self.assertEqual(list(waits(java_calls, {"Web.java": java}).values()), [True, UNKNOWN])
+
+    def test_waits_visit_typescript_and_java_trees_once_for_call_indexing(self):
+        fixtures = (
+            ("web.ts", "async function f() {", 'await fetch("/a");', "}"),
+            ("Web.java", "import org.springframework.web.client.RestTemplate;\n"
+                         "class Web { void f(RestTemplate client) {",
+             'client.getForObject("/a", String.class);', "} }"),
+        )
+        for path, header, statement, tail in fixtures:
+            with self.subTest(file=path):
+                visits = []
+                passes = []
+                for size in (10, 20):
+                    code = "\n".join([header, *([statement] * size), tail])
+                    first = len(header.splitlines()) + 1
+                    calls = [Call("shop", path, line, "GET", (), column=0 if path.endswith(".java") else 6)
+                             for line in range(first, first + size)]
+                    count = 0
+
+                    def count_walk(root):
+                        nonlocal count
+                        for node in walk(root):
+                            count += 1
+                            yield node
+
+                    with (patch.object(service_waits, "walk", side_effect=count_walk) as ts_walk,
+                          patch.object(service_waits, "invocations", wraps=service_waits.invocations) as invocations,
+                          patch("kagkit.adapters.route_map.java_code.walk", side_effect=count_walk)):
+                        self.assertEqual(list(waits(calls, {path: code}).values()), [True] * size)
+                    visits.append(count)
+                    passes.append(ts_walk.call_count if path.endswith(".ts") else invocations.call_count)
+                self.assertEqual(passes, [1, 1])
+                self.assertGreater(visits[1], visits[0])
+                self.assertLessEqual(visits[1], 2 * visits[0])
 
     def test_broker_vhosts_and_config_lines(self):
         raw = {

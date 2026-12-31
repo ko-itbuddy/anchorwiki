@@ -63,7 +63,7 @@ _REL_OF_FACT = {"calls": "calls", "implements": "overrides", USES_COMPONENT: USE
 _ROUTE_REASONS = {
     "handler_unresolved": "handler-unresolved",
     "middleware-unresolved": "handler-unresolved",
-    "copied-values-drift": "handler-unresolved",
+    "copied-values-drift": "copied-values-drift",
     "not_a_controller": "handler-unresolved",
     "openapi_spec_not_read": "parse-error",
 }
@@ -964,4 +964,8 @@ def _extra_map(mapped: CodeMap, found: RouteMap, pack: Pack) -> CodeMap:
             if same and repo in indexed:
                 extra.append(MapCall("joined", CodePlace(repo, left, "", one, one), CodePlace(repo, right, "", other, other),
                                      one, one, copy=(left, one)))
-    return replace(mapped, uses=tuple(uses), calls=(*mapped.calls, *extra))
+    gaps = mapped.gaps
+    if "copied-values-drift" not in pack.gap_reasons:
+        gaps = tuple(replace(gap, reason="value-unread") if gap.reason == "copied-values-drift" else gap
+                     for gap in gaps)
+    return replace(mapped, uses=tuple(uses), calls=(*mapped.calls, *extra), gaps=gaps)

@@ -2,8 +2,9 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
+from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.application.code_rows import CodeRows, _Writer
 from kagkit.application.extract_uc import _job_inputs, _job_rows, _join_modules, plain_summary
@@ -14,6 +15,7 @@ from kagkit.domain.model import Locator, Rows, Source
 from kagkit.domain.row_hash import compute_row_sha256
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import NO_PACK, EvidenceKindSpec, FieldSpec, NodeTypeSpec, RelSpec
+from scripts._wiring import open_packs
 from tests.living_codec import WikiCodec
 from tests.test_id_migration import _KB, commit
 
@@ -39,6 +41,18 @@ def track_pack():
     return replace(NO_PACK, node_types=nodes,
                    evidence_kinds={"code": EvidenceKindSpec("code", "code")},
                    rels={name: RelSpec(name, name, src, dst) for name, (src, dst) in ends.items()})
+
+
+def with_track_jobs(pack):
+    if "job" in pack.node_types:
+        return pack
+    extra = track_pack()
+    code = pack.evidence_kinds["code"]
+    nodes = {kind: extra.node_types[kind] for kind in ("job", "topic")}
+    rels = {rel: extra.rels[rel] for rel in ("does", "done_by", "about")}
+    kinds = {**pack.evidence_kinds, "code": replace(code, node_types=(*code.node_types, *nodes))}
+    return replace(pack, node_types={**pack.node_types, **nodes}, evidence_kinds=kinds,
+                   rels={**pack.rels, **rels})
 
 
 class CodeJobsTopicsTest(unittest.TestCase):
@@ -129,17 +143,55 @@ class CodeJobsTopicsTest(unittest.TestCase):
         _join_modules(Mock(rows=Rows()), Source("shop", "code", "."), "tip", vcs, symbols, {"checkout.py"})
         self.assertEqual([call.args[2] for call in vcs.show.call_args_list], ["checkout.py", "api.py"])
 
+    def test_parent_only_protocol_edit_joins_unchanged_child(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        repo = root / "shop"
+        commit(repo, {"parent.py": "class Store: pass\n",
+                      "child.py": "from parent import Store\nclass Impl(Store): pass\n",
+                      "unrelated.py": "class Other: pass\n"})
+        pack = open_packs(TomlPackLoader(), [Path(__file__).resolve().parents[1] / "packs" / "code-repo"])
+        pack = with_track_jobs(pack)
+        if "joined" not in pack.rels:
+            pack = replace(pack, rels={**pack.rels, "joined": track_pack().rels["joined"]})
+
+        def new_kb(folder: Path):
+            kb = _KB(folder)
+            kb.pack = pack
+            kb.codec = WikiCodec(pack=pack)
+            kb.source("shop", repo)
+            return kb
+
+        def joined(kb: _KB):
+            return [row for row in kb.rows().table("edge") if row["rel"] == "joined"]
+
+        kb = new_kb(root)
+        first = kb.extract()
+        self.assertTrue(first.ok, first.errors)
+        self.assertEqual(joined(kb), [])
+        commit(repo, {"parent.py": "from typing import Protocol\nclass Store(Protocol): pass\n"})
+        join_reads = []
+
+        def join(writer, source, tip, vcs, symbols, changed):
+            with patch.object(vcs, "show", wraps=vcs.show) as show:
+                _join_modules(writer, source, tip, vcs, symbols, changed)
+            join_reads.extend(call.args[-1] for call in show.call_args_list)
+
+        with patch("kagkit.application.extract_uc._join_modules", side_effect=join):
+            updated = kb.extract()
+        self.assertTrue(updated.ok, updated.errors)
+        self.assertNotIn("unrelated.py", join_reads)
+        fresh = new_kb(root / "fresh")
+        full = fresh.extract()
+        self.assertTrue(full.ok, full.errors)
+        child, parent = "mod.shop/child.py", "mod.shop/parent.py"
+        self.assertEqual({(row["src"], row["dst"]) for row in joined(fresh)}, {(child, parent), (parent, child)})
+        self.assertEqual(joined(kb), joined(fresh))
+
     def test_deleting_last_file_retires_jobs(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         kb = _KB(root)
         if "job" not in kb.pack.node_types:
-            extra = track_pack()
-            code = kb.pack.evidence_kinds["code"]
-            nodes = {kind: extra.node_types[kind] for kind in ("job", "topic")}
-            rels = {rel: extra.rels[rel] for rel in ("does", "done_by", "about")}
-            kinds = {**kb.pack.evidence_kinds, "code": replace(code, node_types=(*code.node_types, *nodes))}
-            kb.pack = replace(kb.pack, node_types={**kb.pack.node_types, **nodes},
-                              evidence_kinds=kinds, rels={**kb.pack.rels, **rels})
+            kb.pack = with_track_jobs(kb.pack)
             kb.codec = WikiCodec(pack=kb.pack)
         repo = root / "shop"
         commit(repo, {"checkout.py": "def save_cart():\n    return True\n"})

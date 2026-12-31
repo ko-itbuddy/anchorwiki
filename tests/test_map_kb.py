@@ -24,28 +24,36 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.built_once import copy_of  # noqa: E402
+from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.call_graph import reader  # noqa: E402
 from tests.living_codec import WikiCodec, read_rows, write_rows  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
+from kagkit.adapters.route_map.copied_values import ValueFiles  # noqa: E402
+from kagkit.adapters.route_map.python_clients import PythonClientReader  # noqa: E402
+from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
 from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
-from kagkit.application.map_kb_uc import MapPlan, translate  # noqa: E402
+from kagkit.application.map_kb_uc import MapPlan, draw_map, translate  # noqa: E402
 from kagkit.application.map_write_uc import CODE_GONE, READ_ANEW  # noqa: E402
 from kagkit.application.map_uc import Health, RouteMap, build_route_map  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.domain.model import Source  # noqa: E402
+from kagkit.domain.node_id import evidence_by_key  # noqa: E402
 from kagkit.domain.pack_schema import RelSpec  # noqa: E402
 from kagkit.domain.refuted import refuted_rows  # noqa: E402
+from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from kagkit.domain.route_map import Binding, Call, Gap, Link, MapConfig, Route, SourceConfig, Unread  # noqa: E402
 from kagkit.domain.writer_rules import gap_of_call, unpaired_hand_rows  # noqa: E402
 from kagkit.ports.lsp import Place, ServerFailed, ServerUse  # noqa: E402
 from scripts import add_source, answer, check, extract, fetch, init, promote, query, record, review  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
-from scripts._wiring import make_vcs_by_kind  # noqa: E402
-from scripts._wiring import load_kb_context  # noqa: E402
+from scripts._wiring import make_evidence_adapters, make_vcs_by_kind  # noqa: E402
+from scripts._wiring import load_kb_context, open_packs  # noqa: E402
 from tests import sourced  # noqa: E402
 from tests.test_map_write import CLOCK, PACK, commit, git  # noqa: E402
+from tests.test_id_migration import _KB, commit as commit_source  # noqa: E402
+from tests.test_code_jobs_topics import with_track_jobs  # noqa: E402
 from tests.test_route_map import NEEDS_PARSERS  # noqa: E402
 from tests.hashes import read_of, sha_of  # noqa: E402
 
@@ -1097,6 +1105,59 @@ class Job {
 
 
 @NEEDS_PARSERS
+class TestCopiedValues(unittest.TestCase):
+    def test_drift_retires_only_stale_value_joins(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        kb, repo = _KB(root), root / "shop"
+        kb_pack = with_track_jobs(open_packs(TomlPackLoader(), [ROOT / "packs" / "code-repo"]))
+        if "joined" not in kb_pack.rels:
+            joined = RelSpec("joined", "조인하는", ("module",), ("module",), writer="tool")
+            kb_pack = replace(kb_pack, rels={**kb_pack.rels, "joined": joined})
+        pack = replace(kb_pack, gap_reasons={**kb_pack.gap_reasons, "copied-values-drift": "model"})
+        kb.pack = pack
+        kb.codec = WikiCodec(pack=pack)
+
+        def copies(value: str) -> dict[str, str]:
+            return {"status.csv": f"value\n{value}\n", "seed.sql": f"INSERT INTO status (value) VALUES ('{value}');\n"}
+
+        commit_source(repo, {**copies("open"),
+                             "status.py": "from enum import Enum\nclass Status(Enum):\n    OPEN = 'open'\n",
+                             "parent.py": "from typing import Protocol\nclass Store(Protocol): pass\n",
+                             "child.py": "from parent import Store\nclass Impl(Store): pass\n"})
+        kb.source("shop", repo)
+        extracted = kb.extract()
+        self.assertTrue(extracted.ok, extracted.errors)
+
+        @command_scope()
+        def draw() -> None:
+            vcs = make_vcs_by_kind()["code"]
+            done = draw_map(kb.fs, kb.codec, pack, faults_of, vcs, make_evidence_adapters(kb.dir)["code"],
+                            lambda pinned: CommitSourceTree(vcs, pinned), (PythonClientReader(),),
+                            kb_dir=str(kb.dir), dump_dir=kb.dumps, extras=map_cli._extras, extra_files=ValueFiles(),
+                            fallback_ok={"shop": "Read this test fixture without a language server"})
+            self.assertTrue(done.written.ok, done)
+            self.assertFalse(done.written.refused, done.written.refused)
+
+        def joins() -> dict[tuple[str, str], int]:
+            rows = kb.rows()
+            evidence = evidence_by_key(rows)
+            return {(row["src"], row["dst"]): len(evidence[row_key_for_row("edge", row)])
+                    for row in rows.table("edge") if row["rel"] == "joined"}
+
+        child, parent = "mod.shop/child.py", "mod.shop/parent.py"
+        protocol = {(child, parent): 1, (parent, child): 1}
+        csv, code, sql = ("mod.shop/" + path for path in ("status.csv", "status.py", "seed.sql"))
+        draw()
+        surviving = {**protocol, (sql, csv): 2}
+        self.assertEqual(joins(), {**surviving, (csv, code): 2, (sql, code): 2})
+        commit_source(repo, copies("closed"))
+        draw()
+        self.assertEqual(joins(), surviving)
+        gaps = [json.loads(row["attrs_json"]) for row in kb.rows().table("node") if row["type"] == "gap"]
+        self.assertCountEqual([(gap["reason"], gap["rel"]) for gap in gaps if gap["rel"] == "joined"],
+                              [("copied-values-drift", "joined")] * 2)
+
+
 class TestMapIntoKb(KbCase):
     def test_one_binding_turns_waiting_calls_into_links(self) -> None:
         out, _ = self.map()

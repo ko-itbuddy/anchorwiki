@@ -235,13 +235,21 @@ def _join_modules(
 
     proof = evidence_by_key(writer.rows)
     needed = set(changed)
+    module = ("mod", src.name)
     for edge in writer.rows.table("edge"):
-        if edge["rel"] != "joined" or len(proof.get(row_key_for_row("edge", edge), [])) != 1:
+        rel = edge["rel"]
+        if rel not in {"imports", "joined"}:
             continue
-        places = (place_of(edge["src"]), place_of(edge["dst"]))
-        paths = {p[2] for p in places if p and p[0] == "mod" and p[1] == src.name}
-        if paths & changed:
-            needed.update(paths)
+        source_place, target_place = place_of(edge["src"]), place_of(edge["dst"])
+        if rel == "imports":
+            if (source_place and source_place[:2] == module
+                    and target_place and target_place[:2] == module and target_place[2] in changed
+                    and any(s.kind == "class" for s in symbols.get(source_place[2], ()))):
+                needed.add(source_place[2])
+        elif len(proof.get(row_key_for_row("edge", edge), [])) == 1:
+            paths = {p[2] for p in (source_place, target_place) if p and p[:2] == module}
+            if paths & changed:
+                needed.update(paths)
     files = {path: read(path) for path in sorted(needed & symbols.keys()) if path.endswith(".py")}
     parents, protocols = python_inheritance(files, available=symbols, read=read)
     for (path, name), bases in parents.items():
