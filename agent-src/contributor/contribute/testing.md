@@ -14,7 +14,7 @@
 
 ## Maintainers
 
-- 단위 테스트와 테스트용 환경 설치는 Linux, Windows 또는 GitHub CI에서 실행한다. Mac에서는 정적 검사만 실행한다. 기존에 설치된 환경으로 모듈을 불러오거나, 작업 트리에 가상 환경을 만들지 않는 `uv run --no-project`에 고정한 의존성을 넘긴다. <!-- lesson:10e874 --><!-- lesson:12b556 --><!-- lesson:c0214b --><!-- lesson:d0b211 --><!-- lesson:e4781f -->
+- 단위 테스트와 테스트용 환경 설치는 프로젝트의 Linux·Windows 컴퓨터 또는 GitHub CI에서 실행한다. GitHub의 Windows 러너에서 전체 테스트를 돌리는 것은 프로젝트의 Windows 컴퓨터가 꺼져 있을 때만 허용한다. Mac에서는 릴리스 직전 macOS 확인을 제외하면 정적 검사만 실행한다. 기존에 설치된 환경으로 모듈을 불러오거나, 작업 트리에 가상 환경을 만들지 않는 `uv run --no-project`에 고정한 의존성을 넘긴다. <!-- lesson:10e874 --><!-- lesson:12b556 --><!-- lesson:c0214b --><!-- lesson:d0b211 --><!-- lesson:e4781f -->
 - Before reading red tests on a Linux clone as faults, give it a local `main` branch, a non-bundle `origin`, and `~/.local/bin` on `PATH`, and run the same files on the join without your change. <!-- lesson:6118d9 -->
 
 ## Performance areas

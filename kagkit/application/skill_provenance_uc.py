@@ -144,14 +144,16 @@ class SkillRewrite:
     before: int
     after: int
     written: bool
+    text: str
 
 
 def promote_sentence(fs: WorkspaceFS, path: str, text: str, lesson: Lesson, *, line: int = 0, apply: bool = False) -> SkillRewrite:
     from kagkit.domain.skill_provenance import rewrite_instruction
 
-    after = rewrite_instruction(text, lesson, line).encode("utf-8")
+    rewritten = rewrite_instruction(text, lesson, line)
+    after = rewritten.encode("utf-8")
     before = text.encode("utf-8")
     changed = apply and before != after
     if changed and not fs.exchange_bytes(path, before, after):
         raise ValueError("skill changed; review the current sentence before retrying")
-    return SkillRewrite(len(before), len(after), changed)
+    return SkillRewrite(len(before), len(after), changed, rewritten)

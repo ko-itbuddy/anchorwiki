@@ -539,6 +539,20 @@ def _tell_source(ctx: KBContext, one: FromFiles) -> None:
 # ---- add and confirm ----------------------------------------------------------------------------
 
 
+def _instead_waits(ctx: KBContext, target_id: str, kind: str) -> bool:
+    from kagkit.application.log_add_uc import all_lines
+    from kagkit.domain.row_hash import checked_by_person
+
+    target = next((line for line in all_lines(ctx.fs, ctx.codec, ctx.pack, str(ctx.kb_dir), str(ctx.dump_dir))
+                   if line.line_id == target_id and line.type == kind), None)
+    if target is None:
+        raise CannotIndex(f"^{target_id} is no readable {kind} line of this log; nothing was written")
+    if target.by == PERSON:
+        return True
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        return f"node:{target.node}" in checked_by_person(unit.everything())
+
+
 def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None, instead: str = "") -> int:
     """A line that does not say who wrote it is by an AI, unless a person in a terminal says it is their own."""
     from kagkit.application.log_add_uc import add_lines
@@ -585,13 +599,18 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None, 
                 warn_different(ctx, _folder(ctx), line.project, line.said.split(" -> ", 1)[-1])
     places = Places(ctx) if kind == LESSON else None
     at, corrects = in_one_place(places, given) if places else (None, [])
+    target_id = instead.removeprefix("^")
+    waits = False
     lessons: list[Lesson] = []
     if places and at:
         _refuse_personal(ctx, at.source.name, [line.text for line in given])  # what a person allowed for a day is not allowed for this file
         lessons = places.write(at, [New(as_lesson(line, day, by), wrong) for line, wrong in zip(given, corrects, strict=True)])
         where, ids, texts = at.at(lessons[0].place, *(one.line for one in lessons)), [one.id for one in lessons], [one.raw for one in lessons]
         new = [at.node(one) for one in ids]
+        waits = bool(instead and lessons[0].proposes)
     else:
+        if instead:
+            waits = _instead_waits(ctx, target_id, kind) and (given[0].by or by) != PERSON
         added = add_lines(
             ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), doc=f"{day}.md", kind=kind, given=given, by=by,
             new_id=new_line_id, session=_session(ctx))
@@ -601,6 +620,8 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None, 
         print(text)
     more = _find_from_now_on(ctx, new, where)
     print(f"ok log add: {many(len(new), 'line')} in {where} ({', '.join(ids)}){more}")
+    if waits:
+        print(f"note ^{target_id} remains active until confirmed by a person: ^{ids[0]} is a proposal")
     if kind in (DONE, DECISION) and (long := [f"^{one} has {len(line.said)}" for one, line in zip(ids, given, strict=True) if len(line.said) > LONG]):
         print(f"note {', '.join(long)} letters, more than {LONG}. The log says in a sentence what was done or decided: put the details into the commit or "
               "a document, and name that here with commit: or link:")
@@ -1523,33 +1544,42 @@ def _workflow_parser(verbs: Any, which: str) -> None:
             action.add_argument("--how-to-verify", required=True)
         elif verb == "complete":
             action.add_argument("--commit", required=True)
+            action.add_argument("--verify-report", type=Path, help="verifier JSON with step, full commit SHA, checked_count, verdict, "
+                                "and the exact how_to_verify when that method was recorded on wait")
             action.add_argument("--approval", default="")
         elif verb == "skip":
             action.add_argument("reason")
 
 
-def _workflow_check(revision: str) -> Check:
+def _workflow_check(step: str, revision: str, report: Path | None) -> Check:
     from kagkit.adapters.vcs.git_env import run_git
 
+    if report is None:
+        raise CannotIndex("workflow complete requires --verify-report")
     here = Path.cwd()
     head = run_git(here, ["rev-parse", f"{revision}^{{commit}}"], offline=True, text=True)
     commit = head.stdout.strip()
     if head.returncode or not re.fullmatch(r"[a-f0-9]{40,64}", commit):
         raise CannotIndex("verification needs an existing commit in the current clone")
-    listed = run_git(here, ["log", "-1", "--first-parent", "--format=%x00", "--name-only", "-z", commit, "--"], offline=True)
-    checked = run_git(here, ["diff-tree", "--root", "-m", "-r", "-p", "-U0", commit, "--"], offline=True)
-    if listed.returncode or checked.returncode:
-        raise CannotIndex("commit file listing or patch read failed")
+    try:
+        if not report.is_file() or report.stat().st_size > 256_000:
+            raise CannotIndex("verification report must be a regular JSON file of at most 256 KB")
+        data = json.loads(report.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise CannotIndex("could not read verification report as UTF-8 JSON") from exc
+    evidence = Check.from_report(data, step=step, commit=commit)
+    patch = run_git(here, ["diff-tree", "--root", "-m", "-r", "-p", "-U0", commit, "--"], offline=True)
+    if patch.returncode:
+        raise CannotIndex("commit patch read failed")
     in_hunk = False
-    for line in checked.stdout.split(b"\n"):
+    for line in patch.stdout.split(b"\n"):
         if line.startswith(b"diff --git "):
             in_hunk = False
         elif line.startswith(b"@@ "):
             in_hunk = True
         elif in_hunk and line.startswith(b"+") and line.rstrip(b" \t") != line:
             raise CannotIndex("the commit adds trailing whitespace")
-    return Check(len({name.lstrip(b"\n") for name in listed.stdout.split(b"\0") if name.strip(b"\n")}), commit, "pass")
-
+    return evidence
 
 
 def _workflow(ctx: KBContext, args: argparse.Namespace) -> int:
@@ -1561,7 +1591,7 @@ def _workflow(ctx: KBContext, args: argparse.Namespace) -> int:
     if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", id_):
         raise CannotIndex("use a step id made of lowercase letters, digits, dots, underscores or hyphens")
     storage = (ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows)
-    evidence = _workflow_check(args.commit) if action == "complete" else None
+    evidence = _workflow_check(id_, args.commit, args.verify_report) if action == "complete" else None
 
     def transition(before: Step | None) -> Step:
         if action == "add":

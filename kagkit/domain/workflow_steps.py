@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 
@@ -16,6 +18,19 @@ class Check:
     checked_count: int
     commit: str
     verdict: str
+    how_to_verify: str = ""
+
+    @classmethod
+    def from_report(cls, report: object, *, step: str, commit: str) -> Check:
+        if not isinstance(report, Mapping) or report.get("step") != step or report.get("commit") != commit:
+            raise ValueError("verification report must match the step and full commit SHA")
+        count, verdict = report.get("checked_count"), report.get("verdict")
+        if type(count) is not int or count <= 0 or verdict != "pass":
+            raise ValueError("verification report must show a pass with a positive integer checked_count")
+        how = report.get("how_to_verify", "")
+        if not isinstance(how, str):
+            raise ValueError("verification report how_to_verify must be text")
+        return cls(count, commit, verdict, how)
 
 
 @dataclass(frozen=True)
@@ -46,8 +61,14 @@ class Step:
         if self.state == "waiting" or self.irreversible:
             if not self.approval or self.approval != approval:
                 raise ValueError(f"{self.id} needs its own waiting approval")
-        if evidence.checked_count <= 0 or not evidence.commit or evidence.verdict != "pass":
+        if type(evidence.checked_count) is not int or evidence.checked_count <= 0 or evidence.verdict != "pass":
             raise ValueError("a successful tool check of at least one item is required")
+        if not re.fullmatch(r"[0-9a-f]{40,64}", evidence.commit):
+            raise ValueError("verification needs a full commit SHA")
+        if self.how_to_verify and evidence.how_to_verify != self.how_to_verify:
+            raise ValueError("the verification report must attest to the recorded method in how_to_verify")
+        if self.how_to_verify == "false":
+            raise ValueError("the recorded verifier 'false' cannot pass")
         return replace(self, state="done", approval="", checked=evidence)
 
     def skip(self, reason: str) -> Step:

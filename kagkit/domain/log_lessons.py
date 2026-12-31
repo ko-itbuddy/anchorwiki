@@ -141,7 +141,9 @@ def instruction_difference(left: str, right: str) -> str:
     one, other = instruction_words(left), instruction_words(right)
     if not one or not other:
         return ""
-    if one == other and bool(_TURNED.search(left.casefold())) != bool(_TURNED.search(right.casefold())):
+    common = len(one & other)
+    similar = common >= 3 and (one <= other or other <= one or 4 * common >= 3 * max(len(one), len(other)))
+    if (one == other or similar) and bool(_TURNED.search(left.casefold())) != bool(_TURNED.search(right.casefold())):
         return "contradiction"
     if one == other or nearly_the_same(left, right):
         return "redundancy"
@@ -149,7 +151,7 @@ def instruction_difference(left: str, right: str) -> str:
         change = re.split(r"\binstead of\b|\brather than\b|대신", text, maxsplit=1, flags=re.IGNORECASE)
         if len(change) == 2 and previous == instruction_words(change[0] if "대신" in text else change[1]):
             return "contradiction"
-    if len(one & other) >= 3 and 4 * len(one & other) >= 3 * max(len(one), len(other)):
+    if similar:
         return "different"
     return ""
 

@@ -140,16 +140,23 @@ def rewrite_instruction(text: str, lesson: Lesson, line: int = 0) -> str:
 
     if promotion_is_present(text, lesson):
         return text
-    matches = [(number, kind) for number, sentence in instruction_lines(text)
-               if (kind := instruction_difference(sentence, lesson.sentence)) in ("contradiction", "redundancy")]
-    if len(matches) > 1 or line and (not matches or matches[0][0] != line):
-        raise ValueError("select a skill with one matching instruction and verify its current line")
+    matches = {number: kind for number, sentence in instruction_lines(text)
+               if (kind := instruction_difference(sentence, lesson.sentence))}
+    if not line and (len(matches) > 1 or "different" in matches.values()):
+        raise ValueError("review the overlapping instructions and specify --line <N>")
+    if line and line not in matches:
+        raise ValueError("--line must identify a matching instruction; verify its current line")
     if not matches:
         return text.rstrip("\r\n") + f"\n\n- {promoted_line(lesson)}\n"
     lines = text.splitlines(keepends=True)
-    at = matches[0][0] - 1
+    selected = line or next(iter(matches))
+    at = selected - 1
     original = lines[at].rstrip("\r\n")
     trimmed = original.lstrip()
     start = len(original) - len(trimmed) + len(trimmed) - len(_body(trimmed))
     lines[at] = original[:start] + promoted_line(lesson) + lines[at][len(original):]
-    return "".join(lines)
+    rewritten = "".join(lines)
+    if any(number != selected and instruction_difference(sentence, lesson.sentence)
+           for number, sentence in instruction_lines(rewritten)):
+        raise ValueError("another skill line still overlaps with the lesson")
+    return rewritten
