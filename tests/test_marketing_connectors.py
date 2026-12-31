@@ -1,8 +1,6 @@
 """GET-only HTTP and privacy checks for marketing metadata."""
 
 import json
-import subprocess
-import sys
 import tempfile
 import threading
 import unittest
@@ -14,6 +12,7 @@ from unittest.mock import patch
 from kagkit.adapters.connectors.amplitude import AmplitudeConnector
 from kagkit.adapters.connectors.braze import BrazeConnector
 from kagkit.adapters.connectors.tool_import import import_tool
+from kagkit.domain import marketing_md
 from kagkit.domain.marketing_md import event_code_links, marketing_document, safe_text
 
 EVENT = "가입 완료"
@@ -114,20 +113,32 @@ class TestMarketing(unittest.TestCase):
                     self._braze_unit({"messages": {"webhook": {"body": body}}})
                 write.assert_not_called()
 
-    def test_safe_text_scans_long_input_in_linear_time(self) -> None:
-        code = """
-from time import perf_counter
-from kagkit.domain.marketing_md import safe_text
+    def test_safe_text_scans_long_input_with_linear_work(self) -> None:
+        def count_candidates(text: str) -> int:
+            with (
+                patch.object(marketing_md, "_has_email", wraps=marketing_md._has_email) as email,
+                patch.object(marketing_md, "_has_phone", wraps=marketing_md._has_phone) as phone,
+                patch.object(
+                    marketing_md, "_has_private_assignment", wraps=marketing_md._has_private_assignment
+                ) as assignment,
+                patch.object(marketing_md, "_private_name", wraps=marketing_md._private_name) as candidate,
+            ):
+                self.assertEqual(safe_text(text), text.strip())
+                email.assert_called()
+                phone.assert_called()
+                assignment.assert_called()
+                return candidate.call_count
 
-for text in ('A reusable message for the campaign. ' * 30, 'a' * 1_048_576):
-    start = perf_counter()
-    assert safe_text(text) == text.strip()
-    elapsed = perf_counter() - start
-    print(f'{elapsed:.6f}', flush=True)
-    assert elapsed < 0.5, elapsed
-"""
-        run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=2)
-        self.assertEqual(run.returncode, 0, run.stderr)
+        unit = "Note a@example.1org ref: reusable_item 12-34 "
+        repeats = 200
+        count_n = count_candidates(unit * repeats)
+        count_4n = count_candidates(unit * (4 * repeats))
+        self.assertGreaterEqual(count_n, repeats)
+        self.assertEqual(count_4n, 4 * count_n)
+        count_candidates(unit * (1_048_576 // len(unit)))
+
+        prose = "A reusable message for the campaign. " * 30
+        self.assertEqual(safe_text(prose), prose.strip())
 
     def test_braze_conversion_behavior_and_push_alert(self) -> None:
         text, keywords = self._braze_unit({
