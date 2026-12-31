@@ -229,16 +229,18 @@ class QueryJSONTest(_Settings):
         code, out, err = run(query, *base)
         self.assertEqual(code, 0, err)
         page = json.loads(out)
-        self.assertGreater(page["total_count"], 1)
-        self.assertEqual(len(page["items"]), 1)
-        self.assertEqual(page["items"][0]["fields"]["state"], "open")
-        self.assertEqual(page["next_page"], page["items"][0]["id"])
-        code, out, err = run(query, *base, "--after", page["next_page"])
+        self.assertEqual(page["filter"][0]["matched"], 2)
+        self.assertEqual(len(page["facts"]), 1)
+        self.assertEqual(page["facts"][0]["fields"]["state"], "open")
+        cursor = page["filter"][0]["next"]
+        self.assertEqual(cursor, page["facts"][0]["id"])
+        code, out, err = run(query, *base, "--after", cursor)
         self.assertEqual(code, 0, err)
         second = json.loads(out)
-        self.assertEqual(second["total_count"], page["total_count"])
-        self.assertNotEqual(second["items"][0]["id"], page["items"][0]["id"])
-        self.assertIsNone(second["next_page"])
+        self.assertEqual(second["filter"][0]["matched"], 2)
+        self.assertEqual(len(second["facts"]), 1)
+        self.assertNotEqual(second["facts"][0]["id"], cursor)
+        self.assertFalse(second["filter"][0].get("next"))
 
 
 class DoctorTest(_Settings):

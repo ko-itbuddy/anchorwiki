@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+
+from kagkit.domain.signs import is_hex
 
 
 def one_line(value: str, name: str) -> str:
@@ -63,7 +64,7 @@ class Step:
                 raise ValueError(f"{self.id} needs its own waiting approval")
         if type(evidence.checked_count) is not int or evidence.checked_count <= 0 or evidence.verdict != "pass":
             raise ValueError("a successful tool check of at least one item is required")
-        if not re.fullmatch(r"[0-9a-f]{40,64}", evidence.commit):
+        if not is_hex(evidence.commit, 40, 64):
             raise ValueError("verification needs a full commit SHA")
         if self.how_to_verify and evidence.how_to_verify != self.how_to_verify:
             raise ValueError("the verification report must attest to the recorded method in how_to_verify")

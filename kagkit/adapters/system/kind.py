@@ -28,6 +28,11 @@ def system_name() -> str:
     return platform.system()
 
 
+def desktop_has_display() -> bool:
+    """Whether a native window can try opening a display on this system."""
+    return sys.platform in ("darwin", "win32") or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
 def binary_target() -> str:
     """The operating system and architecture names used by binary releases."""
     system = system_name().lower()

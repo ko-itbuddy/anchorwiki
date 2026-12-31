@@ -89,6 +89,7 @@ from kagkit.domain.model import Rows, SourceUnreachableError, StoreDivergedError
 from kagkit.domain.peers import PRIVATE, PUBLIC, problem_with  # noqa: E402
 from kagkit.domain.personal_data import find_personal, looks_like  # noqa: E402
 from kagkit.domain.row_hash import passed_by_person  # noqa: E402
+from kagkit.domain.signs import is_hex, is_word  # noqa: E402
 from kagkit.domain.source_state import REMOVED, is_read  # noqa: E402
 from kagkit.domain.who_wrote import sealed  # noqa: E402
 from scripts._filters import calendar_of  # noqa: E402
@@ -547,10 +548,14 @@ def _instead_waits(ctx: KBContext, target_id: str, kind: str) -> bool:
                    if line.line_id == target_id and line.type == kind), None)
     if target is None:
         raise CannotIndex(f"^{target_id} is no readable {kind} line of this log; nothing was written")
-    if target.by == PERSON:
+    if kind == LESSON or target.by == PERSON:
         return True
     with ctx.codec.look(str(ctx.dump_dir)) as unit:
         return f"node:{target.node}" in checked_by_person(unit.everything())
+
+
+def _lower_id(text: str, also: str = "") -> bool:
+    return text.isascii() and text == text.lower() and is_word(text, also)
 
 
 def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None, instead: str = "") -> int:
@@ -565,7 +570,8 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None, 
         raise CannotIndex(f"{on} is still to come; nothing was written")
     day = (on or now).isoformat()
     given = []
-    if instead and (kind not in (LESSON, DECISION) or len(texts) != 1 or not re.fullmatch(r"\^?[a-z0-9]+", instead)):
+    target_id = instead.removeprefix("^")
+    if instead and (kind not in (LESSON, DECISION) or len(texts) != 1 or not _lower_id(target_id)):
         raise CannotIndex("--instead requires one lesson or decision and an earlier line id")
     for number, text in enumerate(texts, start=1):
         try:
@@ -573,8 +579,8 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None, 
             if instead:
                 key = "corrects" if kind == LESSON else "replaces"
                 if key in line.keys or line.line_id:
-                    raise WrongLine(f"--instead conflicts with an existing {key} or line id")
-                ref = f"{key}: ^{instead.removeprefix('^')}"
+                    raise WrongLine(f"remove the existing {key} or line id before giving a replacement")
+                ref = f"{key}: ^{target_id}"
                 with_ref = f"{line.text[:-1]}, {ref})" if line.keys else f"{line.text} ({ref})"
                 line = given_line(kind, with_ref)
             given.append(line)
@@ -599,12 +605,12 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None, 
                 warn_different(ctx, _folder(ctx), line.project, line.said.split(" -> ", 1)[-1])
     places = Places(ctx) if kind == LESSON else None
     at, corrects = in_one_place(places, given) if places else (None, [])
-    target_id = instead.removeprefix("^")
     waits = False
     lessons: list[Lesson] = []
     if places and at:
         _refuse_personal(ctx, at.source.name, [line.text for line in given])  # what a person allowed for a day is not allowed for this file
-        lessons = places.write(at, [New(as_lesson(line, day, by), wrong) for line, wrong in zip(given, corrects, strict=True)])
+        lessons = places.write(at, [New(as_lesson(line, day, by), wrong, proposal=bool(instead))
+                                   for line, wrong in zip(given, corrects, strict=True)])
         where, ids, texts = at.at(lessons[0].place, *(one.line for one in lessons)), [one.id for one in lessons], [one.raw for one in lessons]
         new = [at.node(one) for one in ids]
         waits = bool(instead and lessons[0].proposes)
@@ -621,7 +627,8 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None, 
     more = _find_from_now_on(ctx, new, where)
     print(f"ok log add: {many(len(new), 'line')} in {where} ({', '.join(ids)}){more}")
     if waits:
-        print(f"note ^{target_id} remains active until confirmed by a person: ^{ids[0]} is a proposal")
+        suffix = " (미확인 · 고치자는 제안)" if kind == LESSON else ""
+        print(f"note ^{target_id} remains active until confirmed by a person: ^{ids[0]} is a proposal{suffix}")
     if kind in (DONE, DECISION) and (long := [f"^{one} has {len(line.said)}" for one, line in zip(ids, given, strict=True) if len(line.said) > LONG]):
         print(f"note {', '.join(long)} letters, more than {LONG}. The log says in a sentence what was done or decided: put the details into the commit or "
               "a document, and name that here with commit: or link:")
@@ -1559,7 +1566,7 @@ def _workflow_check(step: str, revision: str, report: Path | None) -> Check:
     here = Path.cwd()
     head = run_git(here, ["rev-parse", f"{revision}^{{commit}}"], offline=True, text=True)
     commit = head.stdout.strip()
-    if head.returncode or not re.fullmatch(r"[a-f0-9]{40,64}", commit):
+    if head.returncode or not is_hex(commit, 40, 64):
         raise CannotIndex("verification needs an existing commit in the current clone")
     try:
         if not report.is_file() or report.stat().st_size > 256_000:
@@ -1588,7 +1595,7 @@ def _workflow(ctx: KBContext, args: argparse.Namespace) -> int:
     from kagkit.application.workflow_steps_uc import change_step
 
     action, id_ = args.action, args.step
-    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", id_):
+    if not _lower_id(id_[:1]) or not _lower_id(id_, "._-"):
         raise CannotIndex("use a step id made of lowercase letters, digits, dots, underscores or hyphens")
     storage = (ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows)
     evidence = _workflow_check(id_, args.commit, args.verify_report) if action == "complete" else None

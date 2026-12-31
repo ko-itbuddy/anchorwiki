@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from kagkit.domain.signs import is_hex, is_number, is_word
+
 LICENSE = "Elastic-2.0"
-_SHA256 = re.compile(r"[a-fA-F0-9]{64}")
-_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
-_VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 _HOMEPAGE = "https://github.com/ko-itbuddy/anchorwiki"
 _PACKAGE = "ko-itbuddy.AnchorWiki"
+
+
+def _filename(name: str) -> bool:
+    return name.isascii() and name[:1].isalnum() and is_word(name, "_.-")
 
 
 @dataclass(frozen=True)
@@ -23,10 +25,10 @@ class Asset:
     def __post_init__(self) -> None:
         url = urlsplit(self.url)
         if (url.scheme != "https" or not url.hostname or url.username is not None or url.password is not None
-                or not re.fullmatch(r"https://[A-Za-z0-9._~:/?&=%+@-]+", self.url)
-                or not _FILENAME.fullmatch(self.name)):
+                or not self.url.startswith("https://") or not self.url.isascii()
+                or not is_word(self.url[8:], "._~:/?&=%+@-") or not _filename(self.name)):
             raise ValueError("asset URL must be HTTPS with a safe filename")
-        if not _SHA256.fullmatch(self.sha256):
+        if not self.sha256.isascii() or not is_hex(self.sha256.lower(), 64):
             raise ValueError("asset SHA-256 must have 64 hexadecimal characters")
         object.__setattr__(self, "sha256", self.sha256.lower())
 
@@ -38,9 +40,10 @@ class Asset:
 def verify_sums(asset: Asset, sums: str) -> None:
     matches = []
     for line in sums.splitlines():
-        match = re.fullmatch(r"([a-fA-F0-9]{64}) [ *](.+)", line)
-        if match and match[2].removeprefix("./") == asset.name:
-            matches.append(match[1].lower())
+        digest, _, name = line.partition(" ")
+        if name.startswith((" ", "*")) and name[1:].removeprefix("./") == asset.name:
+            if digest.isascii() and is_hex(digest.lower(), 64):
+                matches.append(digest.lower())
     if matches != [asset.sha256]:
         raise ValueError(f"SHA256SUMS must list {asset.name} exactly once with its supplied SHA-256")
 
@@ -98,14 +101,15 @@ ManifestVersion: 1.6.0
 
 
 def manifests(version: str, brew: Asset, windows: Asset, sums: str, arch: str, exe: str) -> dict[str, str]:
-    if not _VERSION.fullmatch(version):
+    parts = version.split(".")
+    if len(parts) != 3 or not all(is_number(part) and (part == "0" or not part.startswith("0")) for part in parts):
         raise ValueError("version must be a stable release number (major.minor.patch)")
     if not brew.name.endswith((".tar.gz", ".tgz")):
         raise ValueError("Homebrew requires a release tarball")
     verify_sums(brew, sums)
     if arch not in ("x64", "arm64", "x86"):
         raise ValueError("Windows architecture must be x64, arm64, or x86")
-    if not _FILENAME.fullmatch(exe) or not exe.lower().endswith(".exe"):
+    if not _filename(exe) or not exe.lower().endswith(".exe"):
         raise ValueError("Windows executable must be a portable EXE at the archive root")
     zipped = windows.name.lower().endswith(".zip")
     if not zipped and not windows.name.lower().endswith(".exe"):

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import functools
 import json
-import re
 import os
 import sys
 import unicodedata
@@ -27,6 +26,7 @@ from kagkit.adapters.lessons_shown import note_shown, shown_lately
 from kagkit.adapters.own_log import ApartLog, OwnLog, OwnRepo, read_own_log
 from kagkit.adapters.peers import read_identity, read_list
 from kagkit.adapters.store.first import RowsFirst
+from kagkit.adapters.system.processes import sync_skillshare
 from kagkit.adapters.vcs.own_clone import changed_since, top_of
 from kagkit.adapters.vcs.push_hook import checkout_of
 from kagkit.adapters.vcs.questions import linked_folders
@@ -635,14 +635,13 @@ def _without_promoted(known: _Known, lessons: list[Lesson], project: Path) -> li
     texts = _skill_texts(project)
     candidates: dict[str, list[str]] = {}
     for text in texts.values():
-        for id_ in set(re.findall(r"<!-- anchorwiki-lesson:([a-z0-9.:-]+) -->", text)):
+        ids = {part.partition(" -->")[0] for part in text.split("<!-- anchorwiki-lesson:")[1:] if " -->" in part}
+        for id_ in ids:
             candidates.setdefault(id_, []).append(text)
     return [one for one in lessons if not any(promotion_is_present(text, _promotion_lesson(known, one)) for text in candidates.get(one.id, ()))]
 
 
 def _promote_skill(ctx: KBContext, args: Namespace, lesson: Lesson, texts: dict[SkillSource, str], skill: str) -> int:
-    import subprocess
-
     from kagkit.application.skill_provenance_uc import promote_sentence
     from scripts._log_apart import belongs_elsewhere, only_for_this_one
 
@@ -673,9 +672,8 @@ def _promote_skill(ctx: KBContext, args: Namespace, lesson: Lesson, texts: dict[
         for line in unified_diff(before.splitlines(keepends=True), rewrite.text.splitlines(keepends=True), fromfile=path, tofile=path):
             print(line, end="" if line.endswith("\n") else "\n\\ No newline at end of file\n")
     if target.shared and (rewrite.written or args.sync):
-        synced = subprocess.run(["skillshare", "sync"], check=False, cwd=target.owner)
-        if synced.returncode:
-            print(f"skillshare sync exited {synced.returncode}", file=sys.stderr)
+        if code := sync_skillshare(target.owner):
+            print(f"skillshare sync exited {code}", file=sys.stderr)
             return 1
     return 0
 

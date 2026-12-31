@@ -47,6 +47,8 @@ WALK: dict[str, list[tuple[tuple[str, ...], bool]]] = {
     "group": [(("--status",), False), (("--dry-run",), False), (("--dry-run", "--json"), False)],
     "check": [((), True)],
     "review": [(("next",), True), (("add", "--row-key", f"node:{DECISION}x", "--verdict", "pass", "--reason", "x"), True)],
+    "review_window": [(("--export-queue",), False)],
+    "context_pack": [(("preview", f"lamp {INVENTED}"), True)],
     "promote": [((f"node:{DECISION}",), True)],
     "delete": [(("--list",), True), ((f"node:{DECISION}", "--reason", "x"), True), ((f"node:{DECISION}x", "--reason", "x"), True)],
     "restore": [((f"node:decision.gone_{INVENTED}",), True)],
@@ -78,6 +80,7 @@ LEFT_OUT = {
     "lsp": "language servers", "pack": "a pack has no rows", "project": "files of the program", "release_notes": "text of the program",
     "security_audit": "names places, never values", "skill_share": "skills of the program", "collab": "talks to other spaces", "reader": "a model of the user",
     "self": "versions and folders of the program; it opens no KB",
+    "packaging": "release manifest filenames and errors from local files; it opens no KB",
     "show_times": "names, times and counts; tests/test_debug_log.py looks into the log itself",
     "open_ai": "prints its own words, paths in ~/anchorwiki and what the user typed; it reads no row of a KB, and would start an AI tool here",
     "auto_commit": "prints only its own status and paths of local document files; it reads no row of a KB",
@@ -94,6 +97,7 @@ def commands() -> list[str]:
 
 class EveryOutputTest(unittest.TestCase):
     maxDiff = None
+    kb: str
 
     @classmethod
     def setUpClass(cls) -> None:

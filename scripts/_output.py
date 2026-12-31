@@ -48,6 +48,10 @@ class _PlainStream:
         return getattr(self._stream, name)
 
 
+def stdin_is_tty() -> bool:
+    return sys.stdin.isatty()
+
+
 def in_full(text: str) -> bool:
     """For a question whose yes lets something start: whoever answers has to see all of it, a key too. Only on a terminal;
     anywhere else it is printed masked. False: a part is hidden, so no yes may be asked for."""

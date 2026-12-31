@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 from contextlib import suppress
+from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.system.kind import windows_or_here
@@ -20,6 +21,17 @@ def own_group(windows: bool | None = None) -> dict[str, Any]:
     if windows_or_here(windows):
         return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
     return {"start_new_session": True}
+
+
+def run_review_window(binary: Path, queue: Path, verdicts: Path) -> int:
+    """Run the bundled native window with the caller's temporary files."""
+    return subprocess.run([str(binary), str(queue), str(verdicts)], check=False).returncode
+
+
+def sync_skillshare(folder: Path) -> int:
+    if (program := on_path("skillshare")) is None:
+        raise FileNotFoundError("skillshare is not on PATH")
+    return subprocess.run([program, "sync"], check=False, cwd=folder).returncode
 
 
 def end_with_children(process: subprocess.Popen[bytes]) -> None:

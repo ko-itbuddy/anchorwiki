@@ -34,7 +34,7 @@ from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.ports.protocols import EvidenceAdapter, VersionControl  # noqa: E402
 from kagkit.ports.rows import Why  # noqa: E402
-from scripts import query  # noqa: E402
+from scripts import answer, query  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests.test_which_kb import _Settings, run  # noqa: E402
 
@@ -321,49 +321,39 @@ class TestQueryJSONPagination(_Settings):
             {"op": "Seed", "args": {"text": "refund", "limit": 30}, "out": "seed"},
             {"op": "Output", "args": {"vars": ["seed"]}, "out": "out"},
         ]}), encoding="utf-8")
-        base = ("--kb", str(kb), "--offline", "--json", "--plan", str(plan))
-        packet = json.loads(self.ok(query, *base))
-        self.assertEqual(len(packet["items"]), 30)
-        self.assertEqual(packet["total_count"], 30)
-        self.assertIsNone(packet["next_page"])
-        for flag, value in (("--sort", "created"), ("--limit", "1"), ("--after", "decision.refund-000")):
-            with self.subTest(flag=flag):
-                code, _, err = run(query, *base, flag, value)
-                self.assertEqual(code, 2, err)
-                self.assertIn("work without --plan", err)
+        base = ("--kb", str(kb), "--offline", "--plan", str(plan))
+        packet = json.loads(self.ok(query, *base, "--json"))
+        direct = json.loads(self.ok(answer, *base, "--format", "json"))
+        self.assertEqual(packet["facts"], direct["facts"])
+        self.assertEqual(packet.get("filter"), direct.get("filter"))
+        self.assertTrue(packet["facts"])
 
-    def test_former_id_cursor_in_text_and_json(self) -> None:
+    def test_former_id_cursor_in_text(self) -> None:
         kb = self._kb_with_decisions(2)
         base = ("--kb", str(kb), "--offline", "--type", "decision", "--sort", "created", "--limit", "1")
-        for mode in ((), ("--json",)):
-            with self.subTest(mode=mode):
-                code, out, err = run(query, *base, *mode, "--after", "decision.before-migration")
-                self.assertEqual(code, 0, out + err)
-                self.assertIn("is called decision.refund-000 now", err)
-                if mode:
-                    self.assertEqual([item["id"] for item in json.loads(out)["items"]], ["decision.refund-001"])
-                else:
-                    self.assertIn("decision.refund-001", out)
-                    self.assertNotIn("decision.refund-000", out)
+        code, out, err = run(query, *base, "--after", "decision.before-migration")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("is called decision.refund-000 now", err)
+        self.assertIn("decision.refund-001", out)
+        self.assertNotIn("decision.refund-000", out)
 
-    def test_question_reports_truncation_through_last_page(self) -> None:
-        pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
-        kb = self._kb_with_decisions(pack.max_rows + 1)
-        base = ("--kb", str(kb), "--offline", "--json", "--limit", "3", "refund")
+    def test_filtered_listing_reports_matches_through_last_page(self) -> None:
+        kb = self._kb_with_decisions(8)
+        base = ("--kb", str(kb), "--offline", "--json", "--type", "decision", "--limit", "3")
         packet = json.loads(self.ok(query, *base))
-        self.assertIsNotNone(packet["next_page"])
+        self.assertTrue(packet["filter"][0]["next"])
         seen: set[str] = set()
         while True:
-            ids = {item["id"] for item in packet["items"]}
+            page = packet["filter"][0]
+            self.assertEqual(page["matched"], 8)
+            ids = {fact["id"] for fact in packet["facts"]}
             self.assertTrue(ids)
             self.assertTrue(seen.isdisjoint(ids))
             seen.update(ids)
-            if (cursor := packet["next_page"]) is None:
+            if not (cursor := page.get("next")):
                 break
             packet = json.loads(self.ok(query, *base, "--after", cursor))
-        self.assertTrue(packet["truncated"])
-        self.assertEqual(packet["total_count"], len(seen))
-        self.assertLess(len(seen), pack.max_rows + 1)
+        self.assertEqual(len(seen), 8)
 
 
 class WordsToTellTest(unittest.TestCase):

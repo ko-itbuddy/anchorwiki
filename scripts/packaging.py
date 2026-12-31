@@ -10,7 +10,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("packaging", packages=True)
+
 from kagkit.domain.packaging_manifests import Asset, manifests  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
 
 
 def _options() -> argparse.ArgumentParser:
@@ -28,6 +33,7 @@ def _options() -> argparse.ArgumentParser:
     return parser
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     args = _options().parse_args(argv)
     try:

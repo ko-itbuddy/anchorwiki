@@ -92,7 +92,7 @@ class SharedSettingsTest(unittest.TestCase):
 class TestProjection(unittest.TestCase):
     def test_public_files_are_english(self) -> None:
         skills = sorted(ROOT.glob("skills/*/SKILL.md"))
-        self.assertEqual(len(skills), 15)
+        self.assertEqual(len(skills), 20)
         for path in [*skills, ROOT / "rules/AGENTS.md", ROOT / "agent-src/instructions.md",
                      ROOT / "agent-src/contributor/contribute/skill.src.md",
                      *ROOT.glob("agents/*.md"), *ROOT.glob("claude-agents/*.md")]:
@@ -125,7 +125,7 @@ class TestProjection(unittest.TestCase):
             for flags in ([], ["--maintainer"], []):
                 self.assertEqual(project.main(flags), 0)
                 self.assertEqual(project.main(["--check"]), 0)
-                self.assertEqual(len(fs.list_projected_skill_files()), 15 + 3 * (22 if flags else 16))
+                self.assertEqual(len(fs.list_projected_skill_files()), 20 + 3 * (27 if flags else 21))
                 for folder in folders:
                     installed = {p.parent.name for p in (root / folder).glob("skills/*/SKILL.md")}
                     self.assertEqual(installed & names, names if flags else set())

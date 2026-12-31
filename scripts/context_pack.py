@@ -6,13 +6,16 @@ import argparse
 import json
 import sys
 from collections import Counter
-from functools import cache
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("context_pack", packages=True)
 
 from kagkit.adapters.codec.sqldump import files_apart, state_in  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -113,7 +116,6 @@ def _source_head(kb: Path, pack: Pack, src: Source) -> str | None:
 
 
 def _revision_reader(local_kb: Path, cfg: KBConfig, fs: LocalFS) -> RevisionOf:
-    @cache
     def workspace(kb_id: str) -> tuple[Path, Pack] | None:
         if kb_id == cfg.identity.id:
             return local_kb, _pack(local_kb, cfg)
@@ -123,6 +125,7 @@ def _revision_reader(local_kb: Path, cfg: KBConfig, fs: LocalFS) -> RevisionOf:
         kb = Path(entry.path).resolve()
         return kb, _pack(kb, _config(kb, fs))
 
+    workspaces: dict[str, tuple[Path, Pack] | None] = {}
     revisions: dict[tuple[str, str], str | None] = {}
 
     def resolve(reading: PeerReading, name: str) -> str | None:
@@ -131,9 +134,13 @@ def _revision_reader(local_kb: Path, cfg: KBConfig, fs: LocalFS) -> RevisionOf:
             revisions[key] = None
             try:
                 sources = own_sources([dict(row)] if (row := reading.sources.get(name)) is not None else [])
-                if sources and is_read(sources[0]) and (opened := workspace(reading.peer.id)):
-                    kb, pack = opened
-                    revisions[key] = _source_head(kb, pack, resolve_source(sources[0], str(kb), fs))
+                if sources and is_read(sources[0]):
+                    peer = reading.peer.id
+                    if peer not in workspaces:
+                        workspaces[peer] = workspace(peer)
+                    if opened := workspaces[peer]:
+                        kb, pack = opened
+                        revisions[key] = _source_head(kb, pack, resolve_source(sources[0], str(kb), fs))
             except (SourceUnreachableError, OSError, KeyError, RuntimeError, ValueError):
                 pass
         return revisions[key]
@@ -152,7 +159,7 @@ def add_options(parser: argparse.ArgumentParser) -> None:
         command.add_argument("--max-bytes", type=int, default=3800, help="maximum size of the UTF-8 manifest")
         if name == "export":
             command.add_argument("--output", type=Path, help="new manifest file; omit to write to stdout")
-        add_kb_option(command, may_default=True)
+        add_kb_option(command, reads=True)
     for name in ("import", "complete"):
         command = commands.add_parser(name, help="resolve a manifest and check its stamps")
         command.add_argument("manifest", type=Path, help="handoff manifest, or - to read stdin")
@@ -160,7 +167,7 @@ def add_options(parser: argparse.ArgumentParser) -> None:
             route = "repeatable; prefix with personal: or team: (default: personal)"
             command.add_argument("--finding", action="append", default=[], help=route)
             command.add_argument("--decision", action="append", default=[], help=route)
-        add_kb_option(command, may_default=True)
+        add_kb_option(command, reads=True)
 
 
 def _print(value: Any) -> None:

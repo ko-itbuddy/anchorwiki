@@ -6,8 +6,10 @@ import re
 import unicodedata
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
+from itertools import groupby
 from typing import Any
 
+from kagkit.domain.signs import is_word
 from kagkit.domain.git_address import on_a_drive
 from kagkit.domain.signs import is_number
 
@@ -128,12 +130,27 @@ def render_clusters(found: Sequence[tuple[str, int, Sequence[str]]]) -> list[str
     return lines
 
 
-_REPO_SCOPED = re.compile(r"(?<![\w/])(?:[\w.-]+/)+[\w.-]+|\b(?:pack|repo(?:sitory)?)[ :=]+`?[\w]+(?:-[\w]+)+")
 _STOP = frozenset(("do", "does", "you", "should", "must", "the", "a", "an", "to", "is", "and", "of", "in"))
 
 
 def instruction_words(text: str) -> frozenset[str]:
-    return frozenset(re.findall(r"[\w-]+", _TURNED.sub(" ", text.casefold()))) - _STOP
+    clean = _TURNED.sub(" ", text.casefold())
+    return frozenset("".join(chars) for word, chars in groupby(clean, lambda c: is_word(c, "_-")) if word) - _STOP
+
+
+def _replaced_words(text: str) -> str:
+    text = text.lower()
+    for at, char in enumerate(text):
+        if text.startswith("대신", at):
+            return text[:at]
+        if char not in "ir" or at and is_word(text[at - 1]):
+            continue
+        for phrase in ("instead of", "rather than"):
+            if text.startswith(phrase, at):
+                rest = text[at + len(phrase):]
+                if not is_word(rest[:1]):
+                    return rest
+    return ""
 
 
 def instruction_difference(left: str, right: str) -> str:
@@ -148,8 +165,7 @@ def instruction_difference(left: str, right: str) -> str:
     if one == other or nearly_the_same(left, right):
         return "redundancy"
     for text, previous in ((left, other), (right, one)):
-        change = re.split(r"\binstead of\b|\brather than\b|대신", text, maxsplit=1, flags=re.IGNORECASE)
-        if len(change) == 2 and previous == instruction_words(change[0] if "대신" in text else change[1]):
+        if previous == instruction_words(_replaced_words(text)):
             return "contradiction"
     if similar:
         return "different"
@@ -157,4 +173,20 @@ def instruction_difference(left: str, right: str) -> str:
 
 
 def project_words(text: str) -> bool:
-    return bool(_REPO_SCOPED.search(text))
+    for word, chars in groupby(text, lambda c: is_word(c, "_./-")):
+        if word:
+            parts = "".join(chars).split("/")
+            if any(left and right for left, right in zip(parts, parts[1:])):
+                return True
+    for at, char in enumerate(text):
+        if char not in "pr" or at and is_word(text[at - 1]):
+            continue
+        for label in ("pack", "repository", "repo"):
+            after = at + len(label)
+            if text.startswith(label, at) and text[after:after + 1] in (" ", ":", "="):
+                rest = text[after:].lstrip(" :=").removeprefix("`")
+                _, name_chars = next(groupby(rest, lambda c: is_word(c, "_-")), (False, iter("")))
+                parts = "".join(name_chars).split("-")
+                if any(left and right for left, right in zip(parts, parts[1:])):
+                    return True
+    return False

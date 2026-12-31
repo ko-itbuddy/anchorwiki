@@ -117,9 +117,12 @@ def instruction_lines(text: str) -> list[tuple[int, str]]:
 
 
 def _body(line: str) -> str:
-    import re
-
-    return re.sub(r"^(?:[-*+] |\d+[.)] )", "", line)
+    if line.startswith(("- ", "* ", "+ ")):
+        return line[2:]
+    marker, space, body = line.partition(" ")
+    if space and marker.endswith((".", ")")) and marker[:-1].isdecimal():
+        return body
+    return line
 
 
 def promoted_line(lesson: Lesson) -> str:

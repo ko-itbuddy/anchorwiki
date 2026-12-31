@@ -122,15 +122,16 @@ class PromotionCliTest(LogCase):
         promote = ("lessons", "--all-projects", "--promote", lesson, "publication", *kb)
         run = subprocess.run
         synced: list[str] = []
+        program = str(owner / "bin" / "skillshare")
 
         def observe(args: Any, *positional: Any, **kwargs: Any) -> Any:
-            if args == ["skillshare", "sync"]:
+            if args == [program, "sync"]:
                 self.assertEqual(kwargs["cwd"], owner)
                 synced.append(skill.read_text(encoding="utf-8"))
                 return subprocess.CompletedProcess(args, 0)
             return run(args, *positional, **kwargs)
 
-        with mock.patch.object(subprocess, "run", side_effect=observe):
+        with mock.patch("kagkit.adapters.system.processes.on_path", return_value=program), mock.patch.object(subprocess, "run", side_effect=observe):
             preview = self.run_ok(log, *promote)
             self.assertIn(f"+++ {skill}", preview)
             self.assertEqual(skill.read_text(encoding="utf-8"), original)
@@ -180,7 +181,7 @@ class PromotionCliTest(LogCase):
         lesson = self._register_publication_lesson(self.tmp, *kb)
         apply = ("lessons", "--all-projects", "--promote", lesson, "publication", *kb, "--apply", "--yes")
         run = subprocess.run
-        command = ["skillshare", "sync"]
+        command = [str(owner / "bin" / "skillshare"), "sync"]
         sync = mock.Mock(side_effect=[subprocess.CompletedProcess(command, code) for code in (1, 0)])
 
         def observe(args: Any, *positional: Any, **kwargs: Any) -> Any:
@@ -188,7 +189,7 @@ class PromotionCliTest(LogCase):
                 return sync(args, *positional, **kwargs)
             return run(args, *positional, **kwargs)
 
-        with mock.patch.object(subprocess, "run", side_effect=observe):
+        with mock.patch("kagkit.adapters.system.processes.on_path", return_value=command[0]), mock.patch.object(subprocess, "run", side_effect=observe):
             code, out = self.call(log, *apply, "--sync")
             self.assertEqual(code, 1, out)
             self.assertIn("skillshare sync exited 1", out)
@@ -210,18 +211,20 @@ class PromotionCliTest(LogCase):
             out = self.run_ok(log, "lessons", "--all-projects", "--audit-skills", "--kb", str(self.kb))
         self.assertIn("AGENTS.md:1 <-> lesson:log.2026-12-14.abc1 contradiction", out)
 
-    def test_instead_of_unconfirmed_lesson_takes_effect_immediately(self) -> None:
-        self.write("## 교훈\n- [shop] Skipped -> Run the checks daily. ^abc1\n")
+    def test_instead_of_agent_lesson_waits_for_confirmation(self) -> None:
+        self.write("## 교훈\n- [shop] Skipped -> Run the checks daily. (by: agent) ^abc1\n")
         self.index()
         kb = ("--kb", str(self.kb))
         replacement = "[shop] Schedule changed -> Run the checks weekly. (by: agent)"
         code, out = self.call(log, "add", "lesson", replacement, "--instead", "zzzz", *kb)
         self.assertEqual(code, 1, out)
         self.assertNotIn("weekly", str(self.nodes()))
-        self.run_ok(log, "add", "lesson", replacement, "--instead", "abc1", *kb)
+        saved = self.run_ok(log, "add", "lesson", replacement, "--instead", "abc1", *kb)
+        self.assertIn("고치자는 제안", saved)
         out = self.run_ok(log, "lessons", "--all", "--all-projects", *kb)
         self.assertIn("Run the checks weekly.", out)
-        self.assertNotIn("Run the checks daily.", out)
+        self.assertIn("Run the checks daily.", out)
+        self.assertIn("고치자는 제안", out)
 
     def test_proposal_overrules_human_lesson_when_promoted_without_reindex(self) -> None:
         self.write("## 교훈\n- [shop] Skipped -> Run the checks daily. (by: person) ^abc1\n")
@@ -231,6 +234,7 @@ class PromotionCliTest(LogCase):
         replacement = "[shop] Schedule changed -> Run the checks weekly. (by: agent)"
         out = self.run_ok(log, "add", "lesson", replacement, "--instead", "abc1", *kb)
         self.assertIn("^abc1 remains active until confirmed", out)
+        self.assertIn("고치자는 제안", out)
         self.assertIn("Run the checks daily.", self.run_ok(log, *query))
         proposal, = self.nodes().keys() - {"abc1"}
         ctx = load_kb_context(str(self.kb), sources="skip")

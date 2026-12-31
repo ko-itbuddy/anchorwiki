@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import sqlite3
 import sys
@@ -415,7 +414,33 @@ def _jev() -> Iterator[Finding]:
         yield Finding("Jev TLS", WRONG if problem else FITS, problem or "api.typesafe.ai certificate verified")
 
 
-_COMPANION_VERSION = re.compile(r"(?<![\w.])v?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)(?![\w.])")
+def _version_char(char: str) -> bool:
+    return char.isalnum() or char in "_.+-"
+
+
+def _version(text: str) -> str:
+    text = text.removeprefix("v")
+    core = text.partition("-")[0].partition("+")[0]
+    parts = core.split(".")
+    tail = text[len(core):]
+    if len(parts) == 3 and all(part.isdecimal() for part in parts):
+        if not tail or len(tail) > 1 and all(_version_char(c) for c in tail[1:]) and "+" not in tail[1:]:
+            return text
+    return ""
+
+
+def _version_in(text: str) -> str:
+    for at, char in enumerate(text):
+        if char != "v" and not char.isdecimal():
+            continue
+        if at and (text[at - 1].isalnum() or text[at - 1] in "_."):
+            continue
+        end = at
+        while end < len(text) and _version_char(text[end]):
+            end += 1
+        if version := _version(text[at:end]):
+            return version
+    return ""
 
 
 def _companion_version(program: str) -> str:
@@ -425,8 +450,7 @@ def _companion_version(program: str) -> str:
                               cwd=Path.home(), stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return ""
-    match = _COMPANION_VERSION.search(done.stdout) if done.returncode == 0 else None
-    return match[1] if match else ""
+    return _version_in(done.stdout) if done.returncode == 0 else ""
 
 
 def _jao_status(claude: str | None) -> Finding:
@@ -439,11 +463,11 @@ def _jao_status(claude: str | None) -> Finding:
     if not found:
         return Finding("jao", NOTE, "skipped: JAO is not installed")
     enabled = [one for one in found if one.get("enabled") is True]
-    version = _COMPANION_VERSION.fullmatch(str((enabled or found)[0].get("version", "")))
+    version = _version(str((enabled or found)[0].get("version", "")))
     owner = ("JAO selects models; AnchorWiki defers duplicate model selection" if enabled else "JAO model selection is disabled")
     if not version:
         return Finding("jao", NOTE, f"installed; compatibility check skipped: unrecognized plugin version; {owner}")
-    return Finding("jao", FITS, f"version {version[1]}; compatible plugin-list interface; {owner}")
+    return Finding("jao", FITS, f"version {version}; compatible plugin-list interface; {owner}")
 
 
 def _companions() -> Iterator[Finding]:

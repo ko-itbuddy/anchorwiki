@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import asdict, dataclass
 from typing import Any
 
-_SHA = re.compile(r"[0-9a-f]{64}")
+from kagkit.domain.signs import is_hex
+
 UNVERIFIED_REVISION = "0" * 64
 
 
@@ -47,7 +47,7 @@ def _reference(row: Any) -> Reference:
     if (
         not isinstance(row, dict) or set(row) != {"kb", "item", "content", "revision"}
         or any(not isinstance(v, str) or not v.strip() for v in row.values())
-        or not _SHA.fullmatch(row["content"]) or not _SHA.fullmatch(row["revision"])
+        or not is_hex(row["content"], 64) or not is_hex(row["revision"], 64)
     ):
         raise ValueError("invalid handoff reference")
     return Reference(row["kb"], row["item"], row["content"], row["revision"])
