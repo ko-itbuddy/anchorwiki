@@ -29,6 +29,12 @@ from tests.living_codec import WikiCodec, read_rows, write_rows
 from tests.test_map_kb import run
 
 ROOT = Path(__file__).resolve().parents[1]
+PASSWORD_BOUNDARIES = (
+    "password=; host=db",
+    "password={} host=db",
+    "postgresql://db.example.test/app?password=;",
+    "postgresql://db.example.test/app?password=]",
+)
 
 
 def git(folder: Path, *args: str) -> str:
@@ -69,12 +75,22 @@ class OpsAndMediaTests(unittest.TestCase):
             "Password=;", "Password=''", 'Password=""', "Password\n=\n",
             "Server=host;Password=;", "Server=host;Password=;Database=app", "Server=host;Pwd={};",
             "host=db password='' user=app", 'host=db passwd=""',
+            "Pwd={};Server=host", "Server=host; Pwd={}", "host=db note Password=;",
             "postgresql://db.example.test/app?%70assword=&mode=test",
             "https://www.example.test/items#%70assword=demo",
             "[https://www.example.test/items?q=demo]; https://www.example.test/items/@alice",
+            "([https://[::1]/items/(demo)?password=])",
         ):
             with self.subTest(text=text):
                 self.assertIsNone(find_connection_secret(text))
+        for text in (
+            *PASSWORD_BOUNDARIES, "password={}", "Server=host;Pwd={}}};",
+            "postgresql://db.example.test/app?password=;sslmode=require",
+            "https://www.example.test/items/(demo)?password=]",
+            "[https://www.example.test/items/(demo)?password=demo]",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(find_connection_secret(text), "password field")
 
     def test_idea_and_measurement(self) -> None:
         self.assertTrue(is_unset_idea({"type": "idea", "attrs_json": '{"status":"trying"}'}))
@@ -173,29 +189,34 @@ class PackWorkflowTests(unittest.TestCase):
         url = self._media_source()
         context = load_kb_context(str(self.kb), sources="skip")
         value = "synthetic-pw"
-        for index, template in enumerate((
+        templates = (
             "host=db password=\n{}", "host=db password\n=\n{}",
             "postgresql://db.example.test/app?%70assword={}",
             "postgresql://db.example.test/app?mode=test&%50ASSWORD={}",
             "postgresql://db.example.test/app?%70wd={}",
             "host=db password=;{}", "Server=host;Password=;{};", "Server=host;Pwd={{;{}}};",
             "postgresql://db.example.test/app?sslmode=require;%70assword={}",
-        )):
-            with self.subTest(template=template):
+        )
+        endpoints = (*(template.format(value) for template in templates), *PASSWORD_BOUNDARIES)
+        for index, endpoint in enumerate(endpoints):
+            with self.subTest(endpoint=endpoint):
                 node_id = f"infra.db{index}"
                 row = {"id": node_id, "type": "infra_resource", "label": "데이터베이스",
                        "summary": "", "origin": "agent", "confidence": "heuristic",
-                       "attrs_json": {"kind": "database", "endpoint_env": template.format(value)}}
+                       "attrs_json": {"kind": "database", "endpoint_env": endpoint}}
                 code, out, err = run(record.main, "node", "--json", json.dumps(row),
                                      "--evidence", f"clip:{url}", "--kb", str(self.kb))
                 self.assertFalse(value in out + err, "the password appeared in CLI output")
+                self.assertNotIn(endpoint, out + err)
                 with context.codec.look(str(context.dump_dir)) as unit:
                     self.assertTrue(unit.get("node", (node_id,)) is None, "the rejected node was stored")
                     self.assertFalse(bool(unit.find("evidence", row_key=f"node:{node_id}")), "evidence was stored")
                 self.assertEqual(code, 2)
-                self.assertIn(CONNECTION_SECRET_MESSAGE, err)
+                self.assertEqual(out, "")
+                self.assertEqual(err, f"FAIL record {CONNECTION_SECRET_MESSAGE}\n")
         for index, endpoint in enumerate((
-            "Password=;", "Server=host;Password=;", "Server=host;Password=;Database=app", "PAYMENT_DB_URL",
+            "Password=;", "Server=host;Password=;", "Server=host;Password=;Database=app",
+            "Server=host;Pwd={};", "PAYMENT_DB_URL",
         )):
             with self.subTest(endpoint=endpoint):
                 row = {"id": f"infra.allowed{index}", "type": "infra_resource", "label": "데이터베이스",
