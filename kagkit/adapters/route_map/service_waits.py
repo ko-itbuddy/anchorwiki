@@ -44,8 +44,10 @@ _DELETED = object()
 _ANNOTATED = object()
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
-_BRANCHES = (ast.If, ast.Try, ast.TryStar, ast.For, ast.AsyncFor, ast.While, ast.Match)
-_IMPLICIT_CALLS = (ast.Attribute, ast.Subscript, ast.BinOp, ast.UnaryOp, ast.Compare, ast.FormattedValue)
+_BRANCHES = (ast.Try, ast.TryStar, ast.Match)
+_SHORT_CIRCUIT = (ast.Compare, ast.BoolOp, ast.If, ast.IfExp, ast.While, ast.Assert)
+_IMPLICIT_CALLS = (ast.Attribute, ast.Subscript, ast.BinOp, ast.UnaryOp, ast.FormattedValue,
+                   ast.Starred, ast.Raise, ast.Await, ast.Set, ast.Dict)
 
 
 @dataclass(frozen=True)
@@ -176,6 +178,8 @@ class _PyWalk:
             self.comprehension(node, chain, conditional)
         elif isinstance(node, ast.Call):
             self.call(node, chain, conditional)
+        elif isinstance(node, _SHORT_CIRCUIT):
+            self.short_circuit(node, chain, conditional)
         elif isinstance(node, (ast.With, ast.AsyncWith)):
             self.with_body(node, chain, conditional)
         elif isinstance(node, (ast.Global, ast.Nonlocal)):
@@ -193,12 +197,58 @@ class _PyWalk:
         else:
             self.children(node, chain, conditional)
 
+    def short_circuit(self, node: ast.Compare | ast.BoolOp | ast.If | ast.IfExp | ast.While | ast.Assert,
+                      chain: _PyChain, conditional: bool) -> None:
+        if isinstance(node, ast.Compare):
+            self.visit(node.left, chain, conditional)
+            for index, comparator in enumerate(node.comparators):
+                self.visit(comparator, chain, conditional or index > 0)
+                self.events.append((chain, _INVOKE))
+        elif isinstance(node, ast.BoolOp):
+            for index, value in enumerate(node.values):
+                if index > 0:
+                    self.events.append((chain, _INVOKE))
+                self.visit(value, chain, conditional or index > 0)
+        else:
+            start = len(self.events)
+            self.visit(node.test, chain, conditional or isinstance(node, ast.Assert))
+            self.events.append((chain, _INVOKE))
+            if isinstance(node, ast.Assert):
+                if node.msg is not None:
+                    self.visit(node.msg, chain, True)
+            elif isinstance(node, ast.IfExp):
+                self.visit(node.body, chain, True)
+                self.visit(node.orelse, chain, True)
+            else:
+                for statement in node.body:
+                    self.visit(statement, chain, True)
+                if isinstance(node, ast.While):
+                    self.repeat_effects(start, chain)
+                for statement in node.orelse:
+                    self.visit(statement, chain, True)
+
+    def repeat_effects(self, start: int, chain: _PyChain) -> None:
+        # A later iteration can begin with side effects from anywhere in the previous one.
+        depth = sum(scope.deferred for scope in chain)
+        effects: list[_PyEvent] = []
+        for event_chain, event in self.events[start:]:
+            if sum(scope.deferred for scope in event_chain) != depth:
+                continue
+            if isinstance(event, _PyInvoke):
+                effects.append((event_chain, event))
+            elif isinstance(event, _PyBinding):
+                scope = event_chain[-1]
+                if scope is chain[-1] or event.name in scope.globals_set:
+                    effects.append((event_chain, replace(event, conditional=True)))
+        self.events[start:start] = effects
+
     def children(self, node: ast.AST, chain: _PyChain, conditional: bool) -> None:
         if isinstance(node, ast.Await):
             self.awaited.add(node.value)
         if isinstance(node, ast.ExceptHandler):
             if node.type is not None:
                 self.visit(node.type, chain, conditional)
+                self.events.append((chain, _INVOKE))
             if node.name:
                 self.bind(chain, node.name, _OTHER, conditional)
             for statement in node.body:
@@ -206,15 +256,33 @@ class _PyWalk:
             if node.name:
                 self.bind(chain, node.name, _DELETED, conditional)
             return
+        if isinstance(node, ast.Match):
+            self.visit(node.subject, chain, conditional)
+            for case in node.cases:
+                self.events.append((chain, _INVOKE))
+                self.visit(case, chain, True)
+            return
+        if isinstance(node, ast.match_case):
+            self.visit(node.pattern, chain, True)
+            if node.guard is not None:
+                self.visit(node.guard, chain, True)
+                self.events.append((chain, _INVOKE))
+            for statement in node.body:
+                self.visit(statement, chain, True)
+            return
         conditional = conditional or isinstance(node, _BRANCHES)
+        if isinstance(node, (ast.Tuple, ast.List)) and isinstance(node.ctx, ast.Store):
+            self.events.append((chain, _INVOKE))
         if isinstance(node, ast.Dict):
             for key, value in zip(node.keys, node.values):
                 if key is not None:
                     self.visit(key, chain, conditional)
                 self.visit(value, chain, conditional)
-            return
-        for part in ast.iter_child_nodes(node):
-            self.visit(part, chain, conditional)
+                if key is None:
+                    self.events.append((chain, _INVOKE))
+        else:
+            for part in ast.iter_child_nodes(node):
+                self.visit(part, chain, conditional)
         if isinstance(node, _IMPLICIT_CALLS):
             self.events.append((chain, _INVOKE))
         if isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
@@ -233,6 +301,8 @@ class _PyWalk:
             self.visit(arg, chain, conditional)
         for keyword in node.keywords:
             self.visit(keyword.value, chain, conditional)
+            if keyword.arg is None:
+                self.events.append((chain, _INVOKE))
         self.events.append((chain, node))
         self.events.append((chain, _INVOKE))
 
@@ -300,9 +370,12 @@ class _PyWalk:
             self.visit(generator.target, inner, True)
             for condition in generator.ifs:
                 self.visit(condition, inner, True)
+                self.events.append((inner, _INVOKE))
         expressions = (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)
         for expression in expressions:
             self.visit(expression, inner, True)
+        if isinstance(node, (ast.SetComp, ast.DictComp)):
+            self.events.append((inner, _INVOKE))
 
     def imports(self, node: ast.Import | ast.ImportFrom, chain: _PyChain, conditional: bool) -> None:
         for alias in node.names:
@@ -320,8 +393,12 @@ class _PyWalk:
         if isinstance(node, (ast.For, ast.AsyncFor)):
             self.visit(node.iter, chain, conditional)
             self.events.append((chain, _INVOKE))
+            start = len(self.events)
             self.visit(node.target, chain, True)
-            for statement in (*node.body, *node.orelse):
+            for statement in node.body:
+                self.visit(statement, chain, True)
+            self.repeat_effects(start, chain)
+            for statement in node.orelse:
                 self.visit(statement, chain, True)
             return
         if isinstance(node, ast.AugAssign) and not isinstance(node.target, ast.Name):

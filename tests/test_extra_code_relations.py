@@ -392,23 +392,26 @@ class Web {
                 'create_task(client.get("http://orders.example/c"))\n')
         self.assert_reader_waits(PythonClientReader(), "web.py", code, [UNKNOWN, False, UNKNOWN])
 
-    def assert_cpython_waits(self, cases):
+    def assert_cpython_waits(self, cases, *, calls_per_run=1):
         header = "import httpx\nclient = httpx.AsyncClient()\n"
         for name, body in cases:
             with self.subTest(binding=name):
                 code = header + body
-                invocations = [self.cpython_wait_call(code, flag) for flag in (False, True)]
-                expected = False if invocations == ["task", "task"] else UNKNOWN
+                invocations = [self.cpython_wait_calls(code, flag) for flag in (False, True)]
+                self.assertEqual([len(run) for run in invocations], [calls_per_run, calls_per_run])
+                expected = False if all(call == "task" for run in invocations for call in run) else UNKNOWN
                 self.assert_reader_waits(PythonClientReader(), "web.py", code, [expected])
 
-    def cpython_wait_call(self, source, flag):
+    def cpython_wait_calls(self, source, flag):
         invoked = []
 
         def task(value):
             invoked.append("task")
+            return 1
 
         def helper(value):
             invoked.append("helper")
+            return 1
 
         modules = {
             "asyncio": SimpleNamespace(create_task=task),
@@ -417,8 +420,7 @@ class Web {
         }
         with patch.dict(sys.modules, modules):
             exec(compile(source, "<wait bindings>", "exec"), {"flag": flag, "helper": helper})
-        self.assertEqual(len(invoked), 1)
-        return invoked[0]
+        return invoked
 
     def test_python_class_scopes_match_cpython(self):
         call = 'create_task(client.get("http://orders.example/a"))'
@@ -547,6 +549,86 @@ class Web {
             ("class base init_subclass mutates global", "class Base:\n"
              "    def __init_subclass__(cls):\n        global create_task\n        create_task = helper\n"
              f"{task}\nclass Child(Base):\n    pass\n{call}"),
+        )
+        self.assert_cpython_waits(cases)
+
+    def test_python_short_circuit_order_matches_cpython(self):
+        call = 'create_task(client.get("http://orders.example/a"))'
+        setup = (
+            "def mutate(value):\n    global create_task\n    create_task = helper\n    return value\n"
+            "class Gate:\n    def __init__(self, value):\n        self.value = value\n"
+            "    def __bool__(self):\n        return mutate(self.value)\n"
+            "    def __lt__(self, other):\n        return mutate(self.value)\n"
+            "gate, false_gate = Gate(True), Gate(False)\n"
+            "from asyncio import create_task\n"
+        )
+        cases = (
+            ("chained comparison", f"gate < 0 < {call}"),
+            ("and", f"gate and {call}"),
+            ("or", f"false_gate or {call}"),
+            ("if", f"if gate:\n    {call}"),
+            ("conditional expression", f"{call} if gate else 0"),
+            ("assert", f"assert gate\n{call}"),
+            ("comprehension guard", f"[{call} for _ in [1] if gate]"),
+            ("while test", f"while gate:\n    {call}\n    break"),
+        )
+        self.assert_cpython_waits((name, setup + body) for name, body in cases)
+
+    def test_python_short_circuit_walrus_matches_cpython(self):
+        call = 'create_task(client.get("http://orders.example/a"))'
+        task = "from asyncio import create_task"
+        cases = (
+            ("conditional expression", "(create_task := helper) if flag else 0"),
+            ("boolean expression", "flag and (create_task := helper)"),
+            ("chained comparison", "0 < flag < ((create_task := helper) is helper)"),
+        )
+        self.assert_cpython_waits((name, f"{task}\n{expression}\n{call}") for name, expression in cases)
+
+    def test_python_loop_rebinding_matches_cpython(self):
+        call = 'create_task(client.get("http://orders.example/a"))'
+        task = "from asyncio import create_task"
+        cases = (
+            ("for rebinding", f"{task}\nfor _ in (0, 1):\n    {call}\n    create_task = helper"),
+            ("for stable binding", f"{task}\nfor _ in (0, 1):\n    {call}"),
+            ("while rebinding", f"{task}\ncount = 0\nwhile count < 2:\n    {call}\n"
+             "    create_task = helper\n    count += 1"),
+        )
+        self.assert_cpython_waits(cases, calls_per_run=2)
+
+    def test_python_unpacking_and_collection_order_matches_cpython(self):
+        call = 'create_task(client.get("http://orders.example/a"))'
+        setup = (
+            "def mutate(value):\n    global create_task\n    create_task = helper\n    return value\n"
+            "class Key:\n    def __hash__(self):\n        return mutate(42)\n"
+            "class Items:\n    def __iter__(self):\n        return mutate(iter([1]))\n"
+            "class Mapping:\n    def keys(self):\n        return mutate([])\n"
+            "gate, g, m = Key(), Items(), Mapping()\n"
+            "from asyncio import create_task\n"
+        )
+        cases = (
+            ("store unpacking", f"(x,) = g\n{call}"),
+            ("starred list item", f"[*g, {call}]"),
+            ("dict unpacking", f'{{**m, "k": {call}}}'),
+            ("keyword unpacking", f"(lambda **kw: None)(**m, k={call})"),
+            ("set element before hashing", f"{{gate, {call}}}"),
+            ("set hashes before next statement", f"{{gate}}\n{call}"),
+            ("dict pair before hashing", f'{{gate: 1, "k": {call}}}'),
+            ("dict hashes before next statement", f"{{gate: 1}}\n{call}"),
+            ("set comprehension hashes before next statement", f"{{x for x in [gate]}}\n{call}"),
+            ("dict comprehension hashes before next statement", f"{{x: 0 for x in [gate]}}\n{call}"),
+        )
+        self.assert_cpython_waits((name, setup + body) for name, body in cases)
+
+    def test_python_pattern_and_exception_order_matches_cpython(self):
+        call = 'create_task(client.get("http://orders.example/a"))'
+        task = "from asyncio import create_task"
+        cases = (
+            ("class pattern", "class Subject:\n    @property\n    def value(self):\n"
+             "        global create_task\n        create_task = helper\n        return 0\n"
+             f"subject = Subject()\n{task}\nmatch subject:\n    case Subject(value=0):\n        {call}"),
+            ("raising a class", "class Bad(Exception):\n    def __init__(self):\n"
+             "        global create_task\n        create_task = helper\n"
+             f"{task}\ntry:\n    raise Bad\nexcept Bad:\n    pass\n{call}"),
         )
         self.assert_cpython_waits(cases)
 
