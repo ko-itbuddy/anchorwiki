@@ -26,6 +26,29 @@ SAID = "Gungye Wiki needs Python 3.11 or newer, or uv (https://docs.astral.sh/uv
 THIS = "#!/bin/sh\nexec '{}' \"$@\"\n".format(sys.executable)
 
 
+class ConsoleScriptTest(unittest.TestCase):
+    def test_console_script_passes_arguments_and_exit_code_to_the_launcher(self) -> None:
+        from gungye_wiki import cli
+
+        with mock.patch.object(sys, "argv", ["gye", "check", "--offline", "--kb", "wiki with spaces"]):
+            with mock.patch.object(cli, "_start", return_value=4) as start:
+                self.assertEqual(cli.main(), 4)
+        start.assert_called_once_with(["check", "--offline", "--kb", "wiki with spaces"])
+
+    def test_installed_console_script_is_already_set_up(self) -> None:
+        from gungye_wiki import cli
+
+        with (
+            mock.patch.object(sys, "argv", ["gye", "setup"]),
+            mock.patch.object(cli.sysconfig, "get_path", return_value=str(ROOT)),
+            mock.patch.object(cli, "_start") as start,
+            mock.patch("builtins.print") as printed,
+        ):
+            self.assertEqual(cli.main(), 0)
+        start.assert_not_called()
+        printed.assert_called_once()
+
+
 @unittest.skipIf(os.name == "nt", "the starter for sh")
 class StartTest(unittest.TestCase):
     @classmethod

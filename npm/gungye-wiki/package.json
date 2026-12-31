@@ -1,0 +1,11 @@
+{
+  "name": "gungye-wiki",
+  "version": "0.9.5",
+  "description": "Gungye Wiki CLI launcher",
+  "bin": { "gye": "bin/gye.js" },
+  "license": "Elastic-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/ko-itbuddy/gungye-wiki.git" },
+  "homepage": "https://ko-itbuddy.github.io/gungye-wiki/",
+  "author": "ko-itbuddy <6616010+ko-itbuddy@users.noreply.github.com>",
+  "files": ["bin", "README.md"]
+}
