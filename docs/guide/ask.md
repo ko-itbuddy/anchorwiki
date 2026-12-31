@@ -163,7 +163,7 @@ gye query --kb ../team-wiki/kb --category code,decision --exclude-category log "
 
 `gye answer --place 소스:경로:10-20 --place 소스:경로:35-42`처럼 `--place`를 반복하면 여러 원문 위치를 한 번에 읽습니다. 이미 받은 원격 브랜치만 읽으려면 `gye answer --sync manual --offline`을 사용합니다. 일부 원본에 접근할 수 없으면 접근 가능한 근거를 인용하고 빠진 원본을 표시합니다. 반박된 인용과 기록 당시 SHA가 달라진 원문은 확인된 인용과 구분해서 봅니다.
 
-검색에는 그룹에 등록한 검색어도 쓸 수 있습니다. 대체된 결정은 현재 결정과 구분하며, 검색에 맞는 가이드가 있으면 먼저 보여 줍니다. 프로그램으로 결과를 읽을 때는 [JSON 결과와 다음 페이지](../reference.md#0100의-조회와-운영)를 참고하세요.
+검색에는 그룹에 등록한 검색어도 쓸 수 있습니다. 대체된 결정은 현재 결정과 구분하며, 검색에 맞는 가이드가 있으면 먼저 보여 줍니다. 프로그램으로 결과를 읽을 때는 [JSON 결과와 다음 페이지](https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/reference.md#0100의-조회와-운영)를 참고하세요.
 
 ## 알아 둘 점
 

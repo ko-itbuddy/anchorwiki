@@ -2,7 +2,9 @@
 
 ## 0.10.0 migration and CLI installation
 
-`anc` is retired and has no compatibility shim. Use `gye`. `gye setup` automatically removes the old `~/.local/bin/anc` shim (`anc.cmd` on Windows) when it finds `LEGACY_SHIM_MARK`, preserving foreign binaries. If the old settings directory exists and the new one is absent, setup prompts you to copy `~/.config/anchorwiki/{knowledge-bases.toml,trusted-folders.txt}` to `~/.config/gungye-wiki/`. The repository is now `ko-itbuddy/gungye-wiki`, the Python package is `gungye_wiki/`, the environment prefix is `GUNGYE_WIKI_*`, and the command is `gye`. Existing `kb.toml`, `kag.yaml`, and `sqldump-6` files are compatible.
+`anc` is retired and has no compatibility shim. Use `gye`. `gye setup` automatically removes the old `~/.local/bin/anc` shim (`anc.cmd` on Windows) when it finds `LEGACY_SHIM_MARK`, preserving foreign binaries. If the old settings directory exists and the new one is absent, setup prompts you to copy only settings files that exist to `~/.config/gungye-wiki/`. The repository is now `ko-itbuddy/gungye-wiki`, the Python package is `gungye_wiki/`, the environment prefix is `GUNGYE_WIKI_*`, and the command is `gye`. Existing `kb.toml`, `kag.yaml`, and `sqldump-6` files are compatible.
+
+After moving from 0.9.5, the old `~/.config/anchorwiki/` settings and `~/.local/share/anchorwiki/program/` program remain. First check whether either settings folder already has files with the same names. Create the new folder with `install -d -m 700 ~/.config/gungye-wiki`, then copy only files that exist in the old folder and protect each copied file with `chmod 600`. Before your first KB check, run `gye build --kb <name or path>` once. The default `gye self uninstall` removes the new program, `gye` command, and AI integrations, while keeping your KBs, both settings folders, and the old program folder. Check your copy and what you want to keep before removing the old folders yourself. See the [update guide](update.md#from-095-to-0100) for the full steps.
 
 Choose an installation command for your platform or package manager.
 
@@ -15,8 +17,9 @@ npm i -g gungye-wiki
 npx gungye-wiki --version
 brew install ko-itbuddy/tap/gungye-wiki
 scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
-winget install ko-itbuddy.gungye-wiki
 ```
+
+WinGet is not included in 0.10.0 because it rejects the nested `.cmd` file. It will be available in a later version (#575).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh
@@ -143,5 +146,7 @@ gye self uninstall --dry-run   # preview what will be removed and what stays saf
 gye self uninstall             # remove program, gye command, and AI tool plugins/hooks
 gye self uninstall --all       # also remove cache, language servers, and settings
 ```
+
+After moving from 0.9.5 to 0.10.0, the default uninstall removes only the new program, `gye` command, and AI integrations. The old program under `~/.local/share/anchorwiki/program/` and settings under `~/.config/anchorwiki/` and `~/.config/gungye-wiki/` stay; check the copied settings and what you want to keep before cleaning them up yourself.
 
 Pick specific parts with `--cache`, `--lsp`, `--config`, `--no-plugins`, or `--yes`. Non-interactive runs require `--yes`, and active `commands.lock` prevents removal while printing leftover items and manual cleanup commands. If you made files of your own inside the program folder, that version's folder is kept and you are told where it is.

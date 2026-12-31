@@ -22,7 +22,7 @@ Los agentes de IA olvidan las decisiones de ayer cada vez que se reinicia o resu
 
 ## Migración a 0.10.0 e instalación de la CLI
 
-`anc` se ha retirado y no tiene shim de compatibilidad. Usa `gye`. `gye setup` elimina automáticamente el antiguo `~/.local/bin/anc` (`anc.cmd` en Windows) si lleva `LEGACY_SHIM_MARK`, y conserva los ejecutables ajenos. Si existe la carpeta de configuración anterior y falta la nueva, te indica que copies `~/.config/anchorwiki/{knowledge-bases.toml,trusted-folders.txt}` a `~/.config/gungye-wiki/`. El repositorio es `ko-itbuddy/gungye-wiki`, el paquete Python es `gungye_wiki/`, las variables llevan el prefijo `GUNGYE_WIKI_*` y el comando es `gye`. Los archivos `kb.toml`, `kag.yaml` y `sqldump-6` siguen siendo compatibles.
+`anc` se ha retirado y no tiene shim de compatibilidad. Usa `gye`. `gye setup` elimina automáticamente el antiguo `~/.local/bin/anc` (`anc.cmd` en Windows) si lleva `LEGACY_SHIM_MARK`, y conserva los ejecutables ajenos. Si existe la carpeta de configuración anterior y falta la nueva, te indica que copies solo los archivos que existan a `~/.config/gungye-wiki/`; crea la carpeta nueva con modo 700 y los archivos con modo 600. El repositorio es `ko-itbuddy/gungye-wiki`, el paquete Python es `gungye_wiki/`, las variables llevan el prefijo `GUNGYE_WIKI_*` y el comando es `gye`. Los archivos `kb.toml`, `kag.yaml` y `sqldump-6` siguen siendo compatibles.
 
 Elige el comando de instalación para tu sistema o gestor de paquetes.
 
@@ -35,8 +35,9 @@ npm i -g gungye-wiki
 npx gungye-wiki --version
 brew install ko-itbuddy/tap/gungye-wiki
 scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
-winget install ko-itbuddy.gungye-wiki
 ```
+
+WinGet no se incluye en 0.10.0 porque rechaza el archivo `.cmd` anidado. Estará disponible en una versión posterior (#575).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh

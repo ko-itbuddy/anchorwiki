@@ -22,7 +22,7 @@ AI 智能体每次重置或压缩对话都会忘记昨天的决定，把相似�
 
 ## 0.10.0 迁移和 CLI 安装
 
-`anc` 已停用，没有兼容 shim，请使用 `gye`。`gye setup` 只自动删除带有 `LEGACY_SHIM_MARK` 的旧 `~/.local/bin/anc`（Windows 为 `anc.cmd`），保留其他程序的同名命令。如果旧配置目录存在而新目录不存在，会提示把 `~/.config/anchorwiki/{knowledge-bases.toml,trusted-folders.txt}` 复制到 `~/.config/gungye-wiki/`。仓库为 `ko-itbuddy/gungye-wiki`，Python 包为 `gungye_wiki/`，环境变量前缀为 `GUNGYE_WIKI_*`，命令为 `gye`。`kb.toml`、`kag.yaml` 和 `sqldump-6` 可继续使用。
+`anc` 已停用，没有兼容 shim，请使用 `gye`。`gye setup` 只自动删除带有 `LEGACY_SHIM_MARK` 的旧 `~/.local/bin/anc`（Windows 为 `anc.cmd`），保留其他程序的同名命令。如果旧配置目录存在而新目录不存在，会提示只复制实际存在的配置文件到 `~/.config/gungye-wiki/`。新目录权限应为 700，文件权限应为 600。仓库为 `ko-itbuddy/gungye-wiki`，Python 包为 `gungye_wiki/`，环境变量前缀为 `GUNGYE_WIKI_*`，命令为 `gye`。`kb.toml`、`kag.yaml` 和 `sqldump-6` 可继续使用。
 
 按系统和包管理器选择一条安装命令。
 
@@ -35,8 +35,9 @@ npm i -g gungye-wiki
 npx gungye-wiki --version
 brew install ko-itbuddy/tap/gungye-wiki
 scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
-winget install ko-itbuddy.gungye-wiki
 ```
+
+WinGet 因拒绝嵌套的 `.cmd` 文件，未包含在 0.10.0 中，后续版本会提供 (#575)。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh

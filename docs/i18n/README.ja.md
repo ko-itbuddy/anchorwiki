@@ -22,7 +22,7 @@ AI エージェントは会話がリセット・要約されるたびに昨日�
 
 ## 0.10.0 への移行と CLI のインストール
 
-`anc` は廃止され、互換 shim はありません。`gye` を使ってください。`gye setup` は `LEGACY_SHIM_MARK` がある旧 `~/.local/bin/anc`（Windows は `anc.cmd`）だけを自動で削除し、別のプログラムの `anc` は残します。旧設定フォルダーがあり新フォルダーがない場合は、`~/.config/anchorwiki/{knowledge-bases.toml,trusted-folders.txt}` を `~/.config/gungye-wiki/` にコピーするよう案内します。リポジトリは `ko-itbuddy/gungye-wiki`、Python パッケージは `gungye_wiki/`、環境変数は `GUNGYE_WIKI_*`、CLI は `gye` です。`kb.toml`、`kag.yaml`、`sqldump-6` はそのまま使えます。
+`anc` は廃止され、互換 shim はありません。`gye` を使ってください。`gye setup` は `LEGACY_SHIM_MARK` がある旧 `~/.local/bin/anc`（Windows は `anc.cmd`）だけを自動で削除し、別のプログラムの `anc` は残します。旧設定フォルダーがあり新フォルダーがない場合は、実在する設定ファイルだけを `~/.config/gungye-wiki/` にコピーするよう案内します。新しいフォルダーはモード 700、ファイルはモード 600 にします。リポジトリは `ko-itbuddy/gungye-wiki`、Python パッケージは `gungye_wiki/`、環境変数は `GUNGYE_WIKI_*`、CLI は `gye` です。`kb.toml`、`kag.yaml`、`sqldump-6` はそのまま使えます。
 
 OS とパッケージ管理ツールに合ったコマンドを選んでください。
 
@@ -35,8 +35,9 @@ npm i -g gungye-wiki
 npx gungye-wiki --version
 brew install ko-itbuddy/tap/gungye-wiki
 scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
-winget install ko-itbuddy.gungye-wiki
 ```
+
+WinGet は入れ子の `.cmd` ファイルを拒否するため、0.10.0 には含まれません。後続バージョンで提供予定です（#575）。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh

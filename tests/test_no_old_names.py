@@ -43,6 +43,7 @@ ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
     "npm/gungye-wiki/README.md": ("Migration instructions", ("기존 명령 `anc`는 `gye`로 바뀌었습니다.",)),
     "scripts/gye.py": ("Legacy shim and settings migration", (
         "removed legacy anc shim", "anc is retired", 'config / "anchorwiki"', "legacy settings remain in ~/.config/anchorwiki",
+        "~/.local/share/anchorwiki/program",
     )),
     "scripts/release_notes.py": ("Separate examples repository", (EXAMPLES,)),
     "tests/check_release.py": ("Separate examples repository", (EXAMPLES,)),
@@ -67,12 +68,6 @@ ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
     )),
     "tests/verify.py": ("Blocks retired environment prefixes", (BLOCKED_ENV,)),
 }
-PENDING_SECURITY = {
-    "scripts/gye.cmd": ("fixed by sec branch", ("%~dp0anc.py",)),
-    "scripts/gye.py": ("fixed by sec branch", ("kag_full", "kag_env")),
-}
-
-
 def occurrences(text: str, word: str) -> Iterator[tuple[int, int]]:
     start = text.find(word)
     while start != -1:
@@ -102,8 +97,6 @@ def findings() -> list[str]:
     hits = []
     for path in filter(None, tracked):
         _, allowed = ALLOW.get(path, ("", ()))
-        _, pending = PENDING_SECURITY.get(path, ("", ()))
-        allowed += pending
         if path == "tests/test_no_old_names.py":
             # The spelling and compatibility phrases in this test are fixtures.
             allowed = fixture_phrases()
@@ -118,7 +111,6 @@ def fixture_phrases() -> tuple[str, ...]:
     return (
         f'("{BRAND}", "{PACKAGE}", "{ENV}", "{COMMAND}")', EXAMPLES, SHIM_MARK, BLOCKED_ENV,
         *MIGRATION_DOC[1], *(phrase for path, (_, phrases) in ALLOW.items() if path != "CHANGELOG.md" for phrase in phrases),
-        *(phrase for _, phrases in PENDING_SECURITY.values() for phrase in phrases),
     )
 
 

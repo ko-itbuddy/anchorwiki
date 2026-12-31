@@ -213,6 +213,30 @@ git -C ../team-wiki push
 - **On Windows** the git that Gungye Wiki starts is given `core.longpaths=true`. If a `git` that you run yourself says that a file name is too long, turn on `git config --global core.longpaths true`.
 - **A script of yours that reads `kb.db`, and a `SELECT` of `--global-sql`,** cannot read the column `attrs_json`. The columns `locator_json`, `anchor_json` and `settings_json` are not in the database either. This holds for a wiki that was not moved, too.
 
+### From 0.9.5 to 0.10.0
+
+You can keep using the existing KB format. Before your first `gye check` in the new version, rebuild the local search database once. After copying any settings, build and check by KB name or folder path.
+
+```sh
+old="$HOME/.config/anchorwiki"
+new="$HOME/.config/gungye-wiki"
+install -d -m 700 "$new"
+for name in knowledge-bases.toml trusted-folders.txt; do
+  if [ -f "$old/$name" ]; then
+    if [ -e "$new/$name" ]; then
+      printf 'Already exists; compare before merging: %s\n' "$new/$name"
+    else
+      cp "$old/$name" "$new/$name"
+    fi
+  fi
+  if [ -f "$new/$name" ]; then chmod 600 "$new/$name"; fi
+done
+gye build --kb <name or path>
+gye check --kb <name or path>
+```
+
+Missing files are skipped. If a file with the same name already exists in the new folder, do not overwrite it; compare the files and merge the settings you want to keep. The default `gye self uninstall` removes the new program, `gye` command, and AI integrations. It keeps the old program at `~/.local/share/anchorwiki/program/`, the old settings at `~/.config/anchorwiki/`, and the new settings at `~/.config/gungye-wiki/`. Check the copied settings and what you want to keep before cleaning up the old program and settings yourself.
+
 ### Several wikis at once
 
 This moves the wikis on your list in one go. The first command only shows for each wiki its format, whether it can move, and what stops it.

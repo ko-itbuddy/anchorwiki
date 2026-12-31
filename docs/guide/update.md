@@ -213,6 +213,30 @@ git -C ../team-wiki push
 - **Windows에서** 궁예위키가 실행하는 git에는 `core.longpaths=true`를 넘깁니다. 직접 실행하는 `git`이 파일 이름이 너무 길다고 하면 `git config --global core.longpaths true`를 켭니다.
 - **`kb.db`를 직접 읽는 스크립트와 `--global-sql`의 `SELECT`는** `attrs_json` 칸을 읽을 수 없습니다. `locator_json`, `anchor_json`, `settings_json` 칸도 데이터베이스에 없습니다. 옮기지 않은 위키에서도 같습니다.
 
+### 0.9.5에서 0.10.0으로 올리기
+
+기존 KB 형식은 그대로 사용할 수 있습니다. 다만 새 버전에서 처음 `gye check`를 하기 전에 로컬 검색 DB를 한 번 다시 만드세요. 설정을 옮긴 뒤에는 KB 이름이나 폴더 경로로 빌드하고 검사합니다.
+
+```sh
+old="$HOME/.config/anchorwiki"
+new="$HOME/.config/gungye-wiki"
+install -d -m 700 "$new"
+for name in knowledge-bases.toml trusted-folders.txt; do
+  if [ -f "$old/$name" ]; then
+    if [ -e "$new/$name" ]; then
+      printf 'Already exists; compare before merging: %s\n' "$new/$name"
+    else
+      cp "$old/$name" "$new/$name"
+    fi
+  fi
+  if [ -f "$new/$name" ]; then chmod 600 "$new/$name"; fi
+done
+gye build --kb <이름 또는 경로>
+gye check --kb <이름 또는 경로>
+```
+
+없는 파일은 복사하지 않습니다. 이미 새 폴더에 같은 이름의 파일이 있으면 덮어쓰지 말고 먼저 비교해 보존할 설정을 합치세요. `gye self uninstall` 기본 실행은 새 프로그램, `gye` 명령, AI 연동을 제거합니다. 0.9.5에서 쓰던 프로그램 `~/.local/share/anchorwiki/program/`과 `~/.config/anchorwiki/` 설정, 새 `~/.config/gungye-wiki/` 설정은 남습니다. 복사 결과와 보존할 설정을 확인한 뒤 예전 프로그램과 설정을 직접 정리하세요.
+
 ### 위키가 여러 개일 때
 
 목록에 있는 위키를 한 번에 옮깁니다. 첫 명령은 위키마다 지금 형식, 옮길 수 있는지, 막는 것을 보여 주기만 합니다.
