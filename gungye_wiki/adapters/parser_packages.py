@@ -14,7 +14,6 @@ import json
 import os
 import subprocess
 import sys
-import sysconfig
 import tempfile
 from pathlib import Path
 
@@ -24,11 +23,19 @@ from gungye_wiki.adapters.system.on_path import python_of
 
 EXTRAS = ("map", "ddl")
 PLAIN = ("markdown_it", "peewee", "pydantic", "imagesize", "yaml")  # what reads Markdown and YAML, writes rows into SQLite, checks them and sizes pictures
-_FOR_CODE = (
-    "tree_sitter", "tree_sitter_c_sharp", "tree_sitter_html", "tree_sitter_java", "tree_sitter_php",
-    "tree_sitter_typescript", "sqlglot",
+_FOR_MAP = (
+    "tree_sitter", "tree_sitter_c_sharp", "tree_sitter_html",
+    "tree_sitter_java", "tree_sitter_php", "tree_sitter_typescript",
 )
-_PARSER_COMMANDS = frozenset(("map", "ddl", "update", "the map"))
+_FOR_DDL = ("sqlglot",)
+_FOR_CODE = _FOR_MAP + _FOR_DDL
+_NEEDED_BY_COMMAND: dict[str, tuple[str, ...]] = {
+    "map": PLAIN + _FOR_MAP,
+    "ddl": PLAIN + _FOR_DDL,
+    "update": PLAIN + _FOR_CODE,
+    "the map": PLAIN + _FOR_CODE,
+}
+_PARSER_COMMANDS = frozenset(_NEEDED_BY_COMMAND)
 _LOOK_SECONDS = 10
 _SYSTEM_TRUST = (("--tls-ca-store", "system"), ("--system-certs",), ("--native-tls",))  # what uv calls it, the newest name first
 SIZE = "5.0 MB from pypi.org, pinned in uv.lock"
@@ -112,12 +119,19 @@ def _venv_command(venv: Path, script: str) -> tuple[list[str], dict[str, str]]:
     return [str(python_of(venv)), "-I", "-X", f"pycache_prefix={compiled_files()}", script], {**os.environ}
 
 
-def _in_this_site_packages(root: Path) -> bool:
-    here = root.resolve()
-    return any(
-        here == Path(path).resolve()
-        for key in ("purelib", "platlib") if (path := sysconfig.get_path(key))
-    )
+def is_installed_wheel(root: Path) -> bool:
+    """True only when `root` itself holds an unpacked PEP 427 `gungye_wiki-*.dist-info` wheel directory."""
+    try:
+        resolved = root.resolve()
+        if not resolved.is_dir() or (resolved / ".git").exists():
+            return False
+        return any(
+            entry.is_dir() and not entry.is_symlink()
+            and (entry / "WHEEL").is_file() and (entry / "METADATA").is_file()
+            for entry in resolved.glob("gungye_wiki-*.dist-info")
+        )
+    except OSError:
+        return False
 
 
 def _has_here(names: tuple[str, ...]) -> bool:
@@ -129,8 +143,8 @@ def missing(root: Path, command: str) -> str:
     place = environment(root)
     if place is None or (place / "complete").is_file():
         return ""
-    needed = PLAIN + _FOR_CODE if command in _PARSER_COMMANDS else PLAIN
-    if _in_this_site_packages(root) and _has_here(needed):
+    needed = _NEEDED_BY_COMMAND.get(command, PLAIN)
+    if is_installed_wheel(root) and _has_here(needed):
         return ""
     if _sibling_venv(root, needed) is not None:
         return ""
@@ -149,15 +163,16 @@ def _uv(root: Path, uv: str, verb: str) -> tuple[list[str], dict[str, str]]:
 
 def start(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, str]]:
     """The command that starts a script with the packages, and its environment."""
+    needed = _NEEDED_BY_COMMAND.get(Path(script).stem, PLAIN + _FOR_CODE)
     if place := environment(root):  # they are there: uv is not needed, which matters where it cannot run
         if _ready(root, place):
             return _venv_command(place, script)
-        if _in_this_site_packages(root) and _has_here(PLAIN + _FOR_CODE):
+        if is_installed_wheel(root) and _has_here(needed):
             return [
                 sys.executable, *(["-I"] if sys.flags.isolated else []), *(["-X", "utf8"] if sys.flags.utf8_mode else []),
                 "-X", f"pycache_prefix={compiled_files()}", script,
             ], {**os.environ}
-        if sibling := _sibling_venv(root, PLAIN + _FOR_CODE):
+        if sibling := _sibling_venv(root, needed):
             return _venv_command(sibling, script)
         return _venv_command(place, script)
     command, env = _uv(root, uv, "run")
@@ -193,7 +208,7 @@ def _said(command: list[str], folder: str | None = None, limit: float | None = N
 
 
 def _are_there(root: Path, names: tuple[str, ...]) -> bool:
-    if _in_this_site_packages(root) and _has_here(names):
+    if is_installed_wheel(root) and _has_here(names):
         return True
     if place := environment(root):
         return (place / "complete").is_file()

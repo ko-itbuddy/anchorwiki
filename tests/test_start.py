@@ -132,22 +132,24 @@ class StartTest(unittest.TestCase):
 
 
 class ParserPackagesTest(unittest.TestCase):
-    def test_only_the_current_site_packages_can_use_installed_extras(self) -> None:
+    def test_only_a_wheel_can_use_installed_extras(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)
-            site = base / "site-packages"
+            site = base / "target"
+            metadata = site / "gungye_wiki-0.10.0.dist-info"
+            metadata.mkdir(parents=True)
+            (metadata / "WHEEL").touch()
+            (metadata / "METADATA").touch()
             names = parser_packages.PLAIN + parser_packages._FOR_CODE
             with (
                 mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(base / "cache"), GUNGYE_WIKI_HOME=str(base / "home")),
-                mock.patch("sysconfig.get_path", side_effect={"purelib": None, "platlib": str(site)}.__getitem__),
                 mock.patch("importlib.util.find_spec", return_value=object()) as find_spec,
             ):
                 for root in (site, base / "copy", site / "plugin"):
                     with self.subTest(root=root):
-                        root.mkdir()
+                        root.mkdir(exist_ok=True)
                         (root / "uv.lock").write_text("one", encoding="utf-8")
                         expected = root == site
-                        self.assertEqual(parser_packages._in_this_site_packages(root), expected)
                         self.assertEqual(parser_packages.missing(root, "the map") == "", expected)
                         self.assertEqual(parser_packages._are_there(root, names), expected)
                         command, env = parser_packages.start(root, "", "x.py")
@@ -165,6 +167,32 @@ class ParserPackagesTest(unittest.TestCase):
                 find_spec.side_effect = lambda name: None if name == "tree_sitter_php" else object()
                 self.assertIn("needs the parser packages", parser_packages.missing(site, "the map"))
                 self.assertFalse(parser_packages._are_there(site, names))
+
+    def test_a_wheel_uses_only_the_extra_needed_by_the_command(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            root = base / ".local/lib/python3.12/site-packages"
+            metadata = root / "gungye_wiki-0.10.0.dist-info"
+            metadata.mkdir(parents=True)
+            (metadata / "WHEEL").touch()
+            (metadata / "METADATA").touch()
+            (root / "uv.lock").write_text("one", encoding="utf-8")
+            with mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(base / "cache"), GUNGYE_WIKI_HOME=str(base / "home")):
+                place = parser_packages.environment(root)
+                assert place is not None
+                for extra, packages in (("map", parser_packages._FOR_MAP), ("ddl", ("sqlglot",))):
+                    installed = set(parser_packages.PLAIN + packages)
+                    with mock.patch("importlib.util.find_spec", side_effect=lambda name: object() if name in installed else None):
+                        for command in ("map", "ddl", "update", "the map"):
+                            with self.subTest(extra=extra, command=command):
+                                note = parser_packages.missing(root, command)
+                                args, _ = parser_packages.start(root, "", f"{command}.py")
+                                if command == extra:
+                                    self.assertEqual(note, "")
+                                    self.assertEqual(args[0], sys.executable)
+                                else:
+                                    self.assertIn("needs the parser packages", note)
+                                    self.assertTrue(Path(args[0]).is_relative_to(place))
 
     def test_a_clone_keeps_its_own_and_another_copy_has_them_in_the_cache(self) -> None:
         with tempfile.TemporaryDirectory() as name, mock.patch.dict(

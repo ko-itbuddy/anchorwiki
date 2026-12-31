@@ -2,18 +2,12 @@
 
 import argparse
 import sys
-import sysconfig
 from pathlib import Path
 
+from gungye_wiki.adapters.parser_packages import is_installed_wheel
 from scripts.gye import _start, retire_legacy_setup
 
-
-def _in_site_packages() -> bool:
-    here = Path(__file__).resolve()
-    return any(
-        here.is_relative_to(Path(path).resolve())
-        for key in ("purelib", "platlib") if (path := sysconfig.get_path(key))
-    )
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _setup(argv: list[str]) -> int:
@@ -29,16 +23,16 @@ def _setup(argv: list[str]) -> int:
     if args.remove:
         print(
             f"FAIL gye was installed as a Python package ({launcher}); remove it with your package installer "
-            "(for example: uv tool uninstall gungye-wiki or pipx uninstall gungye-wiki)",
+            "(for example: uv tool uninstall gungye-wiki, pipx uninstall gungye-wiki, or pip uninstall gungye-wiki)",
             file=sys.stderr,
         )
         return 1
-    print(f"ok gye is installed at {launcher}")
+    print(f"ok installed launcher {launcher}")
     return retire_legacy_setup()
 
 
 def main() -> int:
     args = sys.argv[1:]
-    if args[:1] == ["setup"] and _in_site_packages():
+    if args[:1] == ["setup"] and is_installed_wheel(ROOT):
         return _setup(args[1:])
     return _start(args)

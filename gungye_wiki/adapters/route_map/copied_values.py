@@ -81,12 +81,23 @@ def _ts(path: str, data: str) -> Iterator[Values]:
 
 
 def _sql(path: str, data: str) -> Iterator[Values]:
-    import sqlglot
-    from sqlglot import exp
+    try:
+        import sqlglot
+        from sqlglot import exp
+        from sqlglot.errors import SqlglotError
+    except ModuleNotFoundError as exc:
+        if (exc.name or "").split(".", 1)[0] == "sqlglot":
+            return
+        raise
+
+    try:
+        statements = sqlglot.parse(data)
+    except SqlglotError:
+        return
 
     grouped: dict[str, tuple[int, set[str]]] = {}
     ambiguous: set[str] = set()
-    for statement in sqlglot.parse(data):
+    for statement in statements:
         if not isinstance(statement, exp.Insert) or not isinstance(statement.this, exp.Schema):
             continue
         table, rows = statement.this.this, statement.expression
@@ -109,15 +120,13 @@ def _sql(path: str, data: str) -> Iterator[Values]:
 
 
 def compare(files: Mapping[str, str]) -> list[tuple[Values, Values, bool]]:
-    from sqlglot.errors import SqlglotError
-
     readers = {".csv": _csv, ".py": _python, ".ts": _ts, ".sql": _sql}
     groups: dict[tuple[str, ...], list[Values]] = defaultdict(list)
     for path, data in sorted(files.items()):
         if reader := readers.get(PurePosixPath(path).suffix):
             try:
                 parsed = list(reader(path, data))
-            except (csv.Error, SqlglotError, SyntaxError, ValueError, RecursionError):
+            except (csv.Error, SyntaxError, ValueError, RecursionError):
                 continue
             for values in parsed:
                 if values.name:
