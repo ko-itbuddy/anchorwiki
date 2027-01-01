@@ -14,6 +14,7 @@ from functools import cache
 import json
 from typing import Any
 
+from gungye_wiki.application.documents_behind_uc import DocumentReading, DocumentsBehind, documents_behind
 from gungye_wiki.application.drawn_again_uc import drawn_again, files_now
 from gungye_wiki.application.index_uc import source_status, unaccounted_calls
 from gungye_wiki.application.misread import misread_rows
@@ -346,9 +347,9 @@ def _stored_values(fs: WorkspaceFS, kb_dir: str, rows: Rows, in_deletions: list[
 def _sources_indexed(
     fs: WorkspaceFS, kb_dir: str, rows: Rows, pack: Pack, code_vcs: VersionControl | None, unreached: Mapping[str, str],
     fallback_ok: Mapping[str, str], server_versions: Mapping[str, str], merge_gate: bool, own_reader: Mapping[str, str],
-    may_be_unread: Collection[str],
+    may_be_unread: Collection[str], documents: DocumentsBehind,
 ) -> CheckResult:
-    """C15: every code source is indexed. Being behind is a failure only before a merge."""
+    """C15: every code source is indexed and every committed document is read. Being behind is a failure only before a merge."""
     if code_vcs is None:
         return CheckResult("C15_sources_indexed", False, "empty input (no version control)")
     waived = sorted(unreached.keys() & set(may_be_unread))
@@ -372,7 +373,10 @@ def _sources_indexed(
     n_gaps = sum(sum(s.open_gaps.values()) for s in statuses)
     found = missing + behind
     counts = f"open gaps={n_gaps}" + (f", read without a language server={len(parsed)}" if parsed else "")
-    detail = "; ".join([*found[:5], fix]) if found else f"{len(statuses)} ({counts})"
+    said = [*found[:5], fix] if found else []
+    if documents.behind:
+        said += [*documents.behind[:5], "run: uv run scripts/update.py --kb <dir>"]
+    detail = "; ".join(said) if said else f"{len(statuses)} ({counts})"
     for status in statuses:
         if status.open_gaps:
             detail += f"; {status.source}: " + ", ".join(f"{reason}={n}" for reason, n in sorted(status.open_gaps.items()))
@@ -385,8 +389,10 @@ def _sources_indexed(
         detail += "".join(f"; {s.source} is read by {s.own_reader!r}" for s in statuses if s.own_reader)
     if not found and read_by_us and not any(rule.source_kind == "code" for rule in pack.extractors):
         detail += f"; pack {pack.name!r} has no extractor for code, so no function is known unless map.py read it"
-    red = bool(missing) or (merge_gate and bool(behind))
-    return CheckResult("C15_sources_indexed", not red, "; ".join([*look[:5], detail]), warning=bool(behind or parsed or look))
+    look += documents.not_compared
+    red = bool(missing) or (merge_gate and bool(behind or documents.behind))
+    detail = "; ".join([*look[:5], detail, *documents.not_kept[:5]])
+    return CheckResult("C15_sources_indexed", not red, detail, warning=bool(behind or documents.behind or parsed or look))
 
 
 def _hand_relations(
@@ -485,6 +491,7 @@ def run_checks(
     folders: PeerKB | None = None,
     may_be_unread: Collection[str] = (),  # sources that fail no check when they are among the unreached: their evidence is counted as not looked at
     lessons_read: Mapping[str, str] | None = None,  # source of lessons -> the state of its files when the index of this computer read them last
+    documents: DocumentReading | None = None,  # none: sources of documents are not compared
 ) -> list[CheckResult]:
     unreached = unreached or {}
     results = [checks.pack_valid(pack)]
@@ -539,8 +546,9 @@ def run_checks(
     results.append(checks.layers_outcome(*fast_layers()) if fast_layers else checks.layers(fs.load_layer_sources()))
     results.append(_stored_values(fs, kb_dir, rows, in_deletions))
     if enable_index_check:
+        behind = DocumentsBehind() if documents is None else documents_behind(fs, pack, rows, evidence_adapters or {}, documents, kb_dir=kb_dir)
         results.append(_sources_indexed(fs, kb_dir, rows, pack, code_vcs, unreached, fallback_ok or {}, server_versions or {}, merge_gate, own_reader or {},
-                                        may_be_unread))
+                                        may_be_unread, behind))
     results.append(_hand_relations(fs, kb_dir, own, pack, (evidence_adapters or {}).get("code"), unreached))
     results.append(_decisions(own, pack, gone, stale_directive_notes(fs, kb_dir, own, pack, skipped=unreached)))
     if peers is not None:
