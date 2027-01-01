@@ -39,7 +39,7 @@ brew install ko-itbuddy/tap/gungye-wiki
 scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
 ```
 
-WinGet は入れ子の `.cmd` ファイルを拒否するため、0.10.0 には含まれません。後続バージョンで提供予定です（#575）。
+コミュニティ カタログへのパッケージ登録後に WinGet でインストールできます。進捗は [#575](https://github.com/ko-itbuddy/gungye-wiki/issues/575) で確認してください。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh

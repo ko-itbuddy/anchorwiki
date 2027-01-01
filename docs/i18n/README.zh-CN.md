@@ -39,7 +39,7 @@ brew install ko-itbuddy/tap/gungye-wiki
 scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
 ```
 
-WinGet 因拒绝嵌套的 `.cmd` 文件，未包含在 0.10.0 中，后续版本会提供 (#575)。
+软件包收录到社区目录后即可通过 WinGet 安装。请在 [#575](https://github.com/ko-itbuddy/gungye-wiki/issues/575) 查看进度。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh

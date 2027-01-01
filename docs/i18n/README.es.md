@@ -39,7 +39,7 @@ brew install ko-itbuddy/tap/gungye-wiki
 scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
 ```
 
-WinGet no se incluye en 0.10.0 porque rechaza el archivo `.cmd` anidado. Estará disponible en una versión posterior (#575).
+La instalación con WinGet estará disponible cuando el paquete se publique en el catálogo de la comunidad. Consulta [#575](https://github.com/ko-itbuddy/gungye-wiki/issues/575) para seguir su estado.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh
