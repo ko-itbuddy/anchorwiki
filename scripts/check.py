@@ -29,6 +29,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("check", packages=True)  # before an import that such a Python cannot do
 
+from gungye_wiki.adapters.accepted_lines import read_accepted  # noqa: E402
 from gungye_wiki.adapters.vcs.git_env import NotAccepted  # noqa: E402
 from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from gungye_wiki.adapters.vcs.inside import in_same_repository, is_inside  # noqa: E402
@@ -41,6 +42,7 @@ from gungye_wiki.adapters.program import as_commands_for  # noqa: E402
 from gungye_wiki.adapters.store.made_anew import faults_of_files, line_of_key, merge_hint_for  # noqa: E402
 from gungye_wiki.application.build_uc import build_kb  # noqa: E402
 from gungye_wiki.application.config_uc import idle_settings  # noqa: E402
+from gungye_wiki.application.documents_behind_uc import DocumentReading  # noqa: E402
 from gungye_wiki.application.check_uc import CheckResult, copied_originals, files_not_in_git, run_checks, stored_personal  # noqa: E402
 from gungye_wiki.application.hygiene_uc import baseline_entries, find_duplicate_locators, find_orphans, split_against_baseline  # noqa: E402
 from gungye_wiki.application.missing_text_uc import missing_in  # noqa: E402
@@ -181,6 +183,10 @@ def _rows_and_sources_checks(
         folders=ctx.folders,
         may_be_unread=may_be_unread,
         lessons_read=lessons_read(ctx.kb_dir),
+        documents=DocumentReading(
+            readers=make_vcs_by_kind(ctx.kb_dir), accepted_lines=read_accepted(ctx.kb_dir), not_kept=ctx.untracked,
+            unseen={**unseen, **unread},
+        ),
     )
 
 

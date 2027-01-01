@@ -210,10 +210,11 @@ def held_by_none_of(names: Collection[str], lessons: Iterable[Lesson]) -> Counte
     """The marks of lessons in force that name none of these skills or rules, and how many lessons carry each. A mark is written by hand: `team-start`,
     `plugin:team-start`, `rules/team-start.md` and `skill team-start` name the same."""
     known = {name.casefold() for name in names}
-    return Counter(one.held_by for one in lessons if one.held_by and not one.overruled_by and known.isdisjoint(_named_in(one.held_by)))
+    return Counter(one.held_by for one in lessons if one.held_by and not one.overruled_by and known.isdisjoint(named_in(one.held_by)))
 
 
-def _named_in(mark: str) -> set[str]:
+def named_in(mark: str) -> set[str]:
+    """The words of a mark `held by:` that can name a skill or rule, in small letters."""
     words = mark.casefold()
     for between in ",;:/\\`'\"()「」":
         words = words.replace(between, " ")
