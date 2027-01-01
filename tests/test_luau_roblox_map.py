@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from typing import cast
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import tests  # noqa: F401
 from gungye_wiki.adapters.call_graph import luau_calls, roblox_map
@@ -23,7 +24,12 @@ from gungye_wiki.domain.code_files import map_reads, without_reader
 from gungye_wiki.domain.left_out import CODE_ENDINGS
 from gungye_wiki.ports.lsp import Place, ServerFailed
 from tests.test_fresh_read import git
+from tests.living_codec import WikiCodec
 from tests.test_id_migration import _KB
+from tests.test_map_kb import PINNED, StandIn, run
+from tests.test_route_map import NEEDS_PARSERS
+from scripts import add_source, check, extract, fetch, ingest, init, update
+from scripts import map as map_cli
 
 _MODULE = """local M = {}
 local function baz() return 1 end
@@ -548,3 +554,88 @@ return M
                 for name in node.names
             }
             self.assertTrue(imports.isdisjoint({"re", "regex", "re.compile", "re.search"}))
+
+
+_PARCEL = """local Parcel = {}
+function Parcel.send(item)
+    return item
+end
+return Parcel
+"""
+_DEPOT = """local Depot = {}
+function Depot.register()
+    local Parcel = require("./Parcel")
+    Parcel.send(1)
+end
+function Depot.again()
+    return require("./Parcel")
+end
+return Depot
+"""
+
+
+class _KnowsNothing(StandIn):
+    def references(self, file: str, row: int, column: int) -> list:
+        return []
+
+
+@NEEDS_PARSERS
+class LuauIntoKbTest(unittest.TestCase):
+    """#592: a `require` inside a function, in a KB whose only code the map alone reads."""
+
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(self.root / "cache")))
+        self.enterContext(patch.object(map_cli, "LocalServers", lambda **_: _KnowsNothing({}, {})))
+        for module in (map_cli, check):
+            self.enterContext(patch.object(module, "pinned_versions", lambda: PINNED))
+        self.kb = self.root / "kb"
+        self.done(init.main, "--kb", str(self.kb), "--pack", "code-repo")
+
+    def done(self, main, *args: str) -> str:
+        code, out, err = run(main, *args)
+        self.assertEqual(code, 0, (out, err))
+        return out + err
+
+    def source(self, name: str, files: dict[str, str]) -> None:
+        (self.root / name).mkdir()
+        git(self.root / name, "init", "-b", "main")
+        self.commit(name, files)
+        self.done(add_source.main, name, f"../{name}", "--kb", str(self.kb), "--kind", "code", "--branch", "main")
+
+    def commit(self, name: str, files: dict[str, str]) -> None:
+        for path, text in files.items():
+            (self.root / name / path).write_text(text, encoding="utf-8")
+        git(self.root / name, "add", "-A")
+        git(self.root / name, "commit", "-m", "files")
+
+    def imports(self) -> list[tuple[str, str]]:
+        rows = WikiCodec().read(str(self.kb / "dumps"))
+        return [(e["src"], e["dst"]) for e in rows.table("edge") if e["rel"] == "imports"]
+
+    def test_update_alone_indexes_it_and_the_merge_gate_passes(self) -> None:
+        self.source("game", {"Parcel.luau": _PARCEL, "Depot.luau": _DEPOT})
+        drawn = [("mod.game/Depot.luau", "mod.game/Parcel.luau")]
+        for files in ({}, {"Parcel.luau": "-- changed\n" + _PARCEL}):
+            if files:
+                self.commit("game", files)
+            self.done(update.main, "--kb", str(self.kb))
+            self.done(check.main, "--kb", str(self.kb), "--gate", "merge")
+            self.assertEqual(self.imports(), drawn)
+
+    def test_extract_names_a_source_that_it_left_behind(self) -> None:
+        self.source("tool", {"rates.py": "def rate(x):\n    return x\n"})
+        self.source("game", {"Parcel.luau": _PARCEL})
+        self.done(fetch.main, "--kb", str(self.kb))
+        said = self.done(extract.main, "--kb", str(self.kb))
+        self.assertIn("source 'game': no extractor of pack 'code-repo' takes its code, as Parcel.luau", said)
+
+    def test_extract_names_it_when_only_a_document_gave_rows(self) -> None:
+        self.source("game", {"Parcel.luau": _PARCEL})
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "guide.md").write_text("# Parcel\n\n`Parcel.send` takes one item.\n", encoding="utf-8")
+        self.done(add_source.main, "docs", "../docs", "--kb", str(self.kb), "--kind", "doc")
+        for command in (fetch.main, ingest.main):
+            self.done(command, "--kb", str(self.kb))
+        said = self.done(extract.main, "--kb", str(self.kb))
+        self.assertIn("source 'game': no extractor of pack 'code-repo' takes its code, as Parcel.luau", said)

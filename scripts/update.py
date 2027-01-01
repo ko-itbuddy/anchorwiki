@@ -7,7 +7,7 @@ Runs what this KB needs, in this order, and says what each step did and how long
   evidence  renames and deletes the rows of documents that a commit renamed or deleted;
             follows cited text that moved; a confirmed row whose text changed is unconfirmed again
   ingest    the text pieces of the sources that changed
-  map       routes, calls and tables, when the KB has a map or web, Java or PHP code (as map.py)
+  map       routes, calls and tables, when the KB has a map or code that only the map reads (as map.py)
   extract   the code, rule and design rows, and one row for each document with what it names, of the sources that changed
   group     the groups of the algorithm that kb.toml names, when the rows changed; none by default
   build     the search database, when the stored rows changed
@@ -130,7 +130,7 @@ from scripts._wiring import (  # noqa: E402
     unread_types_note,
 )
 from scripts.check import check_results, print_checks  # noqa: E402
-from scripts.map import draw_into_kb, make_readers  # noqa: E402
+from scripts.map import draw_into_kb, make_callers, make_readers  # noqa: E402
 from scripts.push_check import already_public, keep_push_check  # noqa: E402
 from scripts.review import masked, see_changed  # noqa: E402
 
@@ -440,13 +440,13 @@ class Update:
         ctx = self.ctx
         if self.no_map:
             return "left out (--no-map)"
-        readers = [r for r in make_readers() if r.language("x.py") is None]
+        readers = [r for r in (*make_readers(), *make_callers()) if r.language("x.py") is None]
         why = map_reason(
             self.rows(), ctx.pack, self.vcs["code"], ctx.fs, self.kb_dir,
             lambda path: any(r.language(path) for r in readers), self.out,
         )
         if not why:
-            return "not needed: this KB has no map, and no web, Java or PHP code"
+            return "not needed: this KB has no map, and no code that only the map reads"
         if any(importlib.util.find_spec(name) is None for name in _PARSERS):
             if can_get_parsers():
                 raise NeedsParsers

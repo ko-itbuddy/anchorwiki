@@ -535,6 +535,8 @@ def extract_sources(
 
     texts = vcs_by_kind.get("doc") or vcs_by_kind.get("none")
     failed: list[str] = []
+    # A source that gave no fact is named, as a failure when nothing at all was read and as a note when others were.
+    left = [f"source {name!r}: {why}" for name, why in code.nothing_read.items()]
     if drawing.files == 0 or drawing.nodes == 0:
         # What a document names may be new although nothing was read here, as when the map drew the code of this source.
         drawn, documents, relations = _with_documents_drawn(fs, pack, drawing.rows, kb_dir, notices, texts, vcs, adapter)
@@ -543,8 +545,8 @@ def extract_sources(
                                     for node in rows.table("node"))
         gives_rows = _should_give_rows(pack, [s.kind for s in sources], [s.name for s in code_sources], code)
         if gives_rows and not drawing.unread and not (only_documents or retired_jobs):
-            failed += [f"source {name!r}: {why}" for name, why in code.nothing_read.items()]
-            failed.append("empty input: zero extractor matches; ingest.py stores the passages, and record.py records facts")
+            failed += [*left, "empty input: zero extractor matches; ingest.py stores the passages, and record.py records facts"]
+            left = []
         if retired_jobs:
             failed.extend(f"source {name!r}: no file that the pack takes could be read, as {path}"
                           for name, _, path in (item.partition(":") for item in code.unparsed))
@@ -555,10 +557,10 @@ def extract_sources(
                 return ExtractOutcome(
                     ok=not failed, exit_code=int(bool(failed)), nodes_written=documents, edges_written=relations,
                     errors=failed, refused=refused, unparsed=tuple(code.unparsed),
-                    unread=tuple(drawing.unread), notices=tuple(notices))
+                    unread=tuple(drawing.unread), notices=(*notices, *left))
             return ExtractOutcome(
                 ok=not gives_rows, exit_code=int(gives_rows), nodes_written=0, edges_written=0, errors=failed,
-                unread=tuple(drawing.unread), dropped=tuple(dropped), refused=refused, nothing_matched=True, tables_only=tuple(code.tables_only), notices=tuple(notices))
+                unread=tuple(drawing.unread), dropped=tuple(dropped), refused=refused, nothing_matched=True, tables_only=tuple(code.tables_only), notices=(*notices, *left))
 
     draw_amendments(drawing, pack, acts)
     shown = link_parts(drawing.rows, pack, units.shown)
@@ -583,5 +585,5 @@ def extract_sources(
         parts_not_stored=shown.not_stored,
         without_code=code.without_code,
         tables_only=tuple(code.tables_only),
-        notices=tuple(notices),
+        notices=(*notices, *left),
     )

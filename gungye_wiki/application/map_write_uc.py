@@ -15,6 +15,7 @@ from gungye_wiki.application.left_rows import Left, rows_of_program
 from gungye_wiki.application.locking import locks_dumps
 from gungye_wiki.application.follow_renames_uc import follow_renames, write_renamed
 from gungye_wiki.application.sources import own_sources, resolve_source
+from gungye_wiki.domain import faults
 from gungye_wiki.domain.bodies import FIELD
 from gungye_wiki.domain.code_facts import USES_COMPONENT
 from gungye_wiki.domain.code_map import (
@@ -89,6 +90,7 @@ class MapOutcome:
     schedules_left_out: int = 0  # the pack has no place for them
     components_left_out: int = 0  # places that use a component, for which the pack has no relation
     libraries_left_out: int = 0  # libraries that are not read, for which the pack has no gap reason or relation
+    relations_left_out: tuple[str, ...] = ()  # relations between two types that the pack does not join, each with why
     fallen: tuple[tuple[str, str, int, int], ...] = ()  # (source, kind, before, now): a kind that lost more than half of its rows
     open_calls: Mapping[str, OpenCall] = field(default_factory=dict)  # gap id -> uncertain call, not stored
     vanishing: tuple[Vanishing, ...] = ()  # only of a dry run; reviewed items first, then nodes, then relations
@@ -297,6 +299,27 @@ class _Drawer:
         key = self._put("edge", {"src": self.place(use.src, True), "rel": use.rel, "dst": node_id}, [proof], True)
         if use.type == "external_system":
             self._add_call_proof(key, proof)
+
+    def leave_out_refused(self, rows: Rows) -> tuple[str, ...]:
+        """Takes out the relations between two types that the pack does not join, and says why for each.
+
+        One of them would refuse the whole write, and with it every other row of its source.
+        """
+        said = []
+        for key, (table, edge, _) in list(self.drawn.rows.items()):
+            if table != "edge":
+                continue
+            spec = self.pack.rels[edge["rel"]]
+            start, end = (
+                str((self.drawn.rows[f"node:{i}"][1] if f"node:{i}" in self.drawn.rows else rows.get("node", (i,)) or {}).get("type"))
+                for i in (edge["src"], edge["dst"]))
+            if spec.allows(start, end):
+                continue
+            rule = "start_type" if start not in spec.src else "end_type" if end not in spec.dst else "pair_type"
+            said.append(faults.say(rule, "edge", edge, rel=edge["rel"], start=start, end=end,
+                                   allowed=", ".join(sorted(spec.dst if rule == "end_type" else spec.src))))
+            del self.drawn.rows[key]
+        return tuple(said)
 
     def call(self, call: MapCall) -> None:
         evidence = self._evidence(call.src.source, call.src.path, call.line, call.line_end, call.src.qualname)
@@ -817,6 +840,7 @@ def write_map(
             adapter, sources, commits)
         drawer.leave(rows_of_program(rows, files))  # after the renames: a handler may have a new name
         open_calls = _settle_open_calls(drawer, rows, statements)
+        relations_left_out = drawer.leave_out_refused(rows)
         choices = {key: {p.node_id for p in c.candidates} for key, c in open_calls.items()}
         indexes = [
             index_row(rows, vcs, sources[i.source], i.commit, i.analyzers, i.coverage, i.methods, i.inputs, i.unaccounted)
@@ -844,6 +868,7 @@ def write_map(
         schedules_left_out=schedules_left_out,
         components_left_out=components_left_out,
         libraries_left_out=libraries_left_out,
+        relations_left_out=relations_left_out,
         fallen=_fallen(rows, updated, commits),
         deleted=tuple(merge.deleted),
         lowered=tuple(merge.lowered),

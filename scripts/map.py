@@ -681,6 +681,13 @@ def _tell_run(done: DrawOutcome) -> None:
 
 def _tell_left_out(written: MapOutcome) -> None:
     """What the pack of this KB cannot hold, and what to add to it."""
+    if written.relations_left_out:
+        print(f"NOTE map {len(written.relations_left_out)} relation(s) were left out, the other rows were stored: "
+              "the pack of this KB does not join their two types")
+        for said in written.relations_left_out[:_NAMED]:
+            print(one_line(f"  {said}"))
+        if len(written.relations_left_out) > _NAMED:
+            print(f"  and {len(written.relations_left_out) - _NAMED} more")
     if written.schedules_left_out:
         print(f"NOTE map {written.schedules_left_out} scheduled start(s) (@Scheduled) were left out: the pack of this KB does not know "
               "them. To have them, add to its types.toml:\n"
