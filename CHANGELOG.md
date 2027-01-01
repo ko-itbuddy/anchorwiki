@@ -1,5 +1,19 @@
 # 변경 기록 (Changelog)
 
+## 0.10.2
+
+[English](#0102-in-english)
+
+- Codex 플러그인이 전용 훅 네 개를 불러오도록 설치 번들을 고쳤습니다. 궁예위키 플러그인을 업데이트한 뒤 새 Codex 세션에서 `/hooks`를 열어 해당 훅을 검토하세요.
+- 직접 편집한 Git 푸시 훅이 있으면 `gye check`와 `gye doctor`가 검사 연결 방법을 안내합니다. 연결 줄이 이미 있는 새 복제본에서는 `gye push_check --on`으로 빠진 로컬 보조 파일을 설치하세요. 기존 훅은 그대로 둡니다 ([#583](https://github.com/ko-itbuddy/gungye-wiki/issues/583)).
+- 0.9.5에서 공유 위키를 올릴 때는 그 위키를 읽는 사람과 자동화가 모두 0.10.0 이상을 사용하게 된 뒤 `gye update`를 실행하세요. 예전 작업 일지가 하위 폴더에 있으면 그중 `kb.toml`이 있는 실제 위키 폴더를 `--kb`에 지정하세요. [업데이트 안내](docs/guide/update.md) · [설치 안내](docs/guide/install.md)
+
+### 0.10.2 in English
+
+- The Codex plugin bundle now loads four dedicated Codex hooks. After updating the Gungye Wiki plugin, open `/hooks` in a new Codex session to review them.
+- If you edited your Git pre-push hook, `gye check` and `gye doctor` explain how to connect the check. On a fresh clone with the connection line already present, run `gye push_check --on` to install the missing local companion file. The existing hook stays intact ([#583](https://github.com/ko-itbuddy/gungye-wiki/issues/583)).
+- When upgrading a shared wiki from 0.9.5, wait until everyone and every automation that reads it uses 0.10.0 or later before running `gye update`. If the old work log is in a subfolder, pass the actual wiki folder containing `kb.toml` to `--kb`. [Update guide](docs/guide/en/update.md) · [Installation guide](docs/guide/en/install.md)
+
 ## 0.10.1
 
 [English](#0101-in-english)

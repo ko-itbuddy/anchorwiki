@@ -60,7 +60,7 @@ GitHub에 아직 없는 커밋마다 쓴 사람의 주소와 비공개 낱말을
 
 번호를 정하는 기준은 [기여 가이드](../CONTRIBUTING.md#버전과-릴리스)에 있습니다. 이 페이지의 `X.Y.Z`는 새 번호로 바꿔 넣으세요.
 
-1. `gungye_wiki/__init__.py`의 `__version__`과 `pyproject.toml`의 `version`을 `X.Y.Z`로 고칩니다. 끝에 `.dev0`이 있으면 지웁니다. `.dev0`은 아직 내지 않은 버전이라는 표시입니다.
+1. `gungye_wiki/__init__.py`의 `__version__`과 `pyproject.toml`과 `npm/gungye-wiki/package.json`의 `version`을 `X.Y.Z`로 고칩니다. 끝에 `.dev0`이 있으면 지웁니다. `.dev0`은 아직 내지 않은 버전이라는 표시입니다.
 2. 나머지는 명령이 고칩니다.
 
    ```bash
@@ -68,7 +68,7 @@ GitHub에 아직 없는 커밋마다 쓴 사람의 주소와 비공개 낱말을
    uv run scripts/project.py
    ```
 
-   `uv.lock`, `gemini-extension.json`, `.claude-plugin/plugin.json`, `.antigravity-plugin/plugin.json`이 바뀝니다.
+   `uv.lock`, `gemini-extension.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.antigravity-plugin/plugin.json`이 바뀝니다.
 3. `CHANGELOG.md` 맨 위에 `## X.Y.Z` 항목을 씁니다. 이 항목이 그대로 릴리스 글이 됩니다. 사용자가 해야 할 일이 있으면 앞쪽에 적습니다. 속도·조회 수·메모리 변화가 있는 버전은 **공개된 직전 태그(`vX.Y.Z-1`)와 같은 데이터셋·같은 명령으로 다시 잰 전/후 표**(`### 성능` / `#### Performance`)를 함께 적습니다. 개발 중 두 상태를 견준 수치는 쓰지 않습니다.
 4. 빠진 곳이 없는지 확인합니다.
 

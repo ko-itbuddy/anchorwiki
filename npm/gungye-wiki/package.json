@@ -1,6 +1,6 @@
 {
   "name": "gungye-wiki",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "description": "Gungye Wiki CLI launcher",
   "bin": { "gye": "bin/gye.js" },
   "license": "Elastic-2.0",
