@@ -137,7 +137,7 @@ def keep_hook(hook: PushHook, answers: PushAnswers) -> str:
         return "off"
     state = hook.state()
     hook.put()  # also when it is there: this program may have moved
-    return {"missing": "put", "legacy": "migrated", "foreign": "foreign"}.get(state, "")
+    return {"missing": "put", "companion": "put", "legacy": "migrated", "foreign": "foreign"}.get(state, "")
 
 
 def public_addresses(hook: PushHook, publicity: Publicity, windows: bool = False) -> list[str]:

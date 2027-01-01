@@ -153,6 +153,8 @@ def missing_push_check(kb_dir: Path) -> str:
             return _migrate_hook(kb_dir)
         if state == "foreign":
             return _foreign(kb_dir, read_only=True)
+        if state == "companion":
+            return _missing_companion(kb_dir)
     except NotAccepted:
         return as_commands_for(ROOT, (
             "WARN push check: it could not be looked at, because the settings of this repository are not accepted yet and git was not started; "
@@ -166,6 +168,11 @@ def missing_push_check(kb_dir: Path) -> str:
 
 def _migrate_hook(kb_dir: Path) -> str:
     return f"WARN push check: the old hook still needs to be updated. Run {_line('--on', kb_dir)}"
+
+
+def _missing_companion(kb_dir: Path) -> str:
+    return (f"WARN push check: this pre-push hook already links to the check, but its local companion file is missing or invalid; "
+            f"run {_line('--on', kb_dir)} to install it")
 
 
 def has_no_remote(kb_dir: Path) -> bool:
@@ -380,6 +387,7 @@ def _status(kb_dir: Path | None) -> int:
         print({
             "there": f"on for {kb_dir}: a push to a public repository stops, and also when nobody can find out",
             "legacy": _migrate_hook(kb_dir),
+            "companion": _missing_companion(kb_dir),
             "missing": f"NOT IN PLACE for {kb_dir}: the hook is missing; run {_line('--on', kb_dir)}",
             "foreign": f"NOT IN PLACE for {kb_dir}: another pre-push hook or hook folder is there and does not start the check; "
                        f"{_line('--on', kb_dir)} shows the line to add",

@@ -464,6 +464,25 @@ class DoctorTest(_Settings):
         self.assertFalse(helper.exists())
         self.assertEqual(hook.read_bytes(), original)
 
+        linked = b"#!/bin/sh\n" + push_check.LINE.encode("utf-8") + b"\n# my own checks\n"
+        hook.write_bytes(linked)
+        warning = push_check.missing_push_check(kb)
+        state, action = self.told(kb)["push shop"]
+        self.assertEqual(state, WRONG)
+        self.assertIn("local companion file is missing", warning)
+        status = self.ok(push_check, "--status", "--kb", str(kb))
+        self.assertIn("local companion file is missing", status)
+        for message in (warning, action, status):
+            self.assertIn("push_check.py --on --kb", message)
+            self.assertNotIn("add this one line", message)
+        self.assertFalse(helper.exists())
+        self.assertEqual(hook.read_bytes(), linked)
+
+        self.ok(push_check, "--on", "--kb", str(kb))
+        self.assertTrue(helper.is_file())
+        self.assertEqual(hook.read_bytes(), linked)
+        self.assertEqual(self.told(kb), {})
+
     def test_one_person_with_a_remote_gets_a_fault(self) -> None:
         self.assertEqual(self.not_on(remote=True)[0], WRONG)
 

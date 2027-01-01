@@ -253,7 +253,7 @@ Missing files are skipped. If a file with the same name already exists in the ne
 
 ### Connecting a custom push hook in 0.10.2
 
-`gye check` and `gye doctor` show how to connect the check. To install the companion file, run the suggested `gye push_check --on --kb <name or path>` command. It prints the line to add and leaves the existing hook intact. Put that line immediately after the first line of the shell hook, then verify with `gye push_check --status --kb <name or path>`.
+`gye check` and `gye doctor` show how to connect the check. Run `gye push_check --on --kb <name or path>` to install the local companion file. If the hook still needs the connection, the command prints the line to put immediately after the first line of the shell hook. On a fresh clone whose hook already contains that line, installing the companion file is enough. Verify with `gye push_check --status --kb <name or path>`.
 
 ### Several wikis at once
 

@@ -208,7 +208,7 @@ class GitPushHook:
                 return "missing"
         # husky starts `.husky/pre-push` from a file of the same name in `.husky/_`.
         if any(_starts_ours(path) for path in (hook, hook.parent.parent / "pre-push")):
-            return "there"
+            return "there" if self._own(self.common / BESIDE) else "companion"
         if side := self._legacy_side(hook):
             return "legacy" if _legacy_owned(side) else "there"
         return "foreign"
