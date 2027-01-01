@@ -170,7 +170,7 @@ class TestPackaging(unittest.TestCase):
         build = config["tool"]["hatch"]["build"]
         self.assertEqual(set(build["targets"]["wheel"]["only-include"]), {
             "gungye_wiki", "scripts", "packs", "agent-src", "skills", "agents", "claude-agents", "rules",
-            "hooks", "hooks.json", "gemini-extension.json", ".claude-plugin", ".antigravity-plugin",
+            "hooks", "hooks.json", "gemini-extension.json", ".claude-plugin", ".codex-plugin", ".antigravity-plugin",
             "kag.yaml", "lsp-servers.toml", "uv.lock", "pyproject.toml",
         })
 

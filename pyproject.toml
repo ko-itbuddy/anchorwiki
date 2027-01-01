@@ -71,6 +71,6 @@ exclude = ["/examples", "/rust", "/npm", "/.github", "/tests", "**/__pycache__"]
 # scripts/gye.py and its adapters locate their files relative to the program root.
 only-include = [
     "gungye_wiki", "scripts", "packs", "agent-src", "skills", "agents", "claude-agents", "rules",
-    "hooks", "hooks.json", "gemini-extension.json", ".claude-plugin", ".antigravity-plugin",
+    "hooks", "hooks.json", "gemini-extension.json", ".claude-plugin", ".codex-plugin", ".antigravity-plugin",
     "kag.yaml", "lsp-servers.toml", "uv.lock", "pyproject.toml",
 ]

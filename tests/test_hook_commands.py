@@ -96,6 +96,7 @@ class TestHookCommands(unittest.TestCase):
             (".codex/hooks.json", "hooks", "PreToolUse", ".*"),
             (".gemini/settings.json", "hooks", "BeforeTool", "*"),
             (".agents/hooks.json", "kag-guard", "PreToolUse", ".*"),
+            ("hooks/codex.json", "hooks", "PreToolUse", ".*"),
             ("hooks/hooks.json", "hooks", "PreToolUse", ".*"),
             ("hooks/hooks.json", "hooks", "BeforeTool", "*"),
             ("hooks.json", "gungye-wiki-guard", "PreToolUse", ".*"),
@@ -305,8 +306,10 @@ class TestPluginCommands(unittest.TestCase):
     def lines(self, kind: int, root: Path) -> Iterator[tuple[str, Line, Path]]:
         """What each program makes of the files: agent, command line, current folder."""
         hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        manifest = json.loads((ROOT / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))
+        codex = json.loads((ROOT / manifest["hooks"]).read_text(encoding="utf-8"))["hooks"]
         for agent, spec in SETTINGS.items():
-            handler = dict(hooks[spec[kind]][0]["hooks"][0])
+            handler = dict((codex if agent == "codex" else hooks)[spec[kind]][0]["hooks"][0])
             if agent == "gemini":
                 handler["command"] = handler["command"].replace("${extensionPath}", str(root))
             for line in _lines(agent, handler):
@@ -319,14 +322,31 @@ class TestPluginCommands(unittest.TestCase):
             yield "agy", f'{os.environ.get("COMSPEC", "cmd.exe")} /C "{command}"' if WINDOWS else ["sh", "-c", command], root
 
     def start(self, line: Line, folder: Path, root: Path, payload: Mapping[str, object]) -> subprocess.CompletedProcess[bytes]:
-        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(root), "GUNGYE_WIKI_CONFIG_DIR": str(self.top / "settings")}
+        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(root), "PLUGIN_ROOT": str(root), "GUNGYE_WIKI_CONFIG_DIR": str(self.top / "settings")}
         return _run(line, folder, {"cwd": str(self.work), **payload}, env)
 
     @staticmethod
     def call(agent: str, command: str) -> dict[str, object]:
         if agent == "agy":
             return {"toolCall": {"name": "run_command", "args": {"CommandLine": command}}}
-        return {"tool_name": "run_shell_command" if agent == "gemini" else "Bash", "tool_input": {"command": command}}
+        name = {"gemini": "run_shell_command", "codex": "exec_command"}.get(agent, "Bash")
+        return {"tool_name": name, "tool_input": {"cmd" if agent == "codex" else "command": command}}
+
+    def test_codex_plugin_declares_one_codex_hook_for_each_event(self) -> None:
+        bundle = PluginProjection().render({})
+        manifest = json.loads(bundle[".codex-plugin/plugin.json"])
+        self.assertEqual(manifest["hooks"], "./hooks/codex.json")
+        hooks = json.loads(bundle[manifest["hooks"].removeprefix("./")])["hooks"]
+        self.assertEqual(set(hooks), {"SessionStart", "PreToolUse", "PostToolUse", "UserPromptSubmit"})
+        for event, groups in hooks.items():
+            with self.subTest(event=event):
+                (group,) = groups
+                (handler,) = group["hooks"]
+                for key in ("command", "commandWindows"):
+                    self.assertIn("--plugin --agent codex", handler[key])
+                    self.assertIn("PLUGIN_ROOT", handler[key])
+                    self.assertNotIn("CLAUDE_PLUGIN_ROOT", handler[key])
+                    self.assertNotIn("extensionPath", handler[key])
 
     def test_the_guard_refuses_in_its_answer_and_ends_with_0(self) -> None:
         store = (self.kb / "kb.db").as_posix()
@@ -391,6 +411,7 @@ class TestPluginCommands(unittest.TestCase):
         env = {
             **os.environ,
             "CLAUDE_PLUGIN_ROOT": str(self.plugin),
+            "PLUGIN_ROOT": str(self.plugin),
             "GUNGYE_WIKI_CONFIG_DIR": str(self.top / "settings"),
             "PATH": path,
         }

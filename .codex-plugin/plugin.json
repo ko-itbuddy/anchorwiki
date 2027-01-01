@@ -1,0 +1,12 @@
+{
+  "name": "gungye-wiki",
+  "version": "0.10.1",
+  "description": "Cross-Git-Repo hexagonal Gungye Wiki with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and orchestrator collab.",
+  "author": {
+    "name": "ko-itbuddy"
+  },
+  "repository": "https://github.com/ko-itbuddy/gungye-wiki",
+  "license": "SEE LICENSE IN LICENSE",
+  "skills": "./skills/",
+  "hooks": "./hooks/codex.json"
+}

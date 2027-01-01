@@ -77,6 +77,7 @@ def _command_windows(script: str, agent: str, *, blocks: bool) -> str:
 # there the variable is asked for. Gemini CLI writes the folder itself into the command.
 _PLUGIN_ROOT = {
     "claude": ("${CLAUDE_PLUGIN_ROOT}", "([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/{}')"),
+    "codex": ("${PLUGIN_ROOT}", "([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/{}')"),
     "gemini": ("${extensionPath}", "'${{extensionPath}}/agent-src/hooks/{}'"),
 }
 _UV = "uv run --no-project --no-config --no-python-downloads --python"
@@ -89,7 +90,13 @@ def _plugin_posix(hook: tuple[str, str], agent: str) -> str:
     script, oldest = hook
     root = _PLUGIN_ROOT[agent][0]
     ask = f'-I "{root}/agent-src/hooks/{script}" --plugin --agent {agent} --folder "$session_folder"'
-    run = f"{_UV} '>={oldest}' python {ask} 2>/dev/null || python3 {ask} 2>/dev/null"
+    uv = f"{_UV} '>={oldest}' python {ask} 2>/dev/null"
+    python = f"python3 {ask} 2>/dev/null"
+    run = f"{uv} || {python}"
+    if agent == "codex":
+        # Find an interpreter before the hook consumes stdin or emits a block decision.
+        find = f"uv python find --no-project --no-config --no-python-downloads '>={oldest}' 2>/dev/null"
+        run = f'if interpreter="$({find})"; then "$interpreter" {ask} 2>/dev/null; else {python}; fi'
     return f'session_folder="$PWD"; cd "{root}/agent-src/hooks" 2>/dev/null && {{ {run}; }}; exit 0'
 
 
@@ -106,7 +113,7 @@ def _plugin_powershell(hook: tuple[str, str], agent: str) -> str:
 
 
 def plugin_command(hook: tuple[str, str], agent: str) -> str:
-    """A hook of the plugin, for a session in any folder; Codex takes the one of Claude Code.
+    """A hook of the plugin, for a session in any folder.
 
     It ends with 0 whatever happens, because the decision stands in the JSON: uv itself ends with 2 when it cannot
     open its cache, and that would block every call; Gemini CLI blocks when a hook cannot start at all.
@@ -116,12 +123,13 @@ def plugin_command(hook: tuple[str, str], agent: str) -> str:
     before `python -I` counts; a `python3` or `uv` that a version manager put in the PATH reads files there too.
     The hook is told where the session is, for a message that does not say it.
     """
-    return _both(_plugin_posix(hook, agent), _plugin_powershell(hook, agent))
+    posix = _plugin_posix(hook, agent)
+    return posix if agent == "codex" else _both(posix, _plugin_powershell(hook, agent))
 
 
-def plugin_command_windows(hook: tuple[str, str]) -> str:
+def plugin_command_windows(hook: tuple[str, str], agent: str = "claude") -> str:
     """For Codex, which starts cmd.exe."""
-    return f'{_POWERSHELL} -NoProfile -Command "{_plugin_powershell(hook, "claude")}"'
+    return f'{_POWERSHELL} -NoProfile -Command "{_plugin_powershell(hook, agent)}"'
 
 
 def plugin_command_agy(hook: tuple[str, str] = PLUGIN_GUARD) -> str:

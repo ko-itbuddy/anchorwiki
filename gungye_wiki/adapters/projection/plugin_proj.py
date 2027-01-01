@@ -2,7 +2,8 @@
 
 Each program copies only the folder of the plugin, and the skills need `scripts/`, `gungye_wiki/` and `packs/`. So the
 plugin is the top of the repository, and what the programs look for there is generated here: `skills/`, `agents/`,
-`rules/`, `hooks/hooks.json`, `hooks.json` and the manifests. `claude-agents/` is for Claude Code alone: its reader names a light model. `gemini-extension.json` comes from gemini_proj.py.
+`rules/`, the hook files and the manifests. `claude-agents/` is for Claude Code alone: its reader names a light
+model. `gemini-extension.json` comes from gemini_proj.py.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from gungye_wiki.adapters.projection._frontmatter import (
 from gungye_wiki.adapters.projection._hook_command import PLUGIN_ACTIVITY, PLUGIN_GUARD, PLUGIN_HINT, PLUGIN_SESSION, plugin_command, plugin_command_agy, plugin_command_windows
 
 REPO_URL = "https://github.com/ko-itbuddy/gungye-wiki"
+CODEX_HOOKS = "hooks/codex.json"
 
 # The skills are written for a clone, `uv run scripts/answer.py --kb <dir>`. In a plugin the working folder is the user's
 # own and has no `scripts/`, so there every command becomes `gye answer --kb <dir>`, and the first lines say what `gye` is.
@@ -105,9 +107,9 @@ GUARD_MATCH_ALL = {
 
 
 def _hook_files() -> dict[str, str]:
-    """hooks/hooks.json is read by Claude Code, Codex and Gemini CLI, each for the events it knows; hooks.json by Antigravity."""
-    def shared(hook: tuple[str, str]) -> list[dict[str, object]]:
-        return [{"type": "command", "command": plugin_command(hook, "claude"), "commandWindows": plugin_command_windows(hook), "timeout": 10}]
+    """Render the packaged hooks for each client."""
+    def command(hook: tuple[str, str], agent: str = "claude") -> list[dict[str, object]]:
+        return [{"type": "command", "command": plugin_command(hook, agent), "commandWindows": plugin_command_windows(hook, agent), "timeout": 10}]
 
     def gemini(name: str, hook: tuple[str, str], *, windows_noop: bool = False) -> list[dict[str, object]]:
         entry: dict[str, object] = {"name": name, "type": "command", "command": plugin_command(hook, "gemini"), "timeout": 10000}
@@ -118,13 +120,20 @@ def _hook_files() -> dict[str, str]:
     activity_tools = "Bash|PowerShell|exec_command|shell|local_shell|run_command|Agent|Task|spawn_agent|invoke_subagent"
     both = {
         "hooks": {
-            "SessionStart": [{"hooks": [*shared(PLUGIN_SESSION), *gemini("gungye-wiki-session-start", PLUGIN_SESSION, windows_noop=True)]}],
-            # Claude also accepts this regex, so the shared bundle can use the Codex matcher.
-            "PreToolUse": [{"matcher": GUARD_MATCH_ALL["codex"], "hooks": shared(PLUGIN_GUARD)}],
-            "PostToolUse": [{"matcher": activity_tools, "hooks": shared(PLUGIN_ACTIVITY)}],
-            "UserPromptSubmit": [{"hooks": shared(PLUGIN_HINT)}],
+            "SessionStart": [{"hooks": [*command(PLUGIN_SESSION), *gemini("gungye-wiki-session-start", PLUGIN_SESSION, windows_noop=True)]}],
+            "PreToolUse": [{"matcher": GUARD_MATCH_ALL["codex"], "hooks": command(PLUGIN_GUARD)}],
+            "PostToolUse": [{"matcher": activity_tools, "hooks": command(PLUGIN_ACTIVITY)}],
+            "UserPromptSubmit": [{"hooks": command(PLUGIN_HINT)}],
             "BeforeTool": [{"matcher": GUARD_MATCH_ALL["gemini"], "hooks": gemini("gungye-wiki-guard", PLUGIN_GUARD)}],
             "BeforeAgent": [{"hooks": gemini("gungye-wiki-skill-hint", PLUGIN_HINT)}],
+        }
+    }
+    codex = {
+        "hooks": {
+            "SessionStart": [{"hooks": command(PLUGIN_SESSION, "codex")}],
+            "PreToolUse": [{"matcher": GUARD_MATCH_ALL["codex"], "hooks": command(PLUGIN_GUARD, "codex")}],
+            "PostToolUse": [{"matcher": activity_tools, "hooks": command(PLUGIN_ACTIVITY, "codex")}],
+            "UserPromptSubmit": [{"hooks": command(PLUGIN_HINT, "codex")}],
         }
     }
     agy = {
@@ -133,7 +142,7 @@ def _hook_files() -> dict[str, str]:
         "gungye-wiki-skill-hint": {"PreInvocation": [{"type": "command", "command": plugin_command_agy(PLUGIN_HINT), "timeout": 10}]},
         "gungye-wiki-session-start": {"SessionStart": [{"type": "command", "command": plugin_command_agy(PLUGIN_SESSION), "timeout": 10}]},
     }
-    return {name: json.dumps(what, indent=2, ensure_ascii=False) + "\n" for name, what in (("hooks/hooks.json", both), ("hooks.json", agy))}
+    return {name: json.dumps(what, indent=2, ensure_ascii=False) + "\n" for name, what in (("hooks/hooks.json", both), (CODEX_HOOKS, codex), ("hooks.json", agy))}
 
 
 class PluginProjection:
@@ -143,7 +152,7 @@ class PluginProjection:
         out: dict[str, str] = _hook_files()
         ignored = parse_skillignore(agent_src.get(".skillignore", ""))
 
-        # Claude Code & Codex CLI plugin manifest + marketplace catalog
+        # Client manifests and shared marketplace catalog
         claude_plugin = {
             "name": "gungye-wiki",
             "version": __version__,
@@ -154,6 +163,17 @@ class PluginProjection:
             "agents": [f"./claude-{rel}" for rel in sorted(agent_src) if rel.startswith("agents/") and rel.endswith(".md")],
         }
         out[".claude-plugin/plugin.json"] = json.dumps(claude_plugin, indent=2, ensure_ascii=False) + "\n"
+        codex_plugin = {
+            "name": claude_plugin["name"],
+            "version": __version__,
+            "description": claude_plugin["description"],
+            "author": claude_plugin["author"],
+            "repository": REPO_URL,
+            "license": claude_plugin["license"],
+            "skills": "./skills/",
+            "hooks": f"./{CODEX_HOOKS}",
+        }
+        out[".codex-plugin/plugin.json"] = json.dumps(codex_plugin, indent=2, ensure_ascii=False) + "\n"
 
         marketplace = {
             "name": "gungye-wiki-marketplace",

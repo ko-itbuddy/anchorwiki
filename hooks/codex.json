@@ -1,0 +1,54 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "session_folder=\"$PWD\"; cd \"${PLUGIN_ROOT}/agent-src/hooks\" 2>/dev/null && { if interpreter=\"$(uv python find --no-project --no-config --no-python-downloads '>=3.11' 2>/dev/null)\"; then \"$interpreter\" -I \"${PLUGIN_ROOT}/agent-src/hooks/session_start.py\" --plugin --agent codex --folder \"$session_folder\" 2>/dev/null; else python3 -I \"${PLUGIN_ROOT}/agent-src/hooks/session_start.py\" --plugin --agent codex --folder \"$session_folder\" 2>/dev/null; fi; }; exit 0",
+            "commandWindows": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \"Set-Variable session_folder (Get-Location).ProviderPath; if (Test-Path -LiteralPath ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/')) { Set-Location -LiteralPath ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/'); if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --no-project --no-config --no-python-downloads --python '>=3.11' python -I -X utf8 ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/session_start.py') --plugin --agent codex --folder (Get-Variable session_folder -ValueOnly) } elseif (Get-Command py -ErrorAction SilentlyContinue) { py -3 -I -X utf8 ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/session_start.py') --plugin --agent codex --folder (Get-Variable session_folder -ValueOnly) } elseif (Get-Command python -ErrorAction SilentlyContinue) { python -I -X utf8 ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/session_start.py') --plugin --agent codex --folder (Get-Variable session_folder -ValueOnly) } }; exit 0\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "session_folder=\"$PWD\"; cd \"${PLUGIN_ROOT}/agent-src/hooks\" 2>/dev/null && { if interpreter=\"$(uv python find --no-project --no-config --no-python-downloads '>=3.8' 2>/dev/null)\"; then \"$interpreter\" -I \"${PLUGIN_ROOT}/agent-src/hooks/guard.py\" --plugin --agent codex --folder \"$session_folder\" 2>/dev/null; else python3 -I \"${PLUGIN_ROOT}/agent-src/hooks/guard.py\" --plugin --agent codex --folder \"$session_folder\" 2>/dev/null; fi; }; exit 0",
+            "commandWindows": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \"Set-Variable session_folder (Get-Location).ProviderPath; if (Test-Path -LiteralPath ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/')) { Set-Location -LiteralPath ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/'); if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --no-project --no-config --no-python-downloads --python '>=3.8' python -I -X utf8 ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/guard.py') --plugin --agent codex --folder (Get-Variable session_folder -ValueOnly) } elseif (Get-Command py -ErrorAction SilentlyContinue) { py -3 -I -X utf8 ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/guard.py') --plugin --agent codex --folder (Get-Variable session_folder -ValueOnly) } elseif (Get-Command python -ErrorAction SilentlyContinue) { python -I -X utf8 ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/guard.py') --plugin --agent codex --folder (Get-Variable session_folder -ValueOnly) } }; exit 0\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|PowerShell|exec_command|shell|local_shell|run_command|Agent|Task|spawn_agent|invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "session_folder=\"$PWD\"; cd \"${PLUGIN_ROOT}/agent-src/hooks\" 2>/dev/null && { if interpreter=\"$(uv python find --no-project --no-config --no-python-downloads '>=3.8' 2>/dev/null)\"; then \"$interpreter\" -I \"${PLUGIN_ROOT}/agent-src/hooks/activity.py\" --plugin --agent codex --folder \"$session_folder\" 2>/dev/null; else python3 -I \"${PLUGIN_ROOT}/agent-src/hooks/activity.py\" --plugin --agent codex --folder \"$session_folder\" 2>/dev/null; fi; }; exit 0",
+            "commandWindows": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \"Set-Variable session_folder (Get-Location).ProviderPath; if (Test-Path -LiteralPath ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/')) { Set-Location -LiteralPath ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/'); if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --no-project --no-config --no-python-downloads --python '>=3.8' python -I -X utf8 ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/activity.py') --plugin --agent codex --folder (Get-Variable session_folder -ValueOnly) } elseif (Get-Command py -ErrorAction SilentlyContinue) { py -3 -I -X utf8 ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/activity.py') --plugin --agent codex --folder (Get-Variable session_folder -ValueOnly) } elseif (Get-Command python -ErrorAction SilentlyContinue) { python -I -X utf8 ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/activity.py') --plugin --agent codex --folder (Get-Variable session_folder -ValueOnly) } }; exit 0\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "session_folder=\"$PWD\"; cd \"${PLUGIN_ROOT}/agent-src/hooks\" 2>/dev/null && { if interpreter=\"$(uv python find --no-project --no-config --no-python-downloads '>=3.11' 2>/dev/null)\"; then \"$interpreter\" -I \"${PLUGIN_ROOT}/agent-src/hooks/skill_hint.py\" --plugin --agent codex --folder \"$session_folder\" 2>/dev/null; else python3 -I \"${PLUGIN_ROOT}/agent-src/hooks/skill_hint.py\" --plugin --agent codex --folder \"$session_folder\" 2>/dev/null; fi; }; exit 0",
+            "commandWindows": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \"Set-Variable session_folder (Get-Location).ProviderPath; if (Test-Path -LiteralPath ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/')) { Set-Location -LiteralPath ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/'); if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --no-project --no-config --no-python-downloads --python '>=3.11' python -I -X utf8 ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/skill_hint.py') --plugin --agent codex --folder (Get-Variable session_folder -ValueOnly) } elseif (Get-Command py -ErrorAction SilentlyContinue) { py -3 -I -X utf8 ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/skill_hint.py') --plugin --agent codex --folder (Get-Variable session_folder -ValueOnly) } elseif (Get-Command python -ErrorAction SilentlyContinue) { python -I -X utf8 ([Environment]::GetEnvironmentVariable('PLUGIN_ROOT') + '/agent-src/hooks/skill_hint.py') --plugin --agent codex --folder (Get-Variable session_folder -ValueOnly) } }; exit 0\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
