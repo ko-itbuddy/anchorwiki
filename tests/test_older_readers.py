@@ -1,4 +1,4 @@
-"""A shared wiki is not given what gye before 0.10.0 cannot read, until the caller says that every reader is updated."""
+"""A shared wiki is not given what an older reader refuses, until the caller says that every reader is updated."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from test_route_map import NEEDS_PARSERS  # noqa: E402
 TABLE = "CREATE TABLE shop.orders (id INT PRIMARY KEY);\n"
 WIDER = "CREATE TABLE shop.orders (id INT PRIMARY KEY, total INT);\n"
 PROCEDURE = "CREATE PROCEDURE shop.{name}() BEGIN SELECT * FROM shop.orders; END;\n"
-TYPES_OF_0_9_5 = {  # as the release of 0.9.5 has them; (types, kinds of evidence)
+TYPES_OF_0_9_5 = {  # pack -> (types, kinds of evidence) that an older reader knows
     "code-repo": ("binding class cluster column database decision field function gap grouping module option policy_rule queue route "
                   "schedule schema source_index table", "code doc minutes note"),
     "confluence-wiki": ("page section spec_rule", "design doc"),

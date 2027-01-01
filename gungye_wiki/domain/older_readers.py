@@ -1,4 +1,4 @@
-"""What gye before 0.10.0 cannot read. A shared wiki gets no such row before its administrator says that every reader is updated."""
+"""What an older reader refuses. A shared wiki gets no such row before its administrator says that every reader is updated."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from gungye_wiki.domain.model import Rows
 READS_FROM = "0.10.0"
 OPTION = "--readers-updated"
 
-# By pack of the program, what 0.9.5 does not have. A pack that is not named here was never readable by it, or is the KB's own.
+# By pack of the program, what a reader before READS_FROM does not have. A pack not named here is new to it, or is the KB's own.
 NEWER_NODE_TYPES = {
     "code-repo": frozenset({
         "deployment", "environment", "external_system", "idea", "incident", "infra_resource", "job", "measurement",
@@ -19,7 +19,7 @@ NEWER_NODE_TYPES = {
     "work-log": frozenset({"skill", "workflow_step"}),
 }
 NEWER_SOURCE_KINDS = {"code-repo": frozenset({"media"}), "policy-docs": frozenset({"media"})}
-# Relations that 0.9.5 does not take between types it has, as (relation, type it starts at; "" for any).
+# Relations that such a reader does not take between types it has, as (relation, type it starts at; "" for any).
 # Every other new relation starts or ends at a new type.
 NEWER_EDGES = {"code-repo": frozenset({("joined", ""), ("guards", ""), ("requests", "class")})}
 
@@ -52,8 +52,8 @@ class OlderReadersWouldBreak(SystemExit):
 
     def __init__(self, names: Sequence[str]) -> None:
         super().__init__(
-            f"FAIL gye older than {READS_FROM} could no longer read this shared wiki: this write adds {', '.join(map(repr, names))}. "
-            f"It was not stored. Update every computer and automation that reads the wiki to gye {READS_FROM} or later, "
+            f"FAIL versions before {READS_FROM} could no longer read this shared wiki: this write adds {', '.join(map(repr, names))}. "
+            f"It was not stored. Update every computer and automation that reads the wiki to {READS_FROM} or later, "
             f"then run the same command again with {OPTION}.")
 
 

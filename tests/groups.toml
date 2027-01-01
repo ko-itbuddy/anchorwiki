@@ -114,6 +114,7 @@ files = [
     "test_commands_without_texts",
     "test_compressed_dumps",
     "test_dump_lines",
+    "test_older_readers",
     "test_older_texts",
     "test_sqldump6_merge_deletions",
     "test_sqldump6_normalization",
