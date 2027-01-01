@@ -161,7 +161,7 @@ gye link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 | Sin `gye log` | Con el bucle `gye log` |
 |---|---|
 | 1. Omite lecciones pasadas para «ahorrar tokens» | 1. Ejecuta primero `gye log lessons --files <rutas>` |
-| 2. Vuelve a caer en la trampa de la semana pasada | 2. Inyecta **solo las lecciones de estos archivos, completas y literales** |
+| 2. Vuelve a caer en la trampa de la semana pasada | 2. Inyecta **solo las lecciones de estos archivos, completas y literales** (la que ya está en un skill o una regla aparece como una línea con el archivo que hay que abrir) |
 | 3. Una noche entera deshaciendo cambios erróneos | 3. Arranca en la dirección correcta desde el primer turno |
 
 **Los hooks de recuperación automática de cuatro CLI** reinsertan las lecciones pertinentes en Claude Code, Codex, Antigravity y Gemini CLI. `SessionStart` las recupera tras compactar o limpiar el contexto, las nuevas peticiones se cotejan por palabras y `PreToolUse` o `BeforeTool` busca lecciones de los archivos antes de editarlos. Los hooks deducen el proyecto del clon actual y muestran hasta **50 lecciones y 24.000 caracteres** por consulta.

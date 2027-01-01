@@ -190,7 +190,7 @@ gye link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 | Without `gye log` | With the `gye log` loop |
 |---|---|
 | 1. Skips past lessons to "save tokens" | 1. Runs `gye log lessons --files <paths>` |
-| 2. Walks straight back into last week's trap | 2. Injects **only the lessons on these files, whole and word for word** (place of the original, how many of all, cluster graduation) |
+| 2. Walks straight back into last week's trap | 2. Injects **only the lessons on these files, whole and word for word** (one that a skill or rule already holds is a line naming the file to open; place of the original, how many of all, cluster graduation) |
 | 3. Spends a whole night reverting wrong edits | 3. Starts in the right direction on turn one |
 
 **Automatic lesson retrieval in four CLIs** reinjects matching lessons in Claude Code, Codex, Antigravity, and Gemini CLI. `SessionStart` restores them after compaction or clearing, new prompts match by word, and `PreToolUse` or `BeforeTool` recalls lessons for the target files before edits. Hooks infer the project scope from the current clone and surface up to **50 lessons or 24,000 characters** at a time.
