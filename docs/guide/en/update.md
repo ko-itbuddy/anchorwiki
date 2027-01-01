@@ -255,6 +255,12 @@ Missing files are skipped. If a file with the same name already exists in the ne
 
 `gye check` and `gye doctor` show how to connect the check. Run `gye push_check --on --kb <name or path>` to install the local companion file. If the hook still needs the connection, the command prints the line to put immediately after the first line of the shell hook. On a fresh clone whose hook already contains that line, installing the companion file is enough. Verify with `gye push_check --status --kb <name or path>`.
 
+### Stopping before what an older version cannot read, in 0.10.3
+
+When a wiki has a remote repository and a command would store its first record of a kind that 0.9.5 cannot read (a SQL stored procedure, for one), the command stops with exit code 1. A stopped `gye update` puts the wiki back as it found it. If another command stored rows meanwhile, it puts nothing back and says so. A command such as `gye map`, which stores in several steps, can leave what it stored before, all of it readable by the older version.
+
+Update every computer and automation that reads the wiki to 0.10.0 or later, then run the same command again with `--readers-updated`. A wiki that holds such a record is not asked about again. A wiki without a remote is not stopped.
+
 ### Several wikis at once
 
 This moves the wikis on your list in one go. The first command only shows for each wiki its format, whether it can move, and what stops it.

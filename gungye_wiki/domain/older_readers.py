@@ -1,0 +1,70 @@
+"""What gye before 0.10.0 cannot read. A shared wiki gets no such row before its administrator says that every reader is updated."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+from gungye_wiki.domain.model import Rows
+
+READS_FROM = "0.10.0"
+OPTION = "--readers-updated"
+
+# By pack of the program, what 0.9.5 does not have. A pack that is not named here was never readable by it, or is the KB's own.
+NEWER_NODE_TYPES = {
+    "code-repo": frozenset({
+        "deployment", "environment", "external_system", "idea", "incident", "infra_resource", "job", "measurement",
+        "procedure", "topic", "trigger"}),
+    "policy-docs": frozenset({"idea", "incident", "infra_resource", "measurement"}),
+    "work-log": frozenset({"skill", "workflow_step"}),
+}
+NEWER_SOURCE_KINDS = {"code-repo": frozenset({"media"}), "policy-docs": frozenset({"media"})}
+# Relations that 0.9.5 does not take between types it has, as (relation, type it starts at; "" for any).
+# Every other new relation starts or ends at a new type.
+NEWER_EDGES = {"code-repo": frozenset({("joined", ""), ("guards", ""), ("requests", "class")})}
+
+
+@dataclass(frozen=True)
+class Newer:
+    node_types: frozenset[str]
+    source_kinds: frozenset[str]
+    edges: frozenset[tuple[str, str]]
+
+    @classmethod
+    def of(cls, packs: Sequence[str]) -> Newer:
+        def joined(table: dict[str, frozenset]) -> frozenset:
+            return frozenset().union(*(table.get(pack, ()) for pack in packs))
+
+        return cls(joined(NEWER_NODE_TYPES), joined(NEWER_SOURCE_KINDS), joined(NEWER_EDGES))
+
+    def found_in(self, rows: Rows) -> list[str]:
+        """The names in these rows that an older reader does not know."""
+        types = {node["id"]: node["type"] for node in rows.table("node")}
+        found = {kind for kind in types.values() if kind in self.node_types}
+        found |= {row["kind"] for row in rows.table("source") if row["kind"] in self.source_kinds}
+        found |= {edge["rel"] for edge in rows.table("edge")
+                  if (edge["rel"], "") in self.edges or (edge["rel"], types.get(edge["src"], "")) in self.edges}
+        return sorted(found)
+
+
+class OlderReadersWouldBreak(SystemExit):
+    """Ends the command. No Exception, so that no step takes it for the fault of one source and goes on."""
+
+    def __init__(self, names: Sequence[str]) -> None:
+        super().__init__(
+            f"FAIL gye older than {READS_FROM} could no longer read this shared wiki: this write adds {', '.join(map(repr, names))}. "
+            f"It was not stored. Update every computer and automation that reads the wiki to gye {READS_FROM} or later, "
+            f"then run the same command again with {OPTION}.")
+
+
+@dataclass(frozen=True)
+class OlderReaders:
+    """`shared`: whether others can have a copy of the wiki; asked only when it matters."""
+
+    newer: Newer
+    shared: Callable[[], bool]
+
+    def keep_out(self, rows: Rows, stored_already: Callable[[Newer], bool]) -> None:
+        """`rows` as a write would leave them. A wiki that holds such a row already has no older reader left to protect."""
+        if (names := self.newer.found_in(rows)) and not stored_already(self.newer) and self.shared():
+            raise OlderReadersWouldBreak(names)

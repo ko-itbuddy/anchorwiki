@@ -42,7 +42,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Collection, Iterable, Iterator
-from contextlib import AbstractContextManager, closing, contextmanager
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -61,6 +61,7 @@ from gungye_wiki.adapters.accepted_lines import advice, comment_spans, read_acce
 from gungye_wiki.adapters.ai_session import session_here  # noqa: E402
 from gungye_wiki.adapters.auto_repair import VALID_CLIS, auto_repair_config, list_auto_repair, run_auto_repair, set_auto_repair  # noqa: E402
 from gungye_wiki.adapters.chooser.jev import word_auto_enabled  # noqa: E402
+from gungye_wiki.adapters.codec.put_back import PutBack  # noqa: E402
 from gungye_wiki.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
 from gungye_wiki.adapters.lsp.pool import LocalServers  # noqa: E402
 from gungye_wiki.adapters.system.on_path import on_path  # noqa: E402
@@ -84,6 +85,7 @@ from gungye_wiki.application.gap_uc import fillable_gaps, load_open_calls  # noq
 from gungye_wiki.application.gateway import record_row  # noqa: E402
 from gungye_wiki.application.group_uc import is_current, run_grouping  # noqa: E402
 from gungye_wiki.application.index_uc import source_status  # noqa: E402
+from gungye_wiki.domain.older_readers import OlderReadersWouldBreak  # noqa: E402
 from gungye_wiki.domain.keyword_choice import Limits  # noqa: E402
 from gungye_wiki.domain.redaction import mask_values  # noqa: E402
 from gungye_wiki.domain.text_hash import sha256_text  # noqa: E402
@@ -161,8 +163,8 @@ class Unsound(Exception):
 class SoundCodec:
     """The codec of the KB; what goes wrong in it is never the fault of one source."""
 
-    def __init__(self, codec: Any) -> None:
-        self._codec = codec
+    def __init__(self, codec: Any, kept: PutBack | None = None) -> None:
+        self._codec, self._kept = codec, kept
 
     def __getattr__(self, name: str) -> Any:
         found = getattr(self._codec, name)
@@ -173,8 +175,10 @@ class SoundCodec:
     def look(self, dump_dir: str, *tables: str) -> AbstractContextManager[Any]:
         return _sound_unit(_sound(self._codec.look, dump_dir, *tables))
 
-    def change(self, dump_dir: str) -> AbstractContextManager[Any]:
-        return _sound_unit(_sound(self._codec.change, dump_dir))
+    @contextmanager
+    def change(self, dump_dir: str) -> Iterator[Any]:
+        with self._kept.writing() if self._kept else nullcontext(), _sound_unit(_sound(self._codec.change, dump_dir)) as unit:
+            yield unit
 
 
 def _sound(run: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
@@ -237,6 +241,11 @@ class Update:
             rows = look.everything()
             self._rows_cache: tuple[str, Rows] | None = (look.mark(), rows)
             self.followed, self.hashes = Followed(), file_hashes(rows)
+        older = ctx.codec.older_readers
+        # only where a step can be stopped for older readers: then nothing of this run may stay
+        stoppable = older is not None and not older.newer.found_in(rows) and older.shared()
+        self.kept = PutBack(ctx.codec, self.dump_dir) if stoppable else None
+        self.ctx = replace(ctx, codec=SoundCodec(ctx.codec, self.kept))
         self.failures: list[Failure] = []
         self.emptied = False  # a source gives no text any more; it keeps nothing, so it is none of the failures
         self.masked = Masked()  # what `build` wrote without a value
@@ -898,8 +907,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         code = run_steps(update)
     except NeedsParsers:
+        if update.kept:  # the run that starts now stores it again, and can take it all back
+            update.kept.put_back()
         close_snapshots()
         return _with_parsers(list(sys.argv[1:] if argv is None else argv))
+    except OlderReadersWouldBreak as stopped:
+        print(stopped, file=sys.stderr)
+        if update.kept:
+            print("The wiki is as it was before this update." if update.kept.put_back() else
+                  "Another command stored rows meanwhile, so what this update had stored stays; older versions can read it.", file=sys.stderr)
+        close_snapshots()
+        return 1
     if not update.emptied and not any(f.step == "fetch" for f in update.failures):
         if word_auto_enabled() and update.waiting_words > 0:
             from scripts.words import auto_keywords

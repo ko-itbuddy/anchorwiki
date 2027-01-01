@@ -11,6 +11,7 @@ import sqlite3
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,7 @@ from gungye_wiki.adapters.store.import_files import (
     FileImport, deletions_in, keep_gone, lines_of_times, numbers_there, rows_with_lines, says_same, settle, settle_times, times_in_order,
 )
 from gungye_wiki.adapters.store.living import SAME, WRITTEN, NotLiving, end_rows, put_sum, rows_in
+from gungye_wiki.adapters.store.newer_rows import holds_newer
 from gungye_wiki.adapters.store.look import ALL, LivingUnit, Where, rows_about
 from gungye_wiki.adapters.store.opened import ask, numbered, told
 from gungye_wiki.adapters.store.read_models import NOTE, VIEW
@@ -242,6 +244,8 @@ class LivingChange(Ending, LivingUnit):
             for table in KIND_COLUMNS:
                 for row in rows.table(table):
                     refuse_newer(table, row)
+            if self._codec.older_readers is not None:  # before anything is written
+                self._codec.older_readers.keep_out(rows, partial(holds_newer, self._conn))
             try:
                 if self._refused:
                     self._codec.refuse_new_faults(state.rows, rows)
