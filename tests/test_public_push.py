@@ -787,7 +787,9 @@ class TestHookFile(PushCase):
         prior_root = (self.tmp / "old 'program'").as_posix()
         self.hook.write_text(push_hook._legacy_text(prior_root), encoding="utf-8", newline="\n")
         self.assertIn("old hook still needs to be updated", push_check.missing_push_check(self.kb))
-        push_check.keep_push_check(self.kb)  # the step used by update
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            push_check.keep_push_check(self.kb)
+        self.assertIn("updated the old Git push check hook", output.getvalue())
         self.assertEqual(self.hook.read_text(encoding="utf-8"), hook_text(ROOT.as_posix()))
         self.assertEqual(push_check.missing_push_check(self.kb), "")
         sha, bare = self.commit(), self.bare()

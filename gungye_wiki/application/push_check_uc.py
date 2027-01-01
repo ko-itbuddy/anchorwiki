@@ -130,14 +130,14 @@ def came_later(repository: str, kbs: Mapping[str, str], answers: PushAnswers) ->
 
 
 def keep_hook(hook: PushHook, answers: PushAnswers) -> str:
-    """Put the hook in where it is missing. What was done: "" (nothing to say), `put`, `foreign` or `off`."""
+    """Put the hook in where it is missing. What was done: "" (nothing to say), `put`, `migrated`, `foreign` or `off`."""
     if not hook.repository:
         return ""
     if switched_off(hook.repository, hook.kbs, answers):
         return "off"
     state = hook.state()
     hook.put()  # also when it is there: this program may have moved
-    return {"missing": "put", "foreign": "foreign"}.get(state, "")
+    return {"missing": "put", "legacy": "migrated", "foreign": "foreign"}.get(state, "")
 
 
 def public_addresses(hook: PushHook, publicity: Publicity, windows: bool = False) -> list[str]:

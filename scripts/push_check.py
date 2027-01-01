@@ -125,6 +125,8 @@ def keep_push_check(kb_dir: Path, say_off: bool = False) -> None:
             "note push check: from now on `git push` stops when it would bring this knowledge base into a public repository; "
             f"to switch the check off: {_line('--off', kb_dir)}"
         )
+    elif done == "migrated":
+        print("note push check: updated the old Git push check hook")
     elif done == "off" and say_off:
         print(_is_off(switched_off(hook.repository, hook.kbs, answers), kb_dir))
     elif later:
