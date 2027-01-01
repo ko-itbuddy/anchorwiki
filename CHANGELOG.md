@@ -6,10 +6,10 @@
 
 ### 0.9.5에서 업데이트
 
-- 필요한 설정을 새 폴더에 복사한 뒤 각 위키에서 `gye update --kb <이름 또는 경로>`를 실행하고 `gye push_check --status --kb <이름 또는 경로>`로 확인하세요. 0.9.5가 쓴 푸시 검사 훅은 원본 그대로인 경우 업데이트할 때 교체합니다. 직접 편집한 훅을 쓰고 있다면 새 검사 명령을 직접 연결하세요. 새 검사가 동작하는 것을 확인한 뒤 기존 프로그램을 정리하세요.
-- 이전 작업 일지가 기본 경로에 있다면 먼저 연결하세요. 기본 일지가 등록되지 않은 상태에서 `gye log add`와 `gye log learn`은 종료 코드 4로 멈추고 기존 일지를 연결할 명령을 표시합니다.
+- 필요한 설정을 새 폴더에 복사하세요. 공유 위키는 아래 업그레이드 순서를 지킨 뒤 각 위키에서 `gye update --kb <이름 또는 경로>`를 실행하고 `gye push_check --status --kb <이름 또는 경로>`로 확인하세요. 0.9.5가 쓴 푸시 검사 훅은 원본 그대로인 경우 업데이트할 때 교체합니다. 직접 편집한 훅을 쓰고 있다면 새 검사 명령을 직접 연결하세요. 새 검사가 동작하는 것을 확인한 뒤 기존 프로그램을 정리하세요.
+- 이전 작업 일지를 먼저 연결하세요. 예전 일지가 하위 폴더에 있다면 그중 기존 `kb.toml`이 있는 실제 위키 폴더를 `--kb`에 지정하세요. 0.10.1은 하위 폴더의 일지를 찾지 못하고 새 일지를 만들 수 있으므로 첫 기록 전에 연결을 확인하세요. 기본 일지가 등록되지 않았고 예전 기본 폴더 자체에 일지가 있으면 `gye log add`와 `gye log learn`은 종료 코드 4로 멈추고 기존 일지를 연결할 명령을 표시합니다.
 - `gye map`에 필요한 언어 서버는 `gye install NAME --yes`로 다시 설치하세요. 회사 프록시의 인증서를 운영체제에 등록한 환경에서 파서 다운로드가 TLS 오류로 막히면 `gye install parsers --yes --system-certificates`를 실행하세요.
-- 공유 위키는 업데이트를 실행하는 사람의 버전을 맞추세요. `[dumps] store_doc_passages = false`를 쓰려면 모두 0.10.0 이상으로 올린 뒤 한 사람이 설정을 바꾸고 `gye update` 결과와 같은 커밋에 넣으세요. 0.9.5는 이 모드에서 문서 사실을 찾지 못합니다.
+- 공유 위키를 읽는 사람과 자동화가 모두 0.10.0 이상으로 올라간 뒤에만 새 버전으로 `gye update`를 실행하세요. 0.10.1이 SQL 저장 프로시저 같은 새 종류의 데이터를 기록하면 0.9.5에서 빌드·검사·답변·업데이트가 종료 코드 1로 실패할 수 있습니다. `[dumps] store_doc_passages = false`를 쓰려면 모두 0.10.0 이상으로 올린 뒤 한 사람이 설정을 바꾸고 `gye update` 결과와 같은 커밋에 넣으세요. 0.9.5는 이 모드에서 문서 사실을 찾지 못합니다.
 
 [업데이트 안내](docs/guide/update.md) · [설치 안내](docs/guide/install.md)
 
@@ -22,10 +22,10 @@
 
 #### Upgrading from 0.9.5
 
-- Copy the needed settings to the new directory, then run `gye update --kb <name or path>` and verify with `gye push_check --status --kb <name or path>` in each wiki. An update replaces unmodified push checks installed by 0.9.5. Connect the new check manually if you edited your hook. Verify that the new check works before removing your old program.
-- Connect your existing work log before adding entries. If no default log is registered and the old default path contains a log, `gye log add` and `gye log learn` exit with code 4 and show how to connect it.
+- Copy the needed settings to the new directory. For shared wikis, follow the upgrade order below first. Then run `gye update --kb <name or path>` and verify with `gye push_check --status --kb <name or path>` in each wiki. An update replaces unmodified push checks installed by 0.9.5. Connect the new check manually if you edited your hook. Verify that the new check works before removing your old program.
+- Connect your existing work log before adding entries. If the old log is in a subfolder, pass the actual wiki folder containing its existing `kb.toml` to `--kb`. Version 0.10.1 can miss a log in a subfolder and create a new one. Check the connection before adding the first entry. If no default log is registered and the old default directory itself contains a log, `gye log add` and `gye log learn` exit with code 4 and show how to connect it.
 - Reinstall each language server needed by `gye map` with `gye install NAME --yes`. If a corporate proxy causes a TLS error and its certificate is in the system trust store, use `gye install parsers --yes --system-certificates`.
-- Use one version for updates to a shared wiki. Before setting `[dumps] store_doc_passages = false`, upgrade everyone to 0.10.0 or later. One person should then commit the setting and the result of `gye update` together. Version 0.9.5 cannot find document facts in that mode.
+- Upgrade everyone and every automation that reads a shared wiki to 0.10.0 or later before running `gye update` with the new version. If 0.10.1 writes a new kind of data, such as a SQL stored procedure, build, check, answer, and update can fail with exit code 1 in 0.9.5. Before setting `[dumps] store_doc_passages = false`, upgrade everyone to 0.10.0 or later. One person should then commit the setting and the result of `gye update` together. Version 0.9.5 cannot find document facts in that mode.
 
 [Update guide](docs/guide/en/update.md) · [Installation guide](docs/guide/en/install.md)
 

@@ -215,6 +215,9 @@ git -C ../team-wiki push
 
 ### From 0.9.5 to 0.10.0
 
+> [!IMPORTANT]
+> Upgrade everyone and every automation that reads a shared wiki to 0.10.0 or later before running `gye update` with the new version. If 0.10.1 writes a new kind of data, such as a SQL stored procedure, build, check, answer, and update can fail with exit code 1 in 0.9.5.
+
 You can keep using the existing KB format. Before your first `gye check` in the new version, rebuild the local search database once. After copying any settings, build and check by KB name or folder path.
 
 ```sh
@@ -238,14 +241,14 @@ gye check --kb <name or path>
 Missing files are skipped. If a file with the same name already exists in the new folder, do not overwrite it; compare the files and merge the settings you want to keep. The default `gye self uninstall` removes the new program, `gye` command, and AI integrations. It keeps the old program at `~/.local/share/anchorwiki/program/`, the old settings at `~/.config/anchorwiki/`, and the new settings at `~/.config/gungye-wiki/`. Check the copied settings and decide which files to keep. Keep the old program until you have migrated and verified the push check in each wiki.
 
 - **Git push checks.** Version 0.10.0 does not automatically replace the hook installed by 0.9.5. If a wiki reports `WARN push check`, inspect its hook first. Preserve custom changes and integrations with other tools when updating a shared hook.
-- **Work log.** If your old log is in `~/anchorwiki/work`, run `gye log init --kb ~/anchorwiki/work --as-default` in a terminal and confirm the path before your first `gye log add`. Check that the log is connected even if you copied the settings. If a new log already exists, keep both directories and decide where to record new entries. See the [work log guide](work-log.md#getting-started).
+- **Work log.** Before your first `gye log add`, find the actual wiki folder with the existing `kb.toml` and run `gye log init --kb <existing wiki folder> --as-default` in a terminal. If the log is below the old default directory `~/anchorwiki/work`, use the subfolder. Version 0.10.1 can miss a log in a subfolder and create a new one. Check the connection even if you copied the settings. If a new log already exists, keep both directories and decide where to record new entries. See the [work log guide](work-log.md#getting-started).
 - **Language servers and parsers.** The language server directory and receipt name changed. Reinstall each server you need with `gye install NAME --yes` before running `gye map`. If a corporate proxy causes a TLS certificate error during parser installation, retry with `gye install parsers --yes --system-certificates`.
-- **Shared wikis.** Both versions can read small wikis with the default settings. Pick one version to update code wikis. Alternating versions can repeatedly change analyzer versions and hashes. Before setting `[dumps] store_doc_passages` to `false` in an existing document wiki's `kb.toml`, upgrade everyone to 0.10.0 or newer. Then have one person change the setting, run `gye update`, and commit the setting and the result together. Version 0.9.5 can report zero document facts and still exit with code 0.
+- **Shared wikis.** Before disabling `[dumps] store_doc_passages` in an existing document wiki’s `kb.toml`, upgrade every reader first. Then have one person change the setting, run `gye update`, and commit both changes together. Version 0.9.5 can return zero document facts with exit code 0 in this mode.
 
 ### What changes in 0.10.1
 
-- Run `gye update --kb <name or path>` for each existing wiki. It replaces an unmodified push hook installed by 0.9.5 and preserves calls from other tools' hooks to the existing helper. Check with `gye push_check --status --kb <name or path>`. If you customized the hook, reconnect the check while keeping your changes.
-- If no default is registered and a log exists at the old default path, `gye log add` and `gye log learn` stop with exit code 4 and print the command to register it.
+- On a shared wiki, wait until all users and reader automation have upgraded before this step. Run `gye update --kb <name or path>` for each existing wiki. It replaces an unmodified push hook installed by 0.9.5 and preserves calls from other tools' hooks to the existing helper. Check with `gye push_check --status --kb <name or path>`. If you customized the hook, reconnect the check while keeping your changes.
+- If no default is registered and the old default directory itself contains `kb.toml`, `gye log add` and `gye log learn` stop with exit code 4 and print the command to register it.
 - If the parser download fails, the error includes a retry command for TLS certificate errors behind a corporate proxy.
 
 ### Several wikis at once
