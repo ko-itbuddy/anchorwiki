@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -17,7 +18,7 @@ from gungye_wiki.application.documents_uc import file_hashes
 from gungye_wiki.application.ingest_uc import chunk_rows
 from gungye_wiki.application.sources import own_sources, resolve_source
 from gungye_wiki.domain.documents import ADAPTER, DOCUMENT
-from gungye_wiki.domain.model import Rows, unsafe_relpath
+from gungye_wiki.domain.model import Rows, Source, unsafe_relpath
 from gungye_wiki.domain.node_id import new_id
 from gungye_wiki.domain.not_seen import closed_name
 from gungye_wiki.domain.pack_schema import Pack
@@ -59,10 +60,11 @@ def documents_behind(
             found.not_kept.append(f"{name}: new documents are not looked for, git does not keep its folder")
         else:
             try:
-                new, changed = _behind(fs, pack, rows, raw, hashes, adapters, reading, kb_dir=kb_dir)
+                new, changed, unread = _behind(fs, pack, rows, raw, hashes, adapters, reading, kb_dir=kb_dir)
             except (OSError, RuntimeError, ValueError) as exc:
                 found.not_compared.append(f"source {name!r} was not compared: {exc}")
                 continue
+            found.not_compared += [f"source {name!r}: {path} was not compared: {why}" for path, why in unread]
             if new or changed:
                 found.behind.append(f"{name}: {new} new and {changed} changed committed document(s) are not read yet")
     return found
@@ -71,8 +73,8 @@ def documents_behind(
 def _behind(
     fs: WorkspaceFS, pack: Pack, rows: Rows, raw: Mapping[str, Any], hashes: Mapping[str, str],
     adapters: dict[str, EvidenceAdapter], reading: DocumentReading, *, kb_dir: str,
-) -> tuple[int, int]:
-    """(new, changed) documents of one source. Its texts are cut only when a file is not what was read."""
+) -> tuple[int, int, list[tuple[str, str]]]:
+    """(new, changed, (file, why it cannot be read)) of one source. Its texts are cut only when a file is not what was read."""
     name = str(raw["name"])
     src = resolve_source(dict(raw), kb_dir, fs)
     vcs = reading.readers.get(ADAPTER) or reading.readers["none"]
@@ -80,10 +82,10 @@ def _behind(
     other = [
         path for path in vcs.list_files(src)
         if not unsafe_relpath(path) and not closed_name(path) and rule_of(path, rules)
-        and hashes.get(new_id(DOCUMENT, name, path)) != vcs.blob_sha(src, "", path)
+        and not _is_as_read(vcs, src, path, hashes.get(new_id(DOCUMENT, name, path)))
     ]
     if not other:
-        return 0, 0
+        return 0, 0, []
     again, outcome = chunk_rows(
         fs, pack, dict(reading.readers), adapters, rows,
         kb_dir=kb_dir, source_filter=name, only_if_changed=True, accepted_lines=reading.accepted_lines,
@@ -92,7 +94,16 @@ def _behind(
         raise ValueError("; ".join(outcome.errors))
     was, now = _pieces(rows, name), _pieces(again, name)
     differ = [path for path in other if path in now and not same_cut(was.get(path, []), now[path])]
-    return sum(path not in was for path in differ), sum(path in was for path in differ)
+    unread = sorted((path, why) for (_, path), why in outcome.unread.items() if path in other)
+    return sum(path not in was for path in differ), sum(path in was for path in differ), unread
+
+
+def _is_as_read(vcs: VersionControl, src: Source, path: str, drawn_from: str | None) -> bool:
+    """Whether the file is the one its row was drawn from. One that is no plain text has no such hash, as a Word file:
+    reading it as `update.py` does tells what it holds, or why it cannot."""
+    with suppress(OSError, RuntimeError, ValueError):
+        return vcs.blob_sha(src, "", path) == drawn_from
+    return False
 
 
 def _pieces(rows: Rows, source: str) -> dict[str, list[Piece]]:

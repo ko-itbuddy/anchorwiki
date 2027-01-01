@@ -198,6 +198,7 @@ The check looks at the request joined with `main`.
 
 - A document that is not committed does not count. In another repository that has a remote, only what was pushed counts. A document inside the folder of the wiki is read before a commit too, as `update.py` does.
 - A folder that git does not keep, and a source that this computer cannot look at, are not compared and do not make the check fail for this. The C15 line names the source.
+- A file that cannot be read is named on the C15 line with the reason. The other documents are still counted.
 - A deleted document does not count.
 
 To run the same check on your own computer, merge `main` into your branch first, then run this.

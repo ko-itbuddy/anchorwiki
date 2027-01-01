@@ -11,6 +11,7 @@ from pathlib import Path
 import tests  # noqa: F401 - settings of its own
 from scripts import check
 from tests.hosted import HOST, use_host
+from tests.test_doc_formats import _sample_docx
 from tests.test_documents import Wiki
 from tests.test_map_kb import run as run_script
 
@@ -93,6 +94,36 @@ class InGit(Behind):
         _, line = self.merge()
         self.assertNotEqual(line.split()[0], "FAIL", line)
         self.assertIn("source 'docs' was not compared", line)
+
+
+class NotOnlyPlainText(Behind):
+    pack = "packs/policy-docs"
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.docs / "rules.docx").write_bytes(_sample_docx())
+        self.commit()
+        self.update()
+
+    def test_a_binary_document_does_not_switch_the_comparison_off(self) -> None:
+        self.assert_nothing_behind()
+        self.assertNotIn("was not compared", self.merge()[1])
+        self.write("exchange.md", NEW)
+        self.commit()
+        code, line = self.merge()
+        self.assertEqual(code, 1, line)
+        self.assertIn("docs: 1 new and 0 changed", line)
+        self.update()
+        self.assert_nothing_behind()
+
+    def test_a_file_that_cannot_be_read_is_named_and_the_others_are_counted(self) -> None:
+        (self.docs / "old.md").write_bytes("# 옛 안내\n\n완성형 한글로 저장한 글이다.\n".encode("cp949"))
+        self.write("exchange.md", NEW)
+        self.commit()
+        code, line = self.merge()
+        self.assertEqual(code, 1, line)
+        self.assertIn("docs: 1 new and 0 changed", line)
+        self.assertIn("source 'docs': old.md was not compared", line)
 
 
 class InTheRepositoryOfTheWiki(Behind):
