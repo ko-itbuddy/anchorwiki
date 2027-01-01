@@ -287,6 +287,9 @@ def _add(loader: TomlPackLoader, args: argparse.Namespace) -> int:
         parts, new = ctx.pack.parts or (ctx.pack,), loader.load(str(place), beside=True)
         if new.name in {p.name for p in parts}:
             raise ValueError(f"the KB has the pack {new.name!r} already")
+        if ctx.codec.older_readers is not None and place.parent == ROOT / "packs":  # before anything is written
+            with ctx.codec.look(str(ctx.dump_dir)) as look:
+                ctx.codec.older_readers.keep_out_pack(place.name, look.everything)
         fs = LocalFS(ROOT)
         named = (*fs.read_kb_config(str(kb_dir)).pack, pack_as_written(place, kb_dir))
         merged = _merged(parts, new, loader)

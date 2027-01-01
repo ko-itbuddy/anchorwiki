@@ -50,6 +50,7 @@ from gungye_wiki.adapters.vcs.git_facts import command_scope, forget
 from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
 from gungye_wiki.adapters.vcs.last_fetched import last_fetched
 from gungye_wiki.adapters.vcs.none_vcs import NoneVersionControl
+from gungye_wiki.adapters.vcs.push_hook import has_a_remote
 from gungye_wiki.adapters.vcs.questions import linked_folders, open_questions, refusal
 from gungye_wiki.adapters.vcs.state_folder import open_journal_question, refuse_foreign_state, waits
 from gungye_wiki.adapters.vcs.trust import Question, may_read, shown, spelled
@@ -72,6 +73,7 @@ from gungye_wiki.domain.lesson_files import LESSONS
 from gungye_wiki.domain.model import DUMP_FORMATS, OLD_FORMATS, DumpFormatError, KBConfig, DumpState, Source, SourceUnreachableError, UntrustedRepositoryError, Rows, older_format
 from gungye_wiki.domain.read_once import Places, Reading  # noqa: E402
 from gungye_wiki.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY, NOT_REACHED
+from gungye_wiki.domain.older_readers import NEWER_PACKS, OPTION, READS_FROM, Newer, OlderReaders
 from gungye_wiki.domain.pack_merge import merge_packs
 from gungye_wiki.domain.pack_schema import NO_PACK, Pack
 from gungye_wiki.domain.personal_data import looks_like
@@ -423,6 +425,19 @@ class _EachKB(argparse.Action):
         namespace.kb = values
 
 
+_told_readers_updated = False  # the call said that every reader of a shared wiki is updated
+
+
+class _ReadersUpdated(argparse.Action):
+    def __init__(self, option_strings: Sequence[str], dest: str, **options: Any) -> None:
+        super().__init__(option_strings, dest, nargs=0, default=False, **options)
+
+    def __call__(self, parser: argparse.ArgumentParser, namespace: argparse.Namespace, values: Any, option_string: str | None = None) -> None:
+        global _told_readers_updated
+        _told_readers_updated = True
+        setattr(namespace, self.dest, True)
+
+
 class _NotGiven(str):
     """What argparse hands over when `--kb` does not stand in the call; whoever writes `--kb kb` means something."""
 
@@ -497,16 +512,24 @@ def add_kb_option(
         return os.path.expanduser(written) if new else written if several else kb_or_exit(command, written, may_default, reads)
 
     folder.may_default = may_default  # type: ignore[attr-defined]
+    global _told_readers_updated
+    _told_readers_updated = False  # this call has not said it yet
+    if not may_default:  # those write nothing, so there is nothing to stop
+        parser.add_argument(OPTION, action=_ReadersUpdated,
+                            help=f"write to a shared wiki what versions before {READS_FROM} cannot read; say it when every reader is updated")
     parser.add_argument("--debug", action="store_true", help="write down where the time goes, on this computer only; show_times.py shows it")
     parser.add_argument("--kb", type=folder, required=defer, default=None if preview else _NotGiven("kb"), help=what, metavar="KB",
                         action=_EachKB if several else "store")
 
 
-def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None, first: RowsFirst | None = None, session: str = "") -> Any:
+def make_codec(
+    name: str, guard: Guard | None = None, clock: Clock | None = None, first: RowsFirst | None = None, session: str = "",
+    older: OlderReaders | None = None,
+) -> Any:
     """With `first` the rows are found and changed in the living database. Without it the files are only moved, or looked at for their form.
     `session`: the AI session that writes, as `who_wrote.sealed` gives it."""
     if name in DUMP_FORMATS:
-        files = SqlDumpCodec(name, guard, clock, first, session=session)
+        files = SqlDumpCodec(name, guard, clock, first, session=session, older=older)
         if first is None:
             return files
         living = LocalDocumentCodec if first.restore_documents is not None else LivingCodec
@@ -1136,8 +1159,12 @@ def load_kb_context(
     peers = PeersOfThisMachine(
         kb_dir, cfg.identity, cfg.identity_problems, None if cfg.cache == "null" else KeptFacts(default_cache_dir()))
     moves = moving and cfg.codec in OLD_FORMATS and cfg.codec != "sqldump"  # that one is moved with an older program first
+    of_the_program = [place.name for place in pack_paths if place.parent == REPO_ROOT / "packs"]
+    # with one of the newer packs no older reader can open the wiki: none is left to protect
+    older = None if _told_readers_updated or NEWER_PACKS.intersection(of_the_program) else OlderReaders(
+        Newer.of(of_the_program), functools.partial(has_a_remote, kb_dir))
     codec = make_codec(_READ_WHILE_MOVED if moves else cfg.codec, peers.refuse, clock, None if moves else make_first(cfg, kb_dir, pack, offline=offline),
-                       sealed(cfg.identity.id, session_here()))
+                       sealed(cfg.identity.id, session_here()), older)
     codec.refuse_newer(str(kb_dir / "dumps"))
     store = make_kept_store(cfg, kb_dir, codec)
     snapshotter: GitWorktreeSnapshotter | None = None  # none: no source is read

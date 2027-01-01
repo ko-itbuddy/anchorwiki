@@ -259,6 +259,12 @@ Missing files are skipped. If a file with the same name already exists in the ne
 
 When no default log is registered, `gye log add` and `gye log learn` look for `kb.toml` in the old folder `~/anchorwiki/work` and the folders below it before making a new log (folders whose names start with `.` are skipped). If any is found, they write nothing, stop with exit code 4, and show a command to connect each wiki. Run the command of the log you want to go on with in a terminal, and its entries are found again. No log is chosen or moved for you. To start a new log and leave the old one, run `gye log init`. Versions up to 0.10.2 made a new log when the old one was only in a subfolder.
 
+### Stopping before what an older version cannot read, in 0.10.3
+
+When a wiki has a remote repository and a command would store its first record of a kind that 0.9.5 cannot read (a SQL stored procedure, for one), the command stops with exit code 1. `gye pack add` of a pack that 0.9.5 does not have (marketing, roblox-project, unity-project) stops too, before it writes anything. A stopped `gye update` puts the wiki back as it found it. If another command stored rows meanwhile, it puts nothing back and says so. A command such as `gye map`, which stores in several steps, can leave what it stored before, all of it readable by the older version.
+
+Update every computer and automation that reads the wiki to 0.10.0 or later, then run the same command again with `--readers-updated`. A wiki that holds such a record is not asked about again. A wiki without a remote is not stopped.
+
 ### Several wikis at once
 
 This moves the wikis on your list in one go. The first command only shows for each wiki its format, whether it can move, and what stops it.

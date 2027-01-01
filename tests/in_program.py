@@ -45,7 +45,7 @@ CONTAINERS = (
     "scripts._wiring._SNAPSHOTTERS",
 )
 GIVEN_ONCE = {"gungye_wiki.domain.markdown._reader"}  # set when the adapters are imported, the same for every command
-VALUES = {"gungye_wiki.domain.steps._listening": None}
+VALUES = {"gungye_wiki.domain.steps._listening": None, "scripts._wiring._told_readers_updated": False}
 THREAD_LOCALS = ("gungye_wiki.adapters.codec.units._OPEN", "gungye_wiki.adapters.state_lock._HELD")
 # A command runs in a context of its own, so every `ContextVar` has its first value.
 CONTEXT_VARS = (

@@ -25,6 +25,7 @@ from gungye_wiki.adapters.vcs.inside import refuse_kb_link
 from gungye_wiki.domain import former_names, tsid
 from gungye_wiki.domain.disclosure import KIND_COLUMNS, RESERVED, Guard, RowKey, needs_newer
 from gungye_wiki.domain.joined_lines import LineOrder, each_once
+from gungye_wiki.domain.older_readers import OlderReaders
 from gungye_wiki.domain.model import (
     DEFAULT_FORMAT,
     TABLE_ORDER,
@@ -579,12 +580,13 @@ class SqlDumpCodec:
 
     def __init__(
         self, dump_format: str = DEFAULT_FORMAT, guard: Guard | None = None, clock: Clock | None = None,
-        first: RowsFirst | None = None, attach: Attach | None = None, session: str = "",
+        first: RowsFirst | None = None, attach: Attach | None = None, session: str = "", older: OlderReaders | None = None,
     ) -> None:
         """`guard` names the rows that would tell of another KB what this one may not say; `clock` gives the
         times of the rows, which only a write sets. `first` refuses rows that break a rule before the files are written. `attach` adds the rows that follow from others, such as keywords.
-        `session`: the AI session that this program runs in, as `who_wrote.sealed` gives it."""
-        self._first, self._attach = first, attach
+        `session`: the AI session that this program runs in, as `who_wrote.sealed` gives it.
+        `older`: stops a write that older versions could not read; None where that is allowed."""
+        self._first, self._attach, self.older_readers = first, attach, older
         self.tables, self.dump_format = DUMP_FORMATS[dump_format], dump_format
         self._clock = clock or SystemClock()
         self._guard = guard

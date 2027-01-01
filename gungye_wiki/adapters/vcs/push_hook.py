@@ -305,6 +305,11 @@ class GitPushHook:
         return self.push_addresses()
 
 
+def has_a_remote(kb_dir: Path) -> bool:
+    """Whether others can have a copy: the KB lies in a git repository that names a remote."""
+    return checkout_of(kb_dir) is not None and GitPushHook(kb_dir, kb_dir).has_remote()
+
+
 def kbs_in_checkout(top: Path) -> list[Path]:
     """The KBs that lie here now, found without git."""
     found = []
