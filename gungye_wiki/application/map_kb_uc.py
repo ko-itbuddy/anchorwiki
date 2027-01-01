@@ -431,8 +431,11 @@ class _Translator:
                                 at, ref.line, ref.line_end, ref.name, tuple(p for p in among if p != at),
                                 tool=f"{reader.name}@{reader.version}"))
                     continue
-                handler = self._handler_around(name, item.path, ref)
-                source = handler or around(item.path, ref.from_qualname)
+                if ref.rel == "imports":  # a file is imported by a file, also where the statement is inside a function
+                    handler, source = None, self._place(name, item.path)
+                else:
+                    handler = self._handler_around(name, item.path, ref)
+                    source = handler or around(item.path, ref.from_qualname)
                 count.certain += ref.rel == _CALLS and ref.exact
                 count.uncertain += ref.rel == _CALLS and not ref.exact
                 count.components_linked += component

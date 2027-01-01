@@ -39,7 +39,7 @@ from gungye_wiki.domain.answer_schema import (  # noqa: E402
     render_answer_markdown,
     validate_ai_response_against_packet,
 )
-from gungye_wiki.domain.code_map import CallKey, CodeMap, CodePlace, MapGap, MapLink, MapRoute, MapUse, SourceIndex  # noqa: E402
+from gungye_wiki.domain.code_map import CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, SourceIndex  # noqa: E402
 from gungye_wiki.domain.model import Change  # noqa: E402
 from gungye_wiki.domain.row_hash import row_key_for_row  # noqa: E402
 from gungye_wiki.domain.pack_schema import lint_pack  # noqa: E402
@@ -236,6 +236,16 @@ class TestWrittenRows(MapCase):
         )
         self.assertTrue(self.check("C5").ok)
         self.assertTrue(self.check("C6").ok)
+
+    def test_a_relation_that_the_pack_does_not_take_is_left_out_and_named(self) -> None:
+        cart_file = CodePlace("api", "Orders.java", "", 1, 6)
+        done = self.write_found(CodeMap(self.index("web", "api"), calls=(
+            MapCall("imports", LOAD_ORDER, cart_file, 2, 2), MapCall("calls", LOAD_ORDER, LOAD_ANY, 2, 2),
+        )))
+        self.assertTrue(done.ok, done.errors)
+        self.assertEqual([(e["src"], e["rel"]) for e in self.rows().table("edge")], [(WEB_FN, "calls")])
+        self.assertEqual(len(done.relations_left_out), 1)
+        self.assertIn(f"{WEB_FN} -> imports -> mod.api/Orders.java", done.relations_left_out[0])
 
     def test_a_second_run_changes_no_byte(self) -> None:
         self.draw(gaps=(DYNAMIC, UNBOUND))

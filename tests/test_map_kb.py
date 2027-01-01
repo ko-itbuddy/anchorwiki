@@ -87,8 +87,8 @@ LIST, ONE = "route.api/GET /v1/orders", "route.api/GET /v1/orders/{}"
 BIND = "bind.web/API_URL"
 SHOP_ONLY = '\n[fallback_ok]\nshop = "test"\n'  # the PHP server is missing in these tests
 FALLBACK = SHOP_ONLY + 'web = "test"\napi = "test"\n'
-SUFFIXES = {"typescript": (".ts", ".js", ".vue"), "java": (".java",), "php": (".php",), "python": (".py",)}
-PINNED = {"typescript": "1.0", "java": "2.0", "spring": "3.0", "php": "4.0", "python": "5.0"}
+SUFFIXES = {"typescript": (".ts", ".js", ".vue"), "java": (".java",), "php": (".php",), "python": (".py",), "luau": (".lua", ".luau")}
+PINNED = {"typescript": "1.0", "java": "2.0", "spring": "3.0", "php": "4.0", "python": "5.0", "luau": "6.0"}
 
 
 class StandIn:
