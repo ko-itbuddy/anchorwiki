@@ -14,6 +14,7 @@ from gungye_wiki.adapters.route_map.ts_calls import TsCallReader
 from gungye_wiki.application.map_kb_uc import MapPlan, translate
 from gungye_wiki.application.map_uc import RouteMap
 from gungye_wiki.application.check_uc import _sources_indexed
+from gungye_wiki.application.documents_behind_uc import DocumentsBehind
 from gungye_wiki.application.index_uc import SourceStatus
 from gungye_wiki.domain.code_facts import FileFacts, RefFact
 from gungye_wiki.domain.libraries import Library, compare
@@ -72,7 +73,7 @@ class SourceGaps(unittest.TestCase):
         statuses = [SourceStatus(name, "main", indexed="a", open_gaps={reason: n})
                     for name, reason, n in (("web", "url-dynamic", 2), ("api", "call-unresolved", 3))]
         with patch("gungye_wiki.application.check_uc.source_status", return_value=statuses):
-            result = _sources_indexed(Mock(), "", Mock(), TomlPackLoader().load("packs/code-repo"), Mock(), {}, {}, {}, False, {}, ())
+            result = _sources_indexed(Mock(), "", Mock(), TomlPackLoader().load("packs/code-repo"), Mock(), {}, {}, {}, False, {}, (), DocumentsBehind())
         self.assertIn("web: url-dynamic=2", result.detail)
         self.assertIn("api: call-unresolved=3", result.detail)
 
