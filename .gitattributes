@@ -16,6 +16,8 @@
 /docs/design.md export-ignore
 /CHANGELOG.md export-ignore
 /scripts/release_notes.py export-ignore
+/scripts/build_windows_release.py export-ignore
+/tools/windows-launcher export-ignore
 /agent-src/maintainer export-ignore
 # Contributor guides and extended reference are available in the source repository.
 /CONTRIBUTING.md export-ignore

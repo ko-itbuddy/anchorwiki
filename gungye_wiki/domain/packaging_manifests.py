@@ -82,6 +82,7 @@ def _winget(version: str, asset: Asset, arch: str, exe: str, zipped: bool) -> st
     PortableCommandAlias: gye
 """ if zipped else ""
     commands = "" if zipped else "Commands:\n- gye\n"
+    dependencies = "  Dependencies:\n    PackageDependencies:\n    - PackageIdentifier: astral-sh.uv\n" if zipped else ""
     return f"""PackageIdentifier: {_PACKAGE}
 PackageVersion: "{version}"
 PackageLocale: en-US
@@ -95,7 +96,7 @@ ShortDescription: Knowledge base with checked sources
   InstallerType: {"zip" if zipped else "portable"}
   InstallerUrl: "{asset.url}"
   InstallerSha256: {asset.sha256.upper()}
-{nested}ManifestType: singleton
+{nested}{dependencies}ManifestType: singleton
 ManifestVersion: 1.6.0
 """
 

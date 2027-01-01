@@ -36,6 +36,8 @@ class PackagingTest(unittest.TestCase):
         self.assertIn("PortableCommandAlias: gye", winget)
         self.assertIn("Architecture: arm64", winget)
         self.assertIn("NestedInstallerType: portable", winget)
+        self.assertIn("RelativeFilePath: gye.exe", winget)
+        self.assertIn("PackageIdentifier: astral-sh.uv", winget)
         self.assertIn(WINDOWS.sha256.upper(), winget)
         for bad_sums in ("", SUMS + SUMS, SUMS.replace(BREW.sha256, WINDOWS.sha256)):
             with self.assertRaisesRegex(ValueError, "SHA256SUMS"):

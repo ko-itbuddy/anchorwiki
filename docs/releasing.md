@@ -217,6 +217,17 @@ gh release edit vX.Y.Z --draft=false --latest
 
 `gh release create`는 초안만 만듭니다. GitHub의 Releases 화면에서 글과 링크, 첨부한 파일 두 개를 확인한 뒤 마지막 명령으로 공개하세요. `install.sh`와 `gye self update`가 이 두 파일을 받아 설치합니다. 그래서 파일 이름과 압축 안의 폴더 이름(`gungye-wiki-X.Y.Z/`)을 바꾸면 안 됩니다. 파일이 없거나 값이 다르면 설치가 멈춥니다. `--latest`로 공개하는 순간 자동 업데이트를 켠 사람에게도 나갑니다. 압축 파일에는 예제, 시험 코드, 관리자만 쓰는 파일이 없습니다. 빼는 것은 `.gitattributes`에 적습니다.
 
+### WinGet용 Windows ZIP
+
+Go가 설치된 빌드 환경에서 같은 릴리스 커밋의 Windows x64 ZIP을 만듭니다. 장부에 ZIP의 SHA-256도 추가하고 공개 릴리스에 첨부하세요. ZIP 최상위의 `gye.exe`가 옆의 `scripts/gye.py`를 실행하며, WinGet 매니페스트가 의존성으로 지정한 `astral-sh.uv`를 사용합니다.
+
+```bash
+python3 scripts/build_windows_release.py <커밋> ../release-X.Y.Z-files/gungye-wiki-X.Y.Z-windows-x64.zip
+(cd ../release-X.Y.Z-files && shasum -a 256 gungye-wiki-X.Y.Z-windows-x64.zip >> SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+```
+
+배포 ZIP의 URL과 SHA-256을 매니페스트 생성 명령의 `--windows-url`, `--windows-sha256`으로 전달합니다. Windows에서 `winget validate --manifest <매니페스트 폴더>`, 로컬 매니페스트 설치, 설치 후 `gye --version`을 차례로 확인합니다. 공개 자산과 같은 SHA-256을 확인한 뒤 커뮤니티 저장소에 매니페스트 PR을 보냅니다. 사용자용 WinGet 설치 명령은 커뮤니티 저장소에 패키지가 등록된 뒤 공개합니다.
+
 ## 7. 다른 버전에 합치고 브랜치 지우기
 
 1. 열려 있는 다른 `release/` 브랜치마다 `main`을 합치고, 보안 점검을 한 뒤 푸시합니다.
