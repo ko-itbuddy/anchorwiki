@@ -36,6 +36,11 @@ def _was(number: int) -> str:
     return "was" if number == 1 else "were"
 
 
+def on_one_line(name: str) -> str:
+    """A name or path as part of one line. A repository chooses it, and with a line break it would add a line of its own to what an AI reads."""
+    return "\N{REPLACEMENT CHARACTER}".join(f"{name}.".splitlines())[:-1]  # the "." keeps a break at the end
+
+
 @dataclass(frozen=True)
 class Holding:
     """A file of a skill or rule that has the mark of a lesson, as the tool that asks sees it."""
@@ -57,8 +62,8 @@ def held_lines(holdings: Iterable[Holding]) -> list[str]:
     for one in holdings:
         counts[one.name] = counts.get(one.name, 0) + 1
         files.setdefault(one.name, {})[one.file] = None
-    return [f"{many(number, 'lesson')} for this work {'is' if number == 1 else 'are'} written in the skill or rule `{name}`, not repeated here. "
-            f"Open it: {', '.join(files[name])}" for name, number in counts.items()]
+    return [f"{many(number, 'lesson')} for this work {'is' if number == 1 else 'are'} written in the skill or rule `{on_one_line(name)}`, not repeated here. "
+            f"Open it: {', '.join(map(on_one_line, files[name]))}" for name, number in counts.items()]
 
 
 def with_room(texts: Sequence[str], most: int = MOST_SHOWN, letters: int | None = MOST_LETTERS) -> int:
@@ -136,8 +141,8 @@ def left_out(place: str, lines: Sequence[int], index: str) -> str:
 
 def original(place: str, lesson_id: str, mark: str = "", held_by: str = "") -> str:
     """The line below a lesson: where it stands, who stands behind it, and the skill that has it too."""
-    held = f"; also in the skill or rule `{held_by}`: open it for this work" if held_by else ""
-    return f"  original: {place} ({lesson_id}){f' {mark}' if mark else ''}{held}"
+    held = f"; also in the skill or rule `{on_one_line(held_by)}`: open it for this work" if held_by else ""
+    return f"  original: {on_one_line(place)} ({lesson_id}){f' {mark}' if mark else ''}{held}"
 
 
 def an_ai_proposes(sentence: str, lesson_id: str) -> str:

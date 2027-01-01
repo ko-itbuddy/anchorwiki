@@ -8,7 +8,7 @@ from typing import Protocol
 
 from gungye_wiki.domain.lesson_files import Lesson
 from gungye_wiki.domain.lesson_fit import REQUEST, TOOL, By, fitting
-from gungye_wiki.domain.lesson_page import Holding, as_it_stands, held_lines, original, overflow_index, with_room
+from gungye_wiki.domain.lesson_page import Holding, as_it_stands, held_lines, on_one_line, original, overflow_index, with_room
 from gungye_wiki.domain.lessons_shown import history_cell
 
 _WRITE = frozenset({
@@ -54,7 +54,7 @@ class LessonHooks:
         if not files:
             return ""
         return as_it_stands("Gungye Wiki lessons after context reset. Re-read these original files in full:\n"
-                            + "\n".join(f"- {path}" for path in files))
+                            + "\n".join(f"- {on_one_line(path)}" for path in files))
 
     def clear_session_shown(self, session_id: str = "") -> None:
         self.store.clear(session_id)
