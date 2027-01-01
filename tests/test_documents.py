@@ -55,7 +55,6 @@ class Texts(unittest.TestCase):
 
 class Wiki(unittest.TestCase):
     in_git = True
-    pack = "packs/code-repo"
 
     def setUp(self) -> None:
         self.top = Path(tempfile.mkdtemp()).resolve()
@@ -68,7 +67,7 @@ class Wiki(unittest.TestCase):
         if self.in_git:
             self.git("init", "-q", "-b", "main")
         self.commit()
-        self.assertEqual(run_script(init.main, "--pack", self.pack, "--kb", self.kb)[0], 0)
+        self.assertEqual(run_script(init.main, "--pack", "packs/code-repo", "--kb", self.kb)[0], 0)
         done = run_script(add_source.main, "docs", str(self.docs), "--kind", "doc", "--kb", self.kb)
         self.assertEqual(done[0], 0, done)
 

@@ -5,14 +5,15 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from scripts import check
+from scripts import add_source, check, init
 from tests.hosted import HOST, use_host
 from tests.test_doc_formats import _sample_docx
-from tests.test_documents import Wiki
+from tests.test_documents import GUIDE, Wiki
 from tests.test_map_kb import run as run_script
 
 NEW = "# 교환\n\n교환은 14일 안에 받는다.\n"
@@ -97,12 +98,17 @@ class InGit(Behind):
 
 
 class NotOnlyPlainText(Behind):
-    pack = "packs/policy-docs"
-
-    def setUp(self) -> None:
-        super().setUp()
+    def setUp(self) -> None:  # a wiki of its own: the pack of the others reads no Word file
+        self.top = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.top, True)
+        self.docs, self.kb = self.top / "texts" / "docs", str(self.top / "wiki" / "kb")
+        self.write("guide.md", GUIDE)
         (self.docs / "rules.docx").write_bytes(_sample_docx())
+        self.git("init", "-q", "-b", "main")
         self.commit()
+        self.assertEqual(run_script(init.main, "--pack", "packs/policy-docs", "--kb", self.kb)[0], 0)
+        done = run_script(add_source.main, "docs", str(self.docs), "--kind", "doc", "--kb", self.kb)
+        self.assertEqual(done[0], 0, done)
         self.update()
 
     def test_a_binary_document_does_not_switch_the_comparison_off(self) -> None:
