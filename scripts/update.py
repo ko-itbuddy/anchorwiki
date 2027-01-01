@@ -440,10 +440,11 @@ class Update:
         ctx = self.ctx
         if self.no_map:
             return "left out (--no-map)"
-        readers = [r for r in (*make_readers(), *make_callers()) if r.language("x.py") is None]
+        languages = [*(r.language for r in make_readers()), *(r.language for r in make_callers())]
+        readers = [language for language in languages if language("x.py") is None]
         why = map_reason(
             self.rows(), ctx.pack, self.vcs["code"], ctx.fs, self.kb_dir,
-            lambda path: any(r.language(path) for r in readers), self.out,
+            lambda path: any(language(path) for language in readers), self.out,
         )
         if not why:
             return "not needed: this KB has no map, and no code that only the map reads"
