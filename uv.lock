@@ -81,7 +81,7 @@ wheels = [
 
 [[package]]
 name = "gungye-wiki"
-version = "0.10.1"
+version = "0.10.2"
 source = { virtual = "." }
 default-groups = []
 dependencies = [
