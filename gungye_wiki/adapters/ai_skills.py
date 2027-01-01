@@ -58,36 +58,65 @@ def _files(folder: Path, patterns: Iterable[str]) -> Iterator[tuple[str, Path]]:
     return ((one.parent.name if one.name == _SKILL else one.stem, one) for pattern in patterns for one in folder.glob(pattern) if one.is_file())
 
 
-def holders(lessons: Collection[Lesson], agent: str, inside: Iterable[Path], home: Path | None = None) -> dict[str, tuple[Holding, ...]]:
-    """Where the skill or rule that a lesson names really has its mark, by the id of the lesson. A lesson without such a file is not among them."""
+def holders(
+    lessons: Collection[Lesson], agent: str, cwd: Path, places: Iterable[Path], home: Path | None = None,
+) -> dict[str, tuple[Holding, ...]]:
+    """Where the skill or rule that a lesson names really has its mark, by the id of the lesson. A lesson without such a file is not among them.
+
+    `cwd` is where the session is, `places` are the files of the lessons: their projects are looked at too, to say where to read.
+    A holding counts as read only where the text is surely in the conversation.
+    """
     home = (home or Path.home()).resolve()
     named = {one.id: (f"<!-- lesson:{one.id} -->", named_in(one.held_by)) for one in lessons if one.held_by and not one.overruled_by}
     wanted = set().union(*(names for _, names in named.values()))
     if not wanted:
         return {}
-    projects = dict.fromkeys(project for place in inside if (project := _project_of(place.resolve(), home)))
-    places = [(own, folder, patterns, True) for (own, _, _), (folder, patterns) in _with_tool(home)]
-    places += [(own, project / own, patterns, False) for project in projects for own, _, patterns in _TOOLS]
+    projects = dict.fromkeys(project for place in (cwd, *places) if (project := _project_of(place.resolve(), home)))
+    folders = [(own, folder, patterns, True) for (own, _, _), (folder, patterns) in _with_tool(home)]
+    folders += [(own, project / own, patterns, False) for project in projects for own, _, patterns in _TOOLS]
     rank = {own: number for number, own in enumerate(_OWN.get(agent, ()))}
     used = _used_by(agent, home)
+    began = os.environ.get("CLAUDE_PROJECT_DIR")  # a session opens the skills of that folder too
+    starts = [cwd.resolve(), *([Path(began).resolve()] if began else [])]
     texts: dict[Path, str] = {}
     found: dict[str, list[Holding]] = {}
-    for own, folder, patterns, of_home in sorted(places, key=lambda place: rank.get(place[0], len(rank))):
+    for own, folder, patterns, of_home in sorted(folders, key=lambda one: rank.get(one[0], len(rank))):
         for name, file in _files(folder, patterns):
             key = name.casefold()
             if key not in wanted:
                 continue
-            ids = [number for number, (_, names) in named.items() if key in names]
             skill = file.name == _SKILL
-            for number in ids:
-                mark = named[number][0]
-                if mark in _text(file, texts):
-                    always = of_home and folder == used and _always(agent, folder, file, _text(file, texts))
-                    opened_by = _skill_name(name, file).casefold() if skill and agent == "claude" else ""
+            for number, (mark, names) in named.items():
+                if key not in names:
+                    continue
+                text = _text(file, texts)
+                if mark in text:
+                    always = of_home and folder == used and _brings(text, mark) and _always(agent, folder, file, text)
+                    opened_by = ""
+                    if skill and agent == "claude" and used:
+                        called = _skill_name(name, file)
+                        copies = [_text(one, texts) for one in _openable(called, used, starts, home)]
+                        if copies and all(_brings(copy, mark) and not _forked(copy) for copy in copies):
+                            opened_by = called.casefold()
                     found.setdefault(number, []).append(Holding(name, str(file), always, opened_by))
                 elif skill and (page := next((one for one in sorted(file.parent.rglob("*.md")) if mark in _text(one, texts)), None)):
                     found.setdefault(number, []).append(Holding(name, str(page)))
     return {number: tuple(holdings) for number, holdings in found.items()}
+
+
+def _brings(text: str, mark: str) -> bool:
+    """The file has the lesson itself. A line with the mark that names another file only sends the reader there."""
+    return mark in text and not any(".md" in line for line in text.splitlines() if mark in line)
+
+
+def _openable(called: str, used: Path, starts: Iterable[Path], home: Path) -> Iterator[Path]:
+    """Every SKILL.md that Claude Code may open under this name: which of several it takes is not told to a hook."""
+    plugin, _, name = called.rpartition(":")
+    if plugin:
+        yield from used.glob(f"plugins/cache/*/{plugin}/*/skills/{name}/{_SKILL}")
+        return
+    above = (place / ".claude" for start in starts for place in (start, *start.parents) if place != home)
+    yield from (file for folder in dict.fromkeys((used, *above)) if (file := folder / "skills" / name / _SKILL).is_file())
 
 
 def _used_by(agent: str, home: Path) -> Path | None:
@@ -125,6 +154,8 @@ def _skill_name(name: str, file: Path) -> str:
 def _always(agent: str, folder: Path, file: Path, text: str) -> bool:
     """Whether the tool puts this file of its home folder into every conversation."""
     relative = file.relative_to(folder).parts
+    if agent == "codex" and (other := folder / "AGENTS.override.md").is_file() and other.stat().st_size:
+        return False  # read instead of AGENTS.md
     if agent == "claude" and relative[0] == "rules":
         return not _only_for_some_paths(text)
     if relative != (_INSTRUCTIONS.get(agent),):
@@ -134,11 +165,20 @@ def _always(agent: str, folder: Path, file: Path, text: str) -> bool:
 
 def _only_for_some_paths(text: str) -> bool:
     """A rule with `paths:` in its front matter is loaded only beside such a file."""
+    return any(line.startswith("paths:") for line in _front_matter(text))
+
+
+def _forked(text: str) -> bool:
+    """A skill with `context: fork` runs in a subagent: its text never reaches the conversation."""
+    pairs = (line.partition("#")[0].partition(":") for line in _front_matter(text))
+    return any(key == "context" and value.strip().strip("\"'") == "fork" for key, _, value in pairs)
+
+
+def _front_matter(text: str) -> Iterator[str]:
     lines = text.lstrip("\ufeff").splitlines()
-    if not lines or lines[0].strip() != "---":
-        return False
-    head = iter(lines[1:])
-    return any(line.startswith("paths:") for line in iter(lambda: next(head, "---").rstrip(), "---"))
+    if lines and lines[0].strip() == "---":
+        head = iter(lines[1:])
+        yield from iter(lambda: next(head, "---").rstrip(), "---")
 
 
 def _of_the_home(home: Path) -> Iterator[tuple[Path, tuple[str, ...]]]:

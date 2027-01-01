@@ -26,15 +26,15 @@ class TestLessonFolding(unittest.TestCase):
 
     def setUp(self) -> None:
         self.setUp_of_hooks()
-        own_folders = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "", "CODEX_HOME": ""})  # the tools of whoever runs this
+        own_folders = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "", "CODEX_HOME": "", "CLAUDE_PROJECT_DIR": ""})  # the tools of whoever runs this
         own_folders.start()
         self.addCleanup(own_folders.stop)
         self.first, self.second, self.loose = (self._lesson(sentence) for sentence in (FIRST, SECOND, LOOSE))
         self.source.write_text("".join(one.raw + "\n" for one in (self.first, self.second, self.loose)), encoding="utf-8")
 
-    def _lesson(self, sentence: str) -> Lesson:
+    def _lesson(self, sentence: str, held_by: str = "refunds") -> Lesson:
         return new_lesson(sentence, "The source of each transaction must be visible.", "2026-01-31",
-                          files=(base.FILE,), held_by="refunds")
+                          files=(base.FILE,), held_by=held_by)
 
     def _file(self, relative: str, *held: Lesson, head: str = "") -> Path:
         file = self.home / relative
@@ -53,8 +53,18 @@ class TestLessonFolding(unittest.TestCase):
     def _write(self, session: str, **more: object) -> dict[str, object]:
         return {"session_id": session, "tool_name": "Write", "tool_input": {"file_path": base.FILE}, **more}
 
-    def _open_skill(self, session: str, *mode: str, **more: object) -> None:
-        self._context({"session_id": session, "tool_name": "Skill", "tool_input": {"skill": "refunds"}, **more}, *mode)
+    def _open_skill(self, session: str, *mode: str, name: str = "refunds", **more: object) -> None:
+        self._context({"session_id": session, "tool_name": "Skill", "tool_input": {"skill": name}, **more}, *mode)
+
+    def _after_opening(self, session: str, name: str = "refunds") -> str:
+        self._open_skill(session, name=name)
+        return self._context(self._write(session))
+
+    def _pointing(self, relative: str) -> Path:
+        file = self._file(relative)
+        marks = "".join(f"<!-- lesson:{one.id} -->" for one in (self.first, self.second, self.loose))
+        file.write_text(f"# refunds\n\n- Keeping the ledger: `ledger.md`. {marks}\n", encoding="utf-8")
+        return file
 
     def test_held_lessons_become_one_line_and_the_rest_stays_whole(self) -> None:
         skill = self._skill(self.first, self.second)
@@ -95,6 +105,52 @@ class TestLessonFolding(unittest.TestCase):
         context = self._context(self._write("page"))
         self.assertIn("3 lessons", context)
         self.assertIn(str(page), context)
+
+    def test_a_line_that_names_a_page_does_not_bring_the_text(self) -> None:
+        skill = self._pointing(".claude/skills/refunds/SKILL.md")
+        context = self._after_opening("skill-line")
+        self.assertIn("3 lessons", context)
+        self.assertIn(str(skill), context)
+        skill.unlink()
+        rule = self._pointing(".claude/rules/refunds.md")
+        self.assertIn(str(rule), self._context(self._write("rule-line")))
+
+    def test_only_a_mark_in_every_copy_that_can_be_opened_counts(self) -> None:
+        everything = (self.first, self.second, self.loose)
+        self._skill()
+        elsewhere = self._file(".codex/skills/refunds/SKILL.md", *everything)
+        with self.subTest("only the skill of another tool has it"):
+            self.assertIn("3 lessons", self._after_opening("other-tool"))
+        elsewhere.unlink()
+        (self.source.parent / ".git").mkdir()
+        elsewhere = self._file("originals/.claude/skills/refunds/SKILL.md", *everything)
+        with self.subTest("only another project has it"):
+            self.assertIn("3 lessons", self._after_opening("other-project"))
+        elsewhere.unlink()
+        self._file(".claude/plugins/cache/market/money/1.0.0/skills/refunds/SKILL.md", *everything)
+        newest = self._file(".claude/plugins/cache/market/money/2.0.0/skills/refunds/SKILL.md")
+        with self.subTest("only an old version has it"):
+            self.assertIn("3 lessons", self._after_opening("old-version", "money:refunds"))
+        self._file(str(newest.relative_to(self.home)), *everything)
+        with self.subTest("every version has it"):
+            self.assertEqual(self._after_opening("every-version", "money:refunds"), "")
+        self._skill(*everything)
+        self._file("launched/.claude/skills/refunds/SKILL.md")
+        with self.subTest("the folder that the session began in has a copy without it"):
+            with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.home / "launched")}):
+                self.assertIn("3 lessons", self._after_opening("launched"))
+
+    def test_a_forked_skill_never_reaches_the_conversation(self) -> None:
+        self._file(".claude/skills/refunds/SKILL.md", self.first, self.second, self.loose, head="---\ncontext: fork\n---\n")
+        self.assertIn("3 lessons", self._after_opening("forked"))
+
+    def test_codex_reads_an_override_instead_of_its_instructions(self) -> None:
+        ours = [self._lesson(sentence, "AGENTS") for sentence in (FIRST, SECOND, LOOSE)]
+        self.source.write_text("".join(one.raw + "\n" for one in ours), encoding="utf-8")
+        instructions = self._file(".codex/AGENTS.md", *ours)
+        self.assertEqual(self._context(self._write("codex-own"), agent="codex"), "")
+        instructions.with_name("AGENTS.override.md").write_text("Other instructions.\n", encoding="utf-8")
+        self.assertIn(str(instructions), self._context(self._write("codex-override"), agent="codex"))
 
     def test_a_rule_says_nothing_only_to_the_tool_that_always_loads_it(self) -> None:
         rule = self._file(".claude/rules/refunds.md", self.first, self.second, self.loose)

@@ -179,7 +179,7 @@ class LocalLessonHookStore:
         return claim_shown(ids, today, session_id)
 
     def held(self, lessons: Sequence[Lesson], agent: str, cwd: str) -> Mapping[str, Sequence[Holding]]:
-        return holders(lessons, agent, [Path(cwd), *(Path(one.place) for one in lessons)])
+        return holders(lessons, agent, Path(cwd), [Path(one.place) for one in lessons])
 
     def clear(self, session_id: str) -> None:
         _clear_shown(session_id)
