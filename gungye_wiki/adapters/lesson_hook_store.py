@@ -11,16 +11,18 @@ from datetime import date
 from pathlib import Path
 
 from gungye_wiki.adapters.ai_session import session_here
+from gungye_wiki.adapters.ai_skills import holders
 from gungye_wiki.adapters.cache._paths import default_cache_dir
 from gungye_wiki.adapters.fs import LocalFS
 from gungye_wiki.adapters.lesson_folder import LessonFolder
 from gungye_wiki.adapters.lesson_places import files_for, read_lesson_places
-from gungye_wiki.adapters.lessons_shown import clear_session_shown as _clear_shown, note_shown, shown_lately
+from gungye_wiki.adapters.lessons_shown import claim_shown, clear_session_shown as _clear_shown, shown_lately
 from gungye_wiki.adapters.own_log import read_own_log
 from gungye_wiki.adapters.system.any_link import is_link
 from gungye_wiki.adapters.vcs.trust import only_mine
 from gungye_wiki.domain.lesson_files import Lesson, read_lessons
 from gungye_wiki.domain.lesson_list import ListedFiles
+from gungye_wiki.domain.lesson_page import Holding
 from gungye_wiki.domain.not_seen import only_open
 
 _CACHE_FORM = 1
@@ -173,8 +175,11 @@ class LocalLessonHookStore:
     def shown(self, today: date, session_id: str) -> set[str]:
         return {row.id for row in shown_lately(today) if row.conversation == session_id}
 
-    def remember(self, ids: Sequence[str], today: date, session_id: str) -> None:
-        note_shown(ids, today, session_id=session_id)
+    def claim(self, ids: Sequence[str], today: date, session_id: str) -> set[str]:
+        return claim_shown(ids, today, session_id)
+
+    def held(self, lessons: Sequence[Lesson], agent: str, cwd: str) -> Mapping[str, Sequence[Holding]]:
+        return holders(lessons, agent, [Path(cwd), *(Path(one.place) for one in lessons)])
 
     def clear(self, session_id: str) -> None:
         _clear_shown(session_id)

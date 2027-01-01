@@ -913,6 +913,8 @@ def main(argv: list[str] | None = None) -> int:
             return _emit(agent, "deny", "guard hook: empty input (fail-closed)")
         data = json.loads(raw)
         tool_name, tool_input = _normalize_input(agent, data)
+        if tool_name == "Skill":  # nothing to judge; the lessons note what the conversation has read
+            return _allow_with_advisory(agent, data, tool_name, tool_input, str(data.get("cwd") or os.getcwd()))
         if tool_name not in _WRITE_TOOLS | _READ_TOOLS | _SHELL_TOOLS | _AGENT_TOOLS:
             return _emit(agent, "allow")
         folder = str(data.get("cwd") or os.getcwd())

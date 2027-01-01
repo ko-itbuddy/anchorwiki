@@ -58,6 +58,22 @@ def note_shown(ids: Collection[str], today: date, *, session_id: str | None = No
     LocalFS().change_private(str(file), keep)
 
 
+def claim_shown(ids: Collection[str], today: date, session_id: str) -> set[str]:
+    """Those of `ids` that the conversation had not noted yet, noted now. Looking and noting are one step, so of two hooks one gets each."""
+    file = _safe_shown_file()
+    if file is None:
+        return set(ids)
+    claimed: set[str] = set()
+
+    def keep(before: str) -> str:
+        kept = [one for one in read_shown(before) if one.day >= first_day(today)]
+        claimed.update(set(ids) - {one.id for one in kept if one.conversation == session_id})
+        return written([*kept, *(Shown(today.isoformat(), session_id, "", one) for one in dict.fromkeys(ids) if one in claimed)])
+
+    LocalFS().change_private(str(file), keep)
+    return claimed
+
+
 def clear_session_shown(session_id: str = "") -> None:
     """Clear only the given conversation, or the current one if the hook did not name it."""
     conversation = history_cell(session_id or session_here())

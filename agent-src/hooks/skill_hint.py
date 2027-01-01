@@ -154,14 +154,14 @@ def _pop_agy_activity(data: dict[str, object]) -> list[str]:
         return []
 
 
-def _prompt_lessons(prompt: str, data: dict[str, object], folder: str) -> str:
+def _prompt_lessons(prompt: str, data: dict[str, object], folder: str, agent: str) -> str:
     before = sys.dont_write_bytecode
     sys.path.insert(0, str(AGENT_SRC / "hooks"))
     try:
         sys.dont_write_bytecode = True
         from lesson_support import lesson_use_case, session_id
 
-        return lesson_use_case().lessons_for_prompt(prompt, folder, session_id(data))
+        return lesson_use_case().lessons_for_prompt(prompt, folder, session_id(data), agent=agent, helper=bool(data.get("agent_id")))
     except Exception:  # noqa: BLE001
         return ""
     finally:
@@ -205,7 +205,7 @@ def main(argv: list[str] | None = None) -> int:
             if skill is None and (AGENT_SRC / "contributor").is_dir():
                 clone_skill = pick_clone_skill(prompt, skills_dir)
         corrects = log_ok and looks_like_a_correction(prompt) and not any(fnmatch("log", pattern) for pattern in disabled)
-        lessons = _prompt_lessons(prompt, data, session_folder)
+        lessons = _prompt_lessons(prompt, data, session_folder, args.agent)
         if skill or clone_skill or corrects or activity_lines or lessons:
             output = render(args.agent, skill, args.plugin, corrects, activity_lines, clone_skill, lessons)
             sys.stdout.buffer.write((output + "\n").encode("utf-8"))

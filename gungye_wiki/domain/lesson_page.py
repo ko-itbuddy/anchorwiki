@@ -6,7 +6,7 @@ standard library and nothing else.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from gungye_wiki.domain.shell_words import quoted
@@ -34,6 +34,31 @@ def many(number: int, what: str) -> str:
 
 def _was(number: int) -> str:
     return "was" if number == 1 else "were"
+
+
+@dataclass(frozen=True)
+class Holding:
+    """A file of a skill or rule that has the mark of a lesson, as the tool that asks sees it."""
+
+    name: str  # of the skill or rule
+    file: str
+    always: bool = False  # the tool that asks loads the file in every conversation
+    opened_by: str = ""  # opening the skill of this name puts the file into the conversation
+
+    def is_read(self, opened: Collection[str]) -> bool:
+        """False whenever that cannot be told."""
+        return self.always or bool(self.opened_by) and self.opened_by in opened
+
+
+def held_lines(holdings: Iterable[Holding]) -> list[str]:
+    """One line for each skill or rule, in place of the lessons that it holds. One holding for each lesson."""
+    counts: dict[str, int] = {}
+    files: dict[str, dict[str, None]] = {}
+    for one in holdings:
+        counts[one.name] = counts.get(one.name, 0) + 1
+        files.setdefault(one.name, {})[one.file] = None
+    return [f"{many(number, 'lesson')} for this work {'is' if number == 1 else 'are'} written in the skill or rule `{name}`, not repeated here. "
+            f"Open it: {', '.join(files[name])}" for name, number in counts.items()]
 
 
 def with_room(texts: Sequence[str], most: int = MOST_SHOWN, letters: int | None = MOST_LETTERS) -> int:
