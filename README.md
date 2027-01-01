@@ -24,7 +24,7 @@ AI 에이전트는 대화가 초기화되거나 요약될 때마다 어제 정�
 
 `anc`는 폐기됐습니다. 호환 shim은 제공하지 않습니다. 이제 `gye`를 쓰세요. `gye setup`은 `LEGACY_SHIM_MARK`로 확인한 `~/.local/bin/anc`(Windows는 `anc.cmd`)만 자동으로 지우고 다른 프로그램의 `anc`는 보존합니다. 예전 설정 폴더가 있고 새 폴더가 없으면 실제로 있는 설정 파일만 `~/.config/gungye-wiki/`로 복사하라고 안내합니다. 저장소는 `ko-itbuddy/gungye-wiki`, Python 패키지는 `gungye_wiki/`, 환경 변수는 `GUNGYE_WIKI_*`, CLI는 `gye`입니다. `kb.toml`, `kag.yaml`, `sqldump-6`는 그대로 호환됩니다.
 
-0.9.5에서 올린 뒤에는 예전 `~/.config/anchorwiki/`와 `~/.local/share/anchorwiki/program/`이 남습니다. 두 설정 폴더에 이미 같은 이름의 파일이 있는지 먼저 확인하고, 새 폴더를 `install -d -m 700 ~/.config/gungye-wiki`로 만든 다음 예전 폴더에서 존재하는 파일만 복사하세요. 복사한 파일은 각각 `chmod 600`으로 보호합니다. 위키를 처음 검사하기 전에 `gye build --kb <이름 또는 경로>`를 한 번 실행하세요. `gye self uninstall` 기본 실행은 새 프로그램, `gye` 명령, AI 연동을 제거하지만 KB와 두 설정 폴더, 예전 프로그램 폴더는 남깁니다. 복사와 보존 여부를 확인한 뒤 예전 폴더는 직접 정리하세요. 자세한 절차는 [설치 안내](docs/guide/install.md#0100-전환과-cli-설치)와 [업데이트 안내](docs/guide/update.md#095에서-0100으로-올리기)를 보세요.
+0.9.5에서 올린 뒤에는 예전 `~/.config/anchorwiki/`와 `~/.local/share/anchorwiki/program/`이 남습니다. 두 설정 폴더에 이미 같은 이름의 파일이 있는지 먼저 확인하고, 새 폴더를 `install -d -m 700 ~/.config/gungye-wiki`로 만든 다음 예전 폴더에서 존재하는 파일만 복사하세요. 복사한 파일은 각각 `chmod 600`으로 보호합니다. 위키를 처음 검사하기 전에 `gye build --kb <이름 또는 경로>`를 한 번 실행하세요. `gye self uninstall` 기본 실행은 새 프로그램, `gye` 명령, AI 연동을 제거하지만 KB와 두 설정 폴더, 예전 프로그램 폴더는 남깁니다. 각 위키의 푸시 검사를 옮겨 확인할 때까지 예전 프로그램을 남겨 두세요. 설정과 작업 일지 연결을 확인하고, 필요한 언어 서버는 다시 설치하세요. 자세한 절차는 [설치 안내](docs/guide/install.md#0100-전환과-cli-설치)와 [업데이트 안내](docs/guide/update.md#095에서-0100으로-올리기)를 보세요.
 
 아래 설치 명령 중 하나를 OS와 패키지 관리자에 맞춰 실행하세요.
 

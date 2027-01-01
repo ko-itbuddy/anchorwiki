@@ -4,7 +4,7 @@
 
 `anc` is retired and has no compatibility shim. Use `gye`. `gye setup` automatically removes the old `~/.local/bin/anc` shim (`anc.cmd` on Windows) when it finds `LEGACY_SHIM_MARK`, preserving foreign binaries. If the old settings directory exists and the new one is absent, setup prompts you to copy only settings files that exist to `~/.config/gungye-wiki/`. The repository is now `ko-itbuddy/gungye-wiki`, the Python package is `gungye_wiki/`, the environment prefix is `GUNGYE_WIKI_*`, and the command is `gye`. Existing `kb.toml`, `kag.yaml`, and `sqldump-6` files are compatible.
 
-After moving from 0.9.5, the old `~/.config/anchorwiki/` settings and `~/.local/share/anchorwiki/program/` program remain. First check whether either settings folder already has files with the same names. Create the new folder with `install -d -m 700 ~/.config/gungye-wiki`, then copy only files that exist in the old folder and protect each copied file with `chmod 600`. Before your first KB check, run `gye build --kb <name or path>` once. The default `gye self uninstall` removes the new program, `gye` command, and AI integrations, while keeping your KBs, both settings folders, and the old program folder. Check your copy and what you want to keep before removing the old folders yourself. See the [update guide](update.md#from-095-to-0100) for the full steps.
+After moving from 0.9.5, the old `~/.config/anchorwiki/` settings and `~/.local/share/anchorwiki/program/` program remain. First check whether either settings folder already has files with the same names. Create the new folder with `install -d -m 700 ~/.config/gungye-wiki`, then copy only files that exist in the old folder and protect each copied file with `chmod 600`. Before your first KB check, run `gye build --kb <name or path>` once. The default `gye self uninstall` removes the new program, `gye` command, and AI integrations, while keeping your KBs, both settings folders, and the old program folder. Keep the old program until each wiki’s push check has been migrated and verified. Check your settings and work log connection, and reinstall any language servers you need. See the [update guide](update.md#from-095-to-0100) for the full steps.
 
 Choose an installation command for your platform or package manager.
 
@@ -51,6 +51,8 @@ gemini extensions install <folder>
 # Fetch parser packages once
 gye install parsers --yes
 ```
+
+If a corporate proxy causes a TLS certificate error during parser installation, retry with `gye install parsers --yes --system-certificates`.
 
 - Restart your AI agent after installing. In Codex CLI, approve the guard hook under `/hooks`.
 - Refer to a KB by its folder path or its local name from `gye peers list`.
@@ -147,6 +149,6 @@ gye self uninstall             # remove program, gye command, and AI tool plugin
 gye self uninstall --all       # also remove cache, language servers, and settings
 ```
 
-After moving from 0.9.5 to 0.10.0, the default uninstall removes only the new program, `gye` command, and AI integrations. The old program under `~/.local/share/anchorwiki/program/` and settings under `~/.config/anchorwiki/` and `~/.config/gungye-wiki/` stay; check the copied settings and what you want to keep before cleaning them up yourself.
+After moving from 0.9.5 to 0.10.0, the default uninstall removes only the new program, `gye` command, and AI integrations. The old program under `~/.local/share/anchorwiki/program/` and settings under `~/.config/anchorwiki/` and `~/.config/gungye-wiki/` remain. Migrate and verify [each wiki’s push check](update.md#from-095-to-0100) before removing the old program.
 
 Pick specific parts with `--cache`, `--lsp`, `--config`, `--no-plugins`, or `--yes`. Non-interactive runs require `--yes`, and active `commands.lock` prevents removal while printing leftover items and manual cleanup commands. If you made files of your own inside the program folder, that version's folder is kept and you are told where it is.

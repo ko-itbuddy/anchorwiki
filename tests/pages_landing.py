@@ -271,6 +271,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "cta_primary": ("AI 플러그인으로 시작하기 →", "docs/guide/install.html#ai-플러그인으로-설치하기"),
         "cta_secondary": ("전체 README 보기", "overview.html"),
         "install_tabs": ("AI 플러그인 (권장)", "한 줄 CLI", "저장소 + 예제"),
+        "upgrade_link": ("0.9.5에서 올리기 →", "docs/guide/update.html#095에서-0100으로-올리기"),
         "install_notes": (
             ("Claude Code · Codex · Antigravity · Gemini CLI에서 어느 폴더에서나 바로 묻습니다. ", "플러그인 안내 →", "docs/guide/install.html#ai-플러그인으로-설치하기"),
             ("macOS·Linux(install.sh)와 Windows PowerShell(install.ps1) 자동 설치로 CLI와 AI 플러그인·훅을 한 번에 설정하고 업데이트·깔끔 삭제합니다. ", "설치 안내 →", "docs/guide/install.html"),
@@ -332,6 +333,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "cta_primary": ("Install AI Plugin →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
         "cta_secondary": ("Full README", "en/overview.html"),
         "install_tabs": ("AI Plugin (Recommended)", "One-line CLI", "Clone & Example"),
+        "upgrade_link": ("Upgrade from 0.9.5 →", "docs/guide/en/update.html#from-095-to-0100"),
         "install_notes": (
             ("Ask from any project folder in Claude Code, Codex, Antigravity, or Gemini CLI. ", "Plugin guide →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
             ("Auto-install CLI plus AI plugins and hooks on macOS/Linux (install.sh) and Windows PowerShell (install.ps1), with one-command update and clean uninstall. ", "Install guide →", "docs/guide/en/install.html"),
@@ -393,6 +395,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "cta_primary": ("AI プラグインで始める →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
         "cta_secondary": ("日本語 README", "docs/i18n/README.ja.html"),
         "install_tabs": ("AI プラグイン（推奨）", "1 行 CLI", "Clone・サンプル"),
+        "upgrade_link": ("0.9.5 から移行する →", "docs/guide/en/update.html#from-095-to-0100"),
         "install_notes": (
             ("Claude Code / Codex / Antigravity / Gemini CLI でどのフォルダーからでも質問できます。", "プラグイン案内 (EN) →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
             ("macOS / Linux (install.sh) と Windows PowerShell (install.ps1) で CLI と AI プラグイン・フックを一括設定し、更新・クリーン削除も 1 行で行えます。", "インストール (EN) →", "docs/guide/en/install.html"),
@@ -454,6 +457,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "cta_primary": ("安装 AI 插件开始 →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
         "cta_secondary": ("简体中文 README", "docs/i18n/README.zh-CN.html"),
         "install_tabs": ("AI 插件（推荐）", "一行 CLI", "克隆与示例"),
+        "upgrade_link": ("从 0.9.5 升级 →", "docs/guide/en/update.html#from-095-to-0100"),
         "install_notes": (
             ("在 Claude Code、Codex、Antigravity、Gemini CLI 的任意项目目录直接提问。", "插件指南 (EN) →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
             ("在 macOS/Linux (install.sh) 与 Windows PowerShell (install.ps1) 一键安装 CLI 与 AI 插件·钩子，并支持统一更新和干净卸载。", "安装指南 (EN) →", "docs/guide/en/install.html"),
@@ -515,6 +519,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "cta_primary": ("Instalar plugin de IA →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
         "cta_secondary": ("README en español", "docs/i18n/README.es.html"),
         "install_tabs": ("Plugin de IA (Rec.)", "CLI 1 línea", "Clonar + Ejemplo"),
+        "upgrade_link": ("Actualizar desde 0.9.5 →", "docs/guide/en/update.html#from-095-to-0100"),
         "install_notes": (
             ("Pregunta desde cualquier carpeta en Claude Code, Codex, Antigravity o Gemini CLI.", "Guía plugin (EN) →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
             ("Instalación automática de CLI, plugins y hooks en macOS/Linux (install.sh) y Windows PowerShell (install.ps1), con actualización y desinstalación limpia.", "Instalación (EN) →", "docs/guide/en/install.html"),
@@ -576,6 +581,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "cta_primary": ("KI-Plugin installieren →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
         "cta_secondary": ("Deutsches README", "docs/i18n/README.de.html"),
         "install_tabs": ("KI-Plugin (Empf.)", "1-Zeilen-CLI", "Clone & Beispiel"),
+        "upgrade_link": ("Von 0.9.5 umsteigen →", "docs/guide/en/update.html#from-095-to-0100"),
         "install_notes": (
             ("Aus jedem Projektordner in Claude Code, Codex, Antigravity oder Gemini CLI fragen.", "Plugin-Anleitung (EN) →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
             ("Auto-Installation von CLI, Plugins und Hooks unter macOS/Linux (install.sh) und Windows PowerShell (install.ps1), samt Update und sauberer Deinstallation.", "Installation (EN) →", "docs/guide/en/install.html"),
@@ -644,6 +650,7 @@ def _render_one(lang: str, release_html: str) -> str:
     arch_embed = f"{arch_html}?embed=1"
     cta1_lbl, cta1_tgt = d["cta_primary"]
     cta2_lbl, cta2_tgt = d["cta_secondary"]
+    upgrade_label, upgrade_target = d["upgrade_link"]
     it1, it2, it3 = d["install_tabs"]
     in1, in2, in3 = d["install_notes"]
     ft1, ft2, ft3, ft4 = d["feat_tabs"]
@@ -671,6 +678,7 @@ def _render_one(lang: str, release_html: str) -> str:
     <div class="hero-actions">
       <a class="btn btn-primary" href="{h(cta1_tgt)}">{html.escape(cta1_lbl)}</a>
       <a class="btn" href="{h(cta2_tgt)}">{html.escape(cta2_lbl)}</a>
+      <a class="btn" href="{h(upgrade_target)}">{html.escape(upgrade_label)}</a>
     </div>
   </div>
   <div class="install-box" data-tab-group="install">

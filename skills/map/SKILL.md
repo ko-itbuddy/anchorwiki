@@ -26,7 +26,7 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
      gye map --source web=<dir> --source api=<dir> [--config <map.toml>] [--json]
      ```
    Exit 1: the map is not complete; tell the user which source and why. Causes:
-   - A language server it needs is missing, failed, or is not the pinned version. That source is not stored. `gye doctor` shows which server does not answer. `gye install <name>` shows source, size and license; show that to the user and add `--yes` once they agree, then rerun. Do not switch to `--servers off` or add `[fallback_ok]` to `kb.toml` to get past this: parsing alone in its place is the user's decision.
+   - A language server it needs is missing, failed, or is not the pinned version. That source is not stored. After upgrading from 0.9.5, reinstall the servers you need because their installation records changed. `gye doctor` shows which server does not answer. `gye install <name>` shows source, size and license; show that to the user and add `--yes` once they agree, then rerun. Do not switch to `--servers off` or add `[fallback_ok]` to `kb.toml` to get past this: parsing alone in its place is the user's decision.
    - The parsers are missing (`gye install parsers` shows what it would fetch; add `--yes` once the user agrees), or a source could not be read or nothing in it was recognised.
 
    Exit 4: `origin` unreachable; fetch and rerun.

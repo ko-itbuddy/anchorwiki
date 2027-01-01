@@ -235,7 +235,12 @@ gye build --kb <name or path>
 gye check --kb <name or path>
 ```
 
-Missing files are skipped. If a file with the same name already exists in the new folder, do not overwrite it; compare the files and merge the settings you want to keep. The default `gye self uninstall` removes the new program, `gye` command, and AI integrations. It keeps the old program at `~/.local/share/anchorwiki/program/`, the old settings at `~/.config/anchorwiki/`, and the new settings at `~/.config/gungye-wiki/`. Check the copied settings and what you want to keep before cleaning up the old program and settings yourself.
+Missing files are skipped. If a file with the same name already exists in the new folder, do not overwrite it; compare the files and merge the settings you want to keep. The default `gye self uninstall` removes the new program, `gye` command, and AI integrations. It keeps the old program at `~/.local/share/anchorwiki/program/`, the old settings at `~/.config/anchorwiki/`, and the new settings at `~/.config/gungye-wiki/`. Check the copied settings and decide which files to keep. Keep the old program until you have migrated and verified the push check in each wiki.
+
+- **Git push checks.** Version 0.10.0 does not automatically replace the hook installed by 0.9.5. If a wiki reports `WARN push check`, inspect its hook first. Preserve custom changes and integrations with other tools when updating a shared hook.
+- **Work log.** If your old log is in `~/anchorwiki/work`, run `gye log init --kb ~/anchorwiki/work --as-default` in a terminal and confirm the path before your first `gye log add`. Check that the log is connected even if you copied the settings. If a new log already exists, keep both directories and decide where to record new entries. See the [work log guide](work-log.md#getting-started).
+- **Language servers and parsers.** The language server directory and receipt name changed. Reinstall each server you need with `gye install NAME --yes` before running `gye map`. If a corporate proxy causes a TLS certificate error during parser installation, retry with `gye install parsers --yes --system-certificates`.
+- **Shared wikis.** Both versions can read small wikis with the default settings. Pick one version to update code wikis. Alternating versions can repeatedly change analyzer versions and hashes. Before setting `[dumps] store_doc_passages` to `false` in an existing document wiki's `kb.toml`, upgrade everyone to 0.10.0 or newer. Then have one person change the setting, run `gye update`, and commit the setting and the result together. Version 0.9.5 can report zero document facts and still exit with code 0.
 
 ### Several wikis at once
 

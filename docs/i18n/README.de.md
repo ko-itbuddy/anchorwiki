@@ -24,6 +24,8 @@ KI-Agenten vergessen nach jedem Reset oder Compaction die Entscheidungen von ges
 
 `anc` wurde eingestellt. Es gibt keinen Kompatibilitäts-Shim. Verwende `gye`. `gye setup` entfernt den alten Shim `~/.local/bin/anc` (`anc.cmd` unter Windows) automatisch, wenn er `LEGACY_SHIM_MARK` trägt. Fremde Programme bleiben erhalten. Wenn es nur den alten Konfigurationsordner gibt, weist Setup darauf hin, nur vorhandene Dateien nach `~/.config/gungye-wiki/` zu kopieren; der neue Ordner braucht Modus 700, die Dateien Modus 600. Das Repository heißt `ko-itbuddy/gungye-wiki`, das Python-Paket `gungye_wiki/`, die Umgebungsvariablen beginnen mit `GUNGYE_WIKI_*`, und der Befehl heißt `gye`. `kb.toml`, `kag.yaml` und `sqldump-6` bleiben kompatibel.
 
+Behalte das alte Programm, bis die Push-Prüfung in jedem Wiki umgestellt und geprüft ist. Binde das bisherige Arbeitsprotokoll ein und installiere benötigte Sprachserver neu. Die [Upgrade-Anleitung](../guide/en/update.md#from-095-to-0100) beschreibt die Schritte, auch für gemeinsam genutzte Wikis.
+
 Wähle einen Installationsbefehl für dein System oder deine Paketverwaltung.
 
 npm führt `gye` aus dem PATH aus, wenn es verfügbar ist. Andernfalls nutzt npm `uvx`; dafür muss uv installiert sein.

@@ -24,6 +24,8 @@ Los agentes de IA olvidan las decisiones de ayer cada vez que se reinicia o resu
 
 `anc` se ha retirado y no tiene shim de compatibilidad. Usa `gye`. `gye setup` elimina automáticamente el antiguo `~/.local/bin/anc` (`anc.cmd` en Windows) si lleva `LEGACY_SHIM_MARK`, y conserva los ejecutables ajenos. Si existe la carpeta de configuración anterior y falta la nueva, te indica que copies solo los archivos que existan a `~/.config/gungye-wiki/`; crea la carpeta nueva con modo 700 y los archivos con modo 600. El repositorio es `ko-itbuddy/gungye-wiki`, el paquete Python es `gungye_wiki/`, las variables llevan el prefijo `GUNGYE_WIKI_*` y el comando es `gye`. Los archivos `kb.toml`, `kag.yaml` y `sqldump-6` siguen siendo compatibles.
 
+Conserva el programa anterior hasta migrar y verificar la comprobación de push de cada wiki. Vincula el registro de trabajo existente y reinstala los servidores de lenguaje que necesites. Consulta la [guía de actualización](../guide/en/update.md#from-095-to-0100), que incluye los pasos para wikis compartidas.
+
 Elige el comando de instalación para tu sistema o gestor de paquetes.
 
 npm ejecuta `gye` si está en PATH. Si no, usa `uvx`, que requiere tener uv instalado.

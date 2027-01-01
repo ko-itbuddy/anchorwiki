@@ -16,7 +16,7 @@ BLOCKED_ENV = '"ANCHORWIKI_", "KAG_"'
 MIGRATION_DOC = ("Migration instructions", (
     "`anc`", "~/.local/bin/anc", "anc.cmd", "~/.config/anchorwiki/", "~/.local/share/anchorwiki/program/",
 ))
-UPDATE_MIGRATION_DOC = ("Migration instructions", (*MIGRATION_DOC[1], "$HOME/.config/anchorwiki"))
+UPDATE_MIGRATION_DOC = ("Migration instructions", (*MIGRATION_DOC[1], "$HOME/.config/anchorwiki", "~/anchorwiki/work"))
 
 # Each exception covers only the matched text, in the named file.
 ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {

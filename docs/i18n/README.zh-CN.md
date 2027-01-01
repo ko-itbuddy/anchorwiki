@@ -24,6 +24,8 @@ AI 智能体每次重置或压缩对话都会忘记昨天的决定，把相似�
 
 `anc` 已停用，没有兼容 shim，请使用 `gye`。`gye setup` 只自动删除带有 `LEGACY_SHIM_MARK` 的旧 `~/.local/bin/anc`（Windows 为 `anc.cmd`），保留其他程序的同名命令。如果旧配置目录存在而新目录不存在，会提示只复制实际存在的配置文件到 `~/.config/gungye-wiki/`。新目录权限应为 700，文件权限应为 600。仓库为 `ko-itbuddy/gungye-wiki`，Python 包为 `gungye_wiki/`，环境变量前缀为 `GUNGYE_WIKI_*`，命令为 `gye`。`kb.toml`、`kag.yaml` 和 `sqldump-6` 可继续使用。
 
+请保留旧程序，直到每个维基的推送检查都完成迁移和验证。请重新关联原有工作日志，并重新安装所需的语言服务器。共享维基等情形的步骤见[升级指南](../guide/en/update.md#from-095-to-0100)。
+
 按系统和包管理器选择一条安装命令。
 
 npm 优先运行 PATH 中已有的 `gye`。如果找不到 `gye`，npm 会使用 `uvx`，因此需要安装 uv。

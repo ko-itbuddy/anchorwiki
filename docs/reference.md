@@ -51,6 +51,8 @@ gye self update               # CLI + 모든 AI 도구 플러그인·훅·위키
 gye self uninstall --dry-run  # 제거할 항목과 보존될 위키·일지·GitHub 자료 미리 보기 (--all --yes로 깔끔 제거)
 ```
 
+회사 프록시의 인증서 때문에 파서 설치가 실패하면 `gye install parsers --yes --system-certificates`를 실행하세요. 0.9.5의 푸시 검사·작업 일지·언어 서버와 공유 문서 위키는 [업데이트 안내](guide/update.md#095에서-0100으로-올리기)를 따라 옮기세요.
+
 설치 스크립트에서 플러그인 설치·동기화를 건너뛰려면 `GUNGYE_WIKI_SKIP_PLUGINS=1`을 환경에 설정합니다. CLI만 설치한 뒤 나중에 `gye self plugins --yes`로 동기화할 수 있습니다.
 
 ### clone에서 CLI 업데이트

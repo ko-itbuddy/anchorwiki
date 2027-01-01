@@ -11,7 +11,7 @@ In a command, put every id and every name in single quotes. One that itself hold
 2. A failed source, file or text piece does not hold up the others. Tell the user every line under `NOT UP TO DATE`, one by one: each keeps the rows it had, names the command that shows more, and is read again at the next run.
    - `not checked, its latest state could not be read` (exit 4): never call that source current.
    - `gives no text any more` (exit 5): all files of that source were read and hold no text, so its passages were taken out. Ask the user whether that was meant. If not, bring the files back and run it again.
-   - A missing language server needs the user's word before `uv run scripts/gye.py install <name> --yes`; `--no-map` leaves the map as it is.
+   - After upgrading from 0.9.5, language servers use new installation records. A missing language server needs the user's word before `uv run scripts/gye.py install <name> --yes`; `--no-map` leaves the map as it is.
    - `STOPPED at <step>: the KB itself is not sound`: running it again does not help. Show the user the `FAIL` line.
 3. Tell the user these lines, whatever the exit code:
    - `refused <source>:<file>:<line>`: that content was left out of the KB. Do not edit the source to get it through.

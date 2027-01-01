@@ -24,6 +24,8 @@ Gungye Wiki records what you did, decided, deferred, wait on, and learned—one 
 
 ## Getting Started
 
+If you upgraded from 0.9.5, [reconnect your existing log](update.md#from-095-to-0100) before adding an entry. If a new log already exists, keep both directories and check which one should receive new entries.
+
 The very first entry creates a private KB named `work` at `~/gungye-wiki/work` automatically (owner-only permissions on macOS/Linux). To pick a custom folder or name, run `gye log init --kb <dir> --name <name>` in your terminal and answer `y`. The first log is the default one. When there is a default log, this command only takes your yes for a log in that folder and leaves the default as it is: the yes is kept for each log, and lines go into that one only with `--kb`. `--as-default` moves the default, and from then on the lines of all projects go there. `add` and `learn` give each new line an ID such as `^k3f9` and leave existing unnumbered lines written by other tools alone. Run `gye log index --write-ids` to add IDs to those lines and make them searchable. This command changes the existing Markdown files.
 
 ```sh
