@@ -210,7 +210,7 @@ git push --atomic origin <커밋>:refs/heads/main <커밋>:refs/heads/next
 ```bash
 mkdir ../release-X.Y.Z-files
 git archive --format=tar --prefix=gungye-wiki-X.Y.Z/ <커밋> | gzip -n -9 > ../release-X.Y.Z-files/gungye-wiki-X.Y.Z.tar.gz
-python3 scripts/build_windows_release.py <커밋> ../release-X.Y.Z-files/gungye-wiki-X.Y.Z-windows-x64.zip
+python3 tools/windows-launcher/build.py <커밋> ../release-X.Y.Z-files/gungye-wiki-X.Y.Z-windows-x64.zip
 (cd ../release-X.Y.Z-files && shasum -a 256 gungye-wiki-X.Y.Z.tar.gz gungye-wiki-X.Y.Z-windows-x64.zip > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
 gh release create vX.Y.Z --verify-tag --draft --title "궁예위키 X.Y.Z" --notes-file ../release-X.Y.Z.md ../release-X.Y.Z-files/gungye-wiki-X.Y.Z.tar.gz ../release-X.Y.Z-files/gungye-wiki-X.Y.Z-windows-x64.zip ../release-X.Y.Z-files/SHA256SUMS
 gh release edit vX.Y.Z --draft=false --latest
