@@ -583,25 +583,28 @@ class _KnowsNothing(StandIn):
 class LuauIntoKbTest(unittest.TestCase):
     """A `require` inside a function, in a KB whose only code the map alone reads."""
 
+    pack = "code-repo"
+
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(self.root / "cache")))
-        self.enterContext(patch.object(map_cli, "LocalServers", lambda **_: _KnowsNothing({}, {})))
+        self.states: dict[str, str] = {}
+        self.enterContext(patch.object(map_cli, "LocalServers", lambda **_: _KnowsNothing(self.states, {})))
         for module in (map_cli, check):
             self.enterContext(patch.object(module, "pinned_versions", lambda: PINNED))
         self.kb = self.root / "kb"
-        self.done(init.main, "--kb", str(self.kb), "--pack", "code-repo")
+        self.done(init.main, "--kb", str(self.kb), "--pack", self.pack)
 
     def done(self, main, *args: str) -> str:
         code, out, err = run(main, *args)
         self.assertEqual(code, 0, (out, err))
         return out + err
 
-    def source(self, name: str, files: dict[str, str]) -> None:
+    def source(self, name: str, files: dict[str, str], kind: str = "code") -> None:
         (self.root / name).mkdir()
         git(self.root / name, "init", "-b", "main")
         self.commit(name, files)
-        self.done(add_source.main, name, f"../{name}", "--kb", str(self.kb), "--kind", "code", "--branch", "main")
+        self.done(add_source.main, name, f"../{name}", "--kb", str(self.kb), "--kind", kind, "--branch", "main")
 
     def commit(self, name: str, files: dict[str, str]) -> None:
         for path, text in files.items():
@@ -623,6 +626,13 @@ class LuauIntoKbTest(unittest.TestCase):
             self.done(check.main, "--kb", str(self.kb), "--gate", "merge")
             self.assertEqual(self.imports(), drawn)
 
+    def test_update_needs_no_language_server_where_extract_reads_the_source(self) -> None:
+        self.states.update(python="missing", luau="missing")
+        self.source("tool", {"rates.py": "def rate(x):\n    return x\n", "limit.lua": "return 1\n"})
+        self.assertIn("[map] ok, ", said := self.done(update.main, "--kb", str(self.kb)))
+        self.assertIn("not needed", next(line for line in said.splitlines() if line.startswith("[map]")))
+        self.done(check.main, "--kb", str(self.kb), "--gate", "merge")
+
     def test_extract_names_a_source_that_it_left_behind(self) -> None:
         self.source("tool", {"rates.py": "def rate(x):\n    return x\n"})
         self.source("game", {"Parcel.luau": _PARCEL})
@@ -639,3 +649,16 @@ class LuauIntoKbTest(unittest.TestCase):
             self.done(command, "--kb", str(self.kb))
         said = self.done(extract.main, "--kb", str(self.kb))
         self.assertIn("source 'game': no extractor of pack 'code-repo' takes its code, as Parcel.luau", said)
+
+
+@NEEDS_PARSERS
+class LuauIntoKbWithoutCodeRulesTest(unittest.TestCase):
+    """A pack with no rule for code: the map is where its facts come from."""
+
+    pack = "roblox-project"
+    setUp, done, source, commit = LuauIntoKbTest.setUp, LuauIntoKbTest.done, LuauIntoKbTest.source, LuauIntoKbTest.commit
+
+    def test_update_alone_draws_the_map_and_the_merge_gate_passes(self) -> None:
+        self.source("game", {"Parcel.luau": _PARCEL, "Depot.luau": _DEPOT}, kind="roblox")
+        self.done(update.main, "--kb", str(self.kb))
+        self.done(check.main, "--kb", str(self.kb), "--gate", "merge")

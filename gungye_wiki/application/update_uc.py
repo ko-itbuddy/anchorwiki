@@ -25,6 +25,7 @@ from gungye_wiki.domain.checks import STORE_LACKS_TEXTS
 from gungye_wiki.domain.model import TABLE_ORDER, TOOL_CHECKED, Rows, SourceUnreachableError, canonical_json
 from gungye_wiki.domain.node_id import new_id
 from gungye_wiki.domain.pack_schema import Pack
+from gungye_wiki.domain.path_pattern import path_matches
 from gungye_wiki.domain.row_hash import FACT_TABLES, row_key_for_row
 from gungye_wiki.domain.source_state import is_read
 from gungye_wiki.domain.writer_rules import attrs_of
@@ -135,14 +136,17 @@ def first_time(readings: Readings | None, what: str) -> bool:
 
 def map_reason(
     rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str, reads: Callable[[str], bool],
-    leave: Collection[str] = (),
+    leave: Collection[str] = (), reads_alone: Callable[[str], bool] = lambda path: False,
 ) -> str:
     """Why this KB has a map to draw; "" when it has none. The files of sources in `leave` are not listed.
 
     Python alone is no reason: `extract` reads it, and a map of it is drawn when someone asked for one.
+    A file that `reads_alone` takes counts only where no rule of the pack for code takes a file of its source:
+    `extract` then gets no fact from it. Where it does, a map is drawn when someone asked for one.
     """
     if INDEX not in pack.node_types or not pack.gap_reasons:
         return ""
+    code_rules = [glob for rule in pack.extractors if rule.source_kind == "code" for glob in rule.globs]
     for raw in own_sources(rows.table("source")):
         kind = pack.evidence_kinds.get(str(raw["kind"]))
         if kind is None or kind.adapter != "code":
@@ -153,7 +157,11 @@ def map_reason(
             return f"{src.name} has one"
         if ddl_setting(src) is not None:
             return f"{src.name} holds table definitions"
-        if src.name not in leave and any(reads(path) for path in vcs.list_files(src, vcs.head(src))):
+        if src.name in leave:
+            continue
+        files = vcs.list_files(src, vcs.head(src))
+        extracted = any(path_matches(path, glob) for path in files for glob in code_rules)
+        if any(reads(path) or not extracted and reads_alone(path) for path in files):
             return f"{src.name} holds code it reads"
     return ""
 

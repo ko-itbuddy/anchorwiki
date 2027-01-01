@@ -440,11 +440,12 @@ class Update:
         ctx = self.ctx
         if self.no_map:
             return "left out (--no-map)"
-        languages = [*(r.language for r in make_readers()), *(r.language for r in make_callers())]
-        readers = [language for language in languages if language("x.py") is None]
+        always = [r.language for r in make_readers() if r.language("x.py") is None]
+        alone = [r.language for r in make_callers() if r.language("x.py") is None]  # C#, Lua and Luau too
         why = map_reason(
             self.rows(), ctx.pack, self.vcs["code"], ctx.fs, self.kb_dir,
-            lambda path: any(language(path) for language in readers), self.out,
+            lambda path: any(language(path) for language in always), self.out,
+            lambda path: any(language(path) for language in alone),
         )
         if not why:
             return "not needed: this KB has no map, and no code that only the map reads"
