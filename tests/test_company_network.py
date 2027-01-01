@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import shutil
 import socket
@@ -17,6 +19,7 @@ from unittest import mock
 import tests  # noqa: F401 - settings of its own
 from gungye_wiki.adapters import parser_packages
 from gungye_wiki.adapters.program import kind_of
+from scripts import gye
 
 ROOT = Path(__file__).resolve().parents[1]
 ADVICE = "install parsers --yes --system-certificates"
@@ -78,6 +81,21 @@ class CompanyNetworkTest(unittest.TestCase):
 
 
 class TrustTest(unittest.TestCase):
+    def test_failed_install_mentions_system_certificates_without_another_probe(self) -> None:
+        for system in (False, True):
+            with (
+                self.subTest(system=system),
+                mock.patch.object(gye, "on_path", return_value="uv"),
+                mock.patch.object(parser_packages, "fetch", return_value=(["uv"], {})),
+                mock.patch.object(subprocess, "run", return_value=mock.Mock(returncode=2)) as ran,
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()) as error,
+            ):
+                self.assertEqual(gye._install_parsers(True, system), 1)
+                self.assertIn("uv ended with 2", error.getvalue())
+                self.assertEqual(ADVICE in error.getvalue(), not system)
+                ran.assert_called_once()
+
     def test_uv_is_asked_what_it_calls_the_certificates_of_the_system(self) -> None:
         for known, words in (("--native-tls and --system-certs", ["--system-certs"]), ("--native-tls", ["--native-tls"]),
                              ("--tls-ca-store <STORES> --system-certs", ["--tls-ca-store", "system"])):

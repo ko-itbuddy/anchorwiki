@@ -781,6 +781,43 @@ class TestHookFile(PushCase):
         self.assertEqual(push_hook.refresh_owned_hooks([self.kb], ROOT), [])
         self.assertFalse(self.hook.exists())
 
+    def test_update_refreshes_the_exact_old_hook_and_it_checks_a_real_commit(self) -> None:
+        self.fake_uv()
+        self.new_kb()
+        prior_root = (self.tmp / "old 'program'").as_posix()
+        self.hook.write_text(push_hook._legacy_text(prior_root), encoding="utf-8", newline="\n")
+        self.assertIn("old hook still needs to be updated", push_check.missing_push_check(self.kb))
+        push_check.keep_push_check(self.kb)  # the step used by update
+        self.assertEqual(self.hook.read_text(encoding="utf-8"), hook_text(ROOT.as_posix()))
+        self.assertEqual(push_check.missing_push_check(self.kb), "")
+        sha, bare = self.commit(), self.bare()
+        done = self.git("push", "-q", str(bare), "main")
+        self.assertEqual(done.stderr, "")
+        self.assertEqual(self.git("rev-parse", "main", cwd=bare).stdout.strip(), sha)
+
+    def test_update_preserves_a_foreign_hook_calling_the_old_side_file(self) -> None:
+        self.new_kb()
+        side = self.repo / ".git" / push_hook.LEGACY_BESIDE
+        caller = f"#!/bin/sh\n{push_hook.LEGACY_LINE}\n# maintained separately\n".encode()
+        self.hook.write_bytes(caller)
+        side.write_bytes(push_hook._legacy_text(self.tmp.as_posix()).encode())
+        push_check.keep_push_check(self.kb)
+        self.assertEqual(self.hook.read_bytes(), caller)
+        self.assertEqual(side.read_text(encoding="utf-8"), hook_text(ROOT.as_posix()))
+        self.assertFalse((side.parent / push_hook.BESIDE).exists())
+        self.assertEqual(push_check.missing_push_check(self.kb), "")
+
+    def test_refresh_does_not_replace_customized_old_hooks(self) -> None:
+        self.new_kb()
+        body = (push_hook._legacy_text(self.tmp.as_posix()) + "# maintained separately\n").encode()
+        paths = (self.hook, self.repo / ".git" / push_hook.LEGACY_BESIDE)
+        for path in paths:
+            path.write_bytes(body)
+        self.assertEqual(push_hook.refresh_owned_hooks([self.kb], ROOT), [])
+        push_check.keep_push_check(self.kb)
+        for path in paths:
+            self.assertEqual(path.read_bytes(), body)
+
     def test_deleted_installed_version_hook_falls_back_to_anc(self) -> None:
         self.new_kb()
         self.commit()

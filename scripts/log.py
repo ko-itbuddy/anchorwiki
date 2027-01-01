@@ -232,7 +232,14 @@ def _agrees_to(remotes: Remotes, of_all: bool = False) -> bool | None:
 
 def _make_by_itself() -> None:
     """The first line makes the log: private, on this computer, in the usual folder, and nowhere a push could reach."""
-    folder = (Path.home() / "gungye-wiki" / "work").resolve()
+    home = Path.home()
+    legacy = home / "anchorwiki" / "work"
+    if (legacy / "kb.toml").is_file():
+        raise AskAPerson(
+            f"an existing work log is in {legacy}. To register it as the default, run this in a terminal: "
+            f"{_command(str(legacy), 'init', '--as-default')}"
+        )
+    folder = (home / "gungye-wiki" / "work").resolve()
     own = read_own_log()
     if folder.exists() or remotes_around(folder).names or any(e.name == NAME for e in read_list()) or own.apart_at(folder) or any(one.name == NAME for one in own.apart):
         raise AskAPerson(f"there is no work log yet, and {folder} or its name is taken or lies in a repository with a remote. "

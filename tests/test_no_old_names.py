@@ -38,6 +38,10 @@ ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
         '_version_in(root, "kagkit", "anc.py")', '("anc.cmd" if windows_shells(windows) else "anc")',
     )),
     "gungye_wiki/adapters/reader/config.py": ("Reads the existing kag.yaml format", ("kag_yaml",)),
+    "gungye_wiki/adapters/vcs/push_hook.py": ("Recognizes exact hooks installed by 0.9.5", (
+        "anchorwiki-pre-push", 'replace("Gungye Wiki", "AnchorWiki")', "command -v anc",
+        "' anc push_check", "# AnchorWiki push check 1",
+    )),
     "gungye_wiki/adapters/uninstall.py": ("Legacy plugin and shim removal", (
         '("gungye-wiki", "anchorwiki")', '("anchorwiki",) if legacy_only', "anc is retired",
     )),
@@ -50,6 +54,7 @@ ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
         "removed legacy anc shim", "anc is retired", 'config / "anchorwiki"', "legacy settings remain in ~/.config/anchorwiki",
         "~/.local/share/anchorwiki/program",
     )),
+    "scripts/log.py": ("Finds an existing work log before creating one", ('home / "anchorwiki" / "work"',)),
     "scripts/release_notes.py": ("Separate examples repository", (EXAMPLES,)),
     "tests/check_release.py": ("Separate examples repository", (EXAMPLES,)),
     "tests/examples_repo/README.en.md": ("Separate examples repository", (EXAMPLES,)),
@@ -63,6 +68,7 @@ ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
         "bin\\anc.cmd", '"anc.before"', r"anchorwiki shim, written by scripts/anc\.py setup",
     )),
     "tests/test_install_sh.py": ("Checks legacy shim removal", ('.with_name("anc")', "removed legacy anc shim")),
+    "tests/test_log_write.py": ("Tests the previous default work log path", ('self.home / "anchorwiki" / "work"',)),
     "tests/test_packaging.py": ("Checks legacy shim and settings migration", (
         '".config" / "anchorwiki"', "removed legacy anc shim", "legacy settings remain in ~/.config/anchorwiki", 'b"foreign anc"',
     )),

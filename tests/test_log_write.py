@@ -101,6 +101,17 @@ class TestInit(WriteCase):
         self.assertIn("uv run scripts/log.py init", self.add("done", "[shop] 고침", expected=4))
         self.assertEqual(self.everything(), before)
 
+    def test_the_first_line_stops_when_the_old_log_is_not_registered(self) -> None:
+        legacy = self.home / "anchorwiki" / "work"
+        legacy.mkdir(parents=True)
+        (legacy / "kb.toml").write_text('[kb]\nname = "work"\n', encoding="utf-8")
+        before = self.everything()
+        output = self.add("done", "[shop] 고침", expected=4)
+        self.assertIn(str(legacy), output)
+        self.assertIn("init --as-default --kb", output)
+        self.assertEqual(self.everything(), before)
+        self.assertFalse(self.kb.exists())
+
     def test_it_is_not_made_in_a_repository_with_a_remote(self) -> None:
         for args in (("init", "-q", str(self.home)), ("-C", str(self.home), "remote", "add", "origin", "https://example.com/dots.git")):
             subprocess.run(["git", *args], check=True, capture_output=True)

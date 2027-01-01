@@ -1,7 +1,8 @@
 """CLI: gye <verb> ... — one short command for everything in scripts/.
 
   gye install NAME|all [--yes]   language servers (shows the download first)
-  gye install parsers [--yes]    the packages that read documents, and code for `gye map`, `gye ddl` and `gye update`
+  gye install parsers [--yes] [--system-certificates]
+                                packages for documents and code used by map, ddl and update
   gye uninstall NAME|all
   gye list                       what is installed
   gye doctor [--json]            whether the versions on this computer fit together, and the language servers
@@ -228,7 +229,8 @@ def _install_parsers(yes: bool, system_certificates: bool = False) -> int:
     if code := subprocess.run(command, env=env, check=False).returncode:
         print(f"FAIL parsers: uv ended with {code}", file=sys.stderr)
         if not system_certificates:
-            _tell_of_certificates(uv)
+            print("If a corporate proxy caused a TLS certificate error, retry with "
+                  "gye install parsers --yes --system-certificates", file=sys.stderr)
         return 1
     parser_packages.fetched(ROOT)
     print("ok installed the parsers")

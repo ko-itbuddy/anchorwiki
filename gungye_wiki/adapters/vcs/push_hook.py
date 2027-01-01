@@ -27,6 +27,8 @@ LINE = (
     f'f="$(git rev-parse --git-common-dir)/{BESIDE}"; if [ -f "$f" ]; then t=$(mktemp); cat >"$t"; '
     'sh "$f" "$@" <"$t" || { rm -f "$t"; exit 1; }; exec <"$t"; rm -f "$t"; fi'
 )
+LEGACY_BESIDE = "anchorwiki-pre-push"
+LEGACY_LINE = LINE.replace(BESIDE, LEGACY_BESIDE)
 
 _TEXT = """#!/bin/sh
 {mark}
@@ -63,6 +65,35 @@ exit 0
 
 def hook_text(root: str) -> str:
     return _TEXT.format(mark=MARK, root=shlex.quote(root), full_folders=FULL_FOLDERS)
+
+
+def _legacy_text(root: str) -> str:
+    return (
+        _TEXT.replace("Gungye Wiki", "AnchorWiki").replace("command -v gye", "command -v anc")
+        .replace("' gye push_check", "' anc push_check")
+        .format(mark="# AnchorWiki push check 1", root=shlex.quote(root), full_folders=FULL_FOLDERS)
+    )
+
+
+def _exact_hook_root(text: str) -> str:
+    assignment = text.partition("\nroot=")[2].partition("\nwhy=")[0]
+    try:
+        words = shlex.split(assignment)
+    except ValueError:
+        return ""
+    return words[0] if len(words) == 1 else ""
+
+
+def _legacy_owned(path: Path, *, moved: bool = False) -> bool:
+    """Match the whole generated file, including its line endings. A marker alone is insufficient."""
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeError):
+        return False
+    root = _exact_hook_root(text)
+    return bool(root and (text == _legacy_text(root) or (moved and text == hook_text(root))))
 
 
 def _read(path: Path) -> str:
@@ -154,27 +185,47 @@ class GitPushHook:
         return (Path(top[0] if top else self.kb_dir) / named[-1]).resolve()
 
     def _own(self, path: Path) -> bool:
-        return not path.is_symlink() and MARK in _read(path).splitlines()[:3]
+        return not path.is_symlink() and path.is_file() and (
+            MARK in _read(path).splitlines()[:3] or _legacy_owned(path)
+        )
+
+    def _legacy_side(self, hook: Path) -> Path | None:
+        assert self.common is not None
+        side = self.common / LEGACY_BESIDE
+        if not _legacy_owned(side, moved=True):
+            return None
+        if any(LEGACY_LINE in _read(path).splitlines() for path in (hook, hook.parent.parent / "pre-push")):
+            return side
+        return None
 
     def state(self) -> str:
         assert self.common is not None
         hook = self._hooks() / "pre-push"
         if hook.parent == self.common / "hooks":
             if self._own(hook):
-                return "there"
+                return "legacy" if _legacy_owned(hook) else "there"
             if not os.path.lexists(hook):
                 return "missing"
         # husky starts `.husky/pre-push` from a file of the same name in `.husky/_`.
-        return "there" if any(_starts_ours(path) for path in (hook, hook.parent.parent / "pre-push")) else "foreign"
+        if any(_starts_ours(path) for path in (hook, hook.parent.parent / "pre-push")):
+            return "there"
+        if side := self._legacy_side(hook):
+            return "legacy" if _legacy_owned(side) else "there"
+        return "foreign"
 
     def put(self) -> None:
         assert self.common is not None
-        hook, text = self.common / "hooks" / "pre-push", hook_text(self.root)
-        if self._hooks() != hook.parent or os.path.lexists(hook) and not self._own(hook):
-            hook = self.common / BESIDE
+        active = self._hooks() / "pre-push"
+        hook = self.common / "hooks" / "pre-push"
+        if active != hook or os.path.lexists(hook) and not self._own(hook):
+            hook = self._legacy_side(active) or self.common / BESIDE
+        self._put(hook)
+
+    def _put(self, hook: Path) -> bool:
+        text = hook_text(self.root)
         there = _read(hook)
         if there == text or self._of_another_clone(there):
-            return
+            return False
         hook.parent.mkdir(exist_ok=True)
         new = hook.with_name(f"{hook.name}.{os.getpid()}")
         try:
@@ -183,6 +234,7 @@ class GitPushHook:
             os.replace(new, hook)
         finally:
             new.unlink(missing_ok=True)
+        return True
 
     def _of_another_clone(self, text: str) -> bool:
         """Keep a hook of another Gungye Wiki folder only when it is not an older or pinned version folder."""
@@ -208,19 +260,24 @@ class GitPushHook:
         return True
 
     def refresh_if_owned(self) -> bool:
-        """Refresh `root=` only when an Gungye Wiki-owned hook already exists; never install or touch foreign hooks."""
+        """Refresh existing managed hooks in place, including the old side file a foreign hook calls."""
+        changed = False
+        for path in self._owned_files():
+            changed = self._put(path) or changed
+        return changed
+
+    def _owned_files(self) -> list[Path]:
         if self.common is None:
-            return False
+            return []
         ours = [path for path in (self.common / "hooks" / "pre-push", self.common / BESIDE) if self._own(path)]
-        if not ours:
-            return False
-        before = {path: _read(path) for path in ours}
-        self.put()
-        return any(_read(path) != before[path] for path in ours)
+        side = self.common / LEGACY_BESIDE
+        if _legacy_owned(side, moved=True):
+            ours.append(side)
+        return ours
 
     def take_out(self) -> bool:
         assert self.common is not None
-        ours = [path for path in (self.common / "hooks" / "pre-push", self.common / BESIDE) if self._own(path)]
+        ours = self._owned_files()
         for path in ours:
             path.unlink()
         return bool(ours)

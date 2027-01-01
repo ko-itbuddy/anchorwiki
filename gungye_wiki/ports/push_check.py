@@ -43,7 +43,7 @@ class PushHook(Protocol):
     repository: str  # the git folder all worktrees share, "" = the KB lies in no repository
 
     def state(self) -> str:
-        """`there`, `missing`, or `foreign`: another hook is in its place and does not start ours."""
+        """`there`, `legacy` (an unchanged old hook), `missing`, or `foreign`."""
         ...
 
     def put(self) -> None:
