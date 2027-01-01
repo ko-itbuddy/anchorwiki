@@ -112,6 +112,12 @@ uv run python tests/check_release.py apple-git <커밋> --records <기록 폴더
 
 새로 받은 폴더에서 git 관련 테스트와 설치 확인, 첫 질문까지 해 봅니다. 컴퓨터의 git 설정을 그대로 쓰는 것이 다른 테스트와 다른 점입니다.
 
+Codex 플러그인이나 훅을 바꾼 릴리스는 같은 커밋을 격리한 Codex에 마켓플레이스로 설치합니다. 궁예위키와 무관한 Git 작업 폴더에서 `hooks/list`를 호출해 `.codex-plugin/plugin.json`이 지정한 `hooks/codex.json`만 읽고, `SessionStart`, `PreToolUse`, `PostToolUse`, `UserPromptSubmit` 네 이벤트를 모두 `--plugin --agent codex`로 실행하도록 등록했는지 확인합니다. Claude Code와 Gemini의 공유 훅이 함께 읽히면 검사가 실패합니다. 실제 사용자 환경에서의 `/hooks` 승인은 사용자가 따로 합니다.
+
+```bash
+uv run python tests/codex_marketplace_smoke.py <커밋>
+```
+
 `push`가 돌리는 보안 점검은 다른 브랜치의 커밋도 봅니다. 푸시하기 전에 볼 것은 [게시 순서](../agent-src/maintainer/publish/skill.src.md)(영어)에 자세히 있습니다.
 
 ## 3. 같은 커밋을 Linux와 Windows에서도 검사하기
