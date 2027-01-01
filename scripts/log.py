@@ -230,15 +230,24 @@ def _agrees_to(remotes: Remotes, of_all: bool = False) -> bool | None:
         f"{', and as the default log it takes the lines of all projects' if of_all else ''}. Keep it here?")
 
 
+def _old_logs(home: Path) -> list[Path]:
+    """The wikis in the folder where the work log lay before, at its top or anywhere below it."""
+    legacy = home / "anchorwiki" / "work"
+    found = [legacy] if (legacy / "kb.toml").is_file() else []
+    for at, folders, _ in os.walk(legacy):
+        folders[:] = sorted(one for one in folders if not one.startswith("."))
+        found += [Path(at, one) for one in folders if Path(at, one, "kb.toml").is_file()]
+    return found
+
+
 def _make_by_itself() -> None:
     """The first line makes the log: private, on this computer, in the usual folder, and nowhere a push could reach."""
     home = Path.home()
-    legacy = home / "anchorwiki" / "work"
-    if (legacy / "kb.toml").is_file():
+    if old := _old_logs(home):
+        commands = "".join(f"\n  {_command(str(one), 'init', '--as-default')}" for one in old)
         raise AskAPerson(
-            f"an existing work log is in {legacy}. To register it as the default, run this in a terminal: "
-            f"{_command(str(legacy), 'init', '--as-default')}"
-        )
+            f"there is an old work log that is not registered, so no new one was made. Run the command of the one to go on with, in a terminal:{commands}\n"
+            f"To start a new log instead: {_command(None, 'init')}")
     folder = (home / "gungye-wiki" / "work").resolve()
     own = read_own_log()
     if folder.exists() or remotes_around(folder).names or any(e.name == NAME for e in read_list()) or own.apart_at(folder) or any(one.name == NAME for one in own.apart):

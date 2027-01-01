@@ -255,6 +255,10 @@ Missing files are skipped. If a file with the same name already exists in the ne
 
 `gye check` and `gye doctor` show how to connect the check. Run `gye push_check --on --kb <name or path>` to install the local companion file. If the hook still needs the connection, the command prints the line to put immediately after the first line of the shell hook. On a fresh clone whose hook already contains that line, installing the companion file is enough. Verify with `gye push_check --status --kb <name or path>`.
 
+### Work log behavior in 0.10.3
+
+When no default log is registered, `gye log add` and `gye log learn` look for `kb.toml` in the old folder `~/anchorwiki/work` and the folders below it before making a new log (folders whose names start with `.` are skipped). If any is found, they write nothing, stop with exit code 4, and show a command to connect each wiki. Run the command of the log you want to go on with in a terminal, and its entries are found again. No log is chosen or moved for you. To start a new log and leave the old one, run `gye log init`. Versions up to 0.10.2 made a new log when the old one was only in a subfolder.
+
 ### Several wikis at once
 
 This moves the wikis on your list in one go. The first command only shows for each wiki its format, whether it can move, and what stops it.
