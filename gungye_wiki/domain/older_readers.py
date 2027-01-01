@@ -18,6 +18,8 @@ NEWER_NODE_TYPES = {
     "policy-docs": frozenset({"idea", "incident", "infra_resource", "measurement"}),
     "work-log": frozenset({"skill", "workflow_step"}),
 }
+# Packs of the program that such a reader does not have: it cannot open a wiki that lists one.
+NEWER_PACKS = frozenset({"marketing", "roblox-project", "unity-project"})
 NEWER_SOURCE_KINDS = {"code-repo": frozenset({"media"}), "policy-docs": frozenset({"media"})}
 # Relations that such a reader does not take between types it has, as (relation, type it starts at; "" for any).
 # Every other new relation starts or ends at a new type.
@@ -53,8 +55,8 @@ class OlderReadersWouldBreak(SystemExit):
     def __init__(self, names: Sequence[str]) -> None:
         super().__init__(
             f"FAIL versions before {READS_FROM} could no longer read this shared wiki: this write adds {', '.join(map(repr, names))}. "
-            f"It was not stored. Update every computer and automation that reads the wiki to {READS_FROM} or later, "
-            f"then run the same command again with {OPTION}.")
+            f"It was not stored. Ask the person who runs the wiki first: every computer and automation that reads it "
+            f"needs {READS_FROM} or later. Then run the same command again with {OPTION}.")
 
 
 @dataclass(frozen=True)
@@ -68,3 +70,8 @@ class OlderReaders:
         """`rows` as a write would leave them. A wiki that holds such a row already has no older reader left to protect."""
         if (names := self.newer.found_in(rows)) and not stored_already(self.newer) and self.shared():
             raise OlderReadersWouldBreak(names)
+
+    def keep_out_pack(self, pack: str, rows: Callable[[], Rows]) -> None:
+        """Before `pack`, one of the program's, is added to a wiki that has `rows`."""
+        if pack in NEWER_PACKS and not self.newer.found_in(rows()) and self.shared():
+            raise OlderReadersWouldBreak([pack])

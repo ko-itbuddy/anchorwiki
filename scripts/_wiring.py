@@ -73,7 +73,7 @@ from gungye_wiki.domain.lesson_files import LESSONS
 from gungye_wiki.domain.model import DUMP_FORMATS, OLD_FORMATS, DumpFormatError, KBConfig, DumpState, Source, SourceUnreachableError, UntrustedRepositoryError, Rows, older_format
 from gungye_wiki.domain.read_once import Places, Reading  # noqa: E402
 from gungye_wiki.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY, NOT_REACHED
-from gungye_wiki.domain.older_readers import OPTION, READS_FROM, Newer, OlderReaders
+from gungye_wiki.domain.older_readers import NEWER_PACKS, OPTION, READS_FROM, Newer, OlderReaders
 from gungye_wiki.domain.pack_merge import merge_packs
 from gungye_wiki.domain.pack_schema import NO_PACK, Pack
 from gungye_wiki.domain.personal_data import looks_like
@@ -1159,7 +1159,10 @@ def load_kb_context(
     peers = PeersOfThisMachine(
         kb_dir, cfg.identity, cfg.identity_problems, None if cfg.cache == "null" else KeptFacts(default_cache_dir()))
     moves = moving and cfg.codec in OLD_FORMATS and cfg.codec != "sqldump"  # that one is moved with an older program first
-    older = None if _told_readers_updated else OlderReaders(Newer.of([place.name for place in pack_paths if place.parent == REPO_ROOT / "packs"]), functools.partial(has_a_remote, kb_dir))
+    of_the_program = [place.name for place in pack_paths if place.parent == REPO_ROOT / "packs"]
+    # with one of the newer packs no older reader can open the wiki: none is left to protect
+    older = None if _told_readers_updated or NEWER_PACKS.intersection(of_the_program) else OlderReaders(
+        Newer.of(of_the_program), functools.partial(has_a_remote, kb_dir))
     codec = make_codec(_READ_WHILE_MOVED if moves else cfg.codec, peers.refuse, clock, None if moves else make_first(cfg, kb_dir, pack, offline=offline),
                        sealed(cfg.identity.id, session_here()), older)
     codec.refuse_newer(str(kb_dir / "dumps"))

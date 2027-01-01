@@ -14,17 +14,14 @@ def holds_newer(conn: sqlite3.Connection, newer: Newer) -> bool:
     node: Any = MODELS["node"]
     edge: Any = MODELS["edge"]
     source: Any = MODELS["source"]
-    evidence: Any = MODELS["evidence"]
 
     def found(query: Any) -> bool:
         return ask(conn, query.limit(1)).fetchone() is not None
 
     if found(node.select(node.uid).where(node.type.in_(sorted(newer.node_types)))):
         return True
-    # a source of a newer kind is refused by an older pack, and so is all that cites it
-    for one in ask(conn, source.select(source.uid).where(source.kind.in_(sorted(newer.source_kinds)))).fetchall():
-        if found(evidence.select(evidence.uid).where(evidence.source == one[0])):
-            return True
+    if found(source.select(source.uid).where(source.kind.in_(sorted(newer.source_kinds)))):  # an older pack refuses the source itself
+        return True
     for rel, start in sorted(newer.edges):
         wanted = [edge.rel == rel]
         if start:
