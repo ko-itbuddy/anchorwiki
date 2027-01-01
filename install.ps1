@@ -92,6 +92,11 @@ def inspect(path):
         return None
 
 
+def invalid_windows_component(component):
+    return (PureWindowsPath(component).is_reserved() or component.endswith((".", " "))
+            or any(char in component for char in ':*?<>|"'))
+
+
 def local_path(root, path, *, file=False):
     if not path.is_absolute():
         raise ValueError(f"{path} must be a full path under {root}")
@@ -100,8 +105,7 @@ def local_path(root, path, *, file=False):
         raise ValueError(f"{path} is outside the user home {root}")
     current = root
     for component in path.relative_to(root).parts:
-        if WINDOWS and (PureWindowsPath(component).is_reserved() or component.endswith((".", " "))
-                        or any(char in component for char in ':*?<>|"')):
+        if WINDOWS and invalid_windows_component(component):
             raise ValueError(f"invalid Windows path: {path}")
         current /= component
         info = inspect(current)
@@ -336,33 +340,40 @@ def remove_placed(home, target, placed):
                 path.unlink()
 
 
-def payload_is_present(target, command_name):
+def read_manifest(target):
     manifest = local_path(target, target / ".shipped", file=True)
     try:
         with manifest.open("rb") as stream:
             data = stream.read(MANIFEST_LIMIT + 1)
-        if len(data) > MANIFEST_LIMIT:
-            return False
-        entries = data.decode("utf-8-sig").replace("\r\n", "\n").removesuffix("\n").split("\n")
-    except (FileNotFoundError, UnicodeDecodeError):
-        return False
-    if len(entries) > ENTRY_LIMIT:
-        return False
+    except FileNotFoundError:
+        return None
+    if len(data) > MANIFEST_LIMIT:
+        raise ValueError(f"ownership index size limit exceeded: {manifest}")
+    entries = data.decode("utf-8-sig").replace("\r\n", "\n").removesuffix("\n")
+    if entries.count("\n") >= ENTRY_LIMIT:
+        raise ValueError(f"ownership index entry count limit exceeded: {manifest}")
     indexed = set()
-    for entry in entries:
+    for entry in entries.split("\n"):
         parts = entry.split("/")
-        if entry == ".shipped" or any(
+        if any(
             part in ("", ".", "..") or "\\" in part or any(ord(char) < 32 or ord(char) == 127 for char in part)
+            or (WINDOWS and invalid_windows_component(part))
             for part in parts
         ):
-            return False
-        path = local_path(target, target.joinpath(*parts), file=True)
-        if path == manifest or path in indexed or not path.is_file():
-            return False
+            raise ValueError(f"invalid path in ownership index {manifest}: {entry!r}")
+        path = Path(*parts)
+        if path == Path(".shipped") or path in indexed:
+            raise ValueError(f"unexpected or duplicate path in ownership index {manifest}: {entry!r}")
         indexed.add(path)
+    return indexed
+
+
+def payload_is_present(target, command_name):
+    indexed = read_manifest(target)
     required = (f"scripts/{command_name}", "scripts/gye.py", "scripts/self.py", "gungye_wiki/__init__.py",
                 "pyproject.toml", "uv.lock")
-    return all(target / entry in indexed for entry in required)
+    return (indexed is not None and all(Path(entry) in indexed for entry in required)
+            and all(local_path(target, target / member, file=True).is_file() for member in indexed))
 
 
 def fill_existing(home, target, root, placed):
@@ -387,7 +398,10 @@ def fill_existing(home, target, root, placed):
             except FileExistsError:
                 placed.pop()
                 local_path(home, path, file=True)
-                if not filecmp.cmp(source, path, shallow=False):
+                if source == root / ".shipped":
+                    if read_manifest(target) != read_manifest(root):
+                        raise ValueError(f"existing ownership index differs from the release and was left alone: {path}") from None
+                elif not filecmp.cmp(source, path, shallow=False):
                     raise ValueError(f"existing file differs from the release and was left alone: {path}") from None
 
 

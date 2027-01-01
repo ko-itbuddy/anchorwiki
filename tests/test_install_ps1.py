@@ -61,7 +61,9 @@ class InstallPs1ContractTest(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
             shipped = ("scripts/gye.cmd", "scripts/replacement.cmd", *support)
-            (target / ".shipped").write_text("\n".join(shipped) + "\n", encoding="utf-8-sig")
+            index = target / ".shipped"
+            canonical = ("\n".join(sorted(shipped)) + "\n").encode("utf-8")
+            legacy_index = ("\r\n".join(shipped) + "\r\n").encode("utf-8-sig")
             installer = home / "install.ps1"
             source = _INSTALL_PS1.read_text(encoding="utf-8")
             account_lookup = "return Path(profile.value)"
@@ -74,12 +76,15 @@ class InstallPs1ContractTest(unittest.TestCase):
             old_legacy = b"@rem anchorwiki shim, written by scripts/anc.py setup\r\n"
             for setup_code, help_code, exit_code in ((23, 0, 1), (0, 24, 1), (0, 0, 0)):
                 with self.subTest(setup=setup_code, help=help_code):
+                    expected_index = canonical if setup_code else legacy_index
+                    index.write_bytes(expected_index)
                     command.write_bytes(old)
                     legacy.write_bytes(old_legacy)
                     done = subprocess.run(args, env={**env, "GYE_TEST_SETUP_EXIT": str(setup_code),
                                                     "GYE_TEST_HELP_EXIT": str(help_code)},
                                           capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
                     self.assertEqual(done.returncode, exit_code, done.stderr)
+                    self.assertEqual(index.read_bytes(), expected_index)
                     self.assertEqual(data.read_text(encoding="utf-8"), "mine")
                     self.assertFalse((home / ".gungye-wiki-install.lock").exists())
                     if exit_code:

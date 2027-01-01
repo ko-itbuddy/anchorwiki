@@ -303,6 +303,45 @@ class TestInstall(_Case):
         self.assertTrue(missing.is_file())
         self.assert_version(version)
 
+    def test_retry_preserves_the_legacy_ownership_index(self) -> None:
+        version = "1.0.0"
+        self.releases.publish(version)
+        args = (None, "--unpack-only", version)
+        unpacked = self.pipe(*args)
+        self.assertEqual(unpacked.returncode, 0, unpacked.stderr)
+        target = self.program / "versions" / version
+        index = target / ".shipped"
+        entries = index.read_text(encoding="utf-8").splitlines()[::-1]
+        missing = target / "scripts" / "gye.py"
+        payload = missing.read_bytes()
+        missing.unlink()
+
+        for extra, message in (("notes.txt", "ownership index differs"), (entries[0], "duplicate path"),
+                               (".", "invalid path in ownership index")):
+            with self.subTest(extra=extra):
+                conflicting = ("\n".join([*entries, extra]) + "\n").encode()
+                index.write_bytes(conflicting)
+                refused = self.pipe(*args)
+                self.assertEqual(refused.returncode, 1, refused.stderr)
+                self.assertIn(message, refused.stderr)
+                self.assertEqual(index.read_bytes(), conflicting)
+                self.assertFalse(missing.exists())
+
+        for newline, encoding in (("\n", "utf-8"), ("\r\n", "utf-8-sig")):
+            with self.subTest(encoding=encoding):
+                missing.unlink(missing_ok=True)
+                legacy = (newline.join(entries) + newline).encode(encoding)
+                index.chmod(0o644)
+                index.write_bytes(legacy)
+                index.chmod(0o444)
+
+                repaired = self.pipe(*args)
+
+                self.assertEqual(repaired.returncode, 0, repaired.stderr)
+                self.assertEqual(missing.read_bytes(), payload)
+                self.assertEqual(index.read_bytes(), legacy)
+                self.assertEqual(index.stat().st_mode & 0o7777, 0o444)
+
     def test_failed_help_restores_shims_with_a_hangul_comment(self) -> None:
         self.assert_failed_help_restores_read_only_managed_shims("# " + "가" * 100 + "\n")
 
