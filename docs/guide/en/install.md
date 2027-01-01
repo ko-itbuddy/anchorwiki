@@ -97,7 +97,9 @@ gye ask "where is the refund period checked?" --kb ../team-wiki/kb
 
 Run the installer as a regular user on macOS and Linux. It refuses UID 0, including root shells started without `sudo`. On Windows, downloads require `curl.exe`. The installer leaves your shell profile alone and tells you to add `~/.local/bin` if needed. The installer uses Python 3.11 or newer and downloads it with uv when needed.
 
-If you set `GUNGYE_WIKI_HOME`, use an absolute path within your account's home. The installer stops if the program or `gye` command path goes through a symbolic link or Windows junction. Only one installation can run per account. If a forced stop leaves `.gungye-wiki-install.lock` in your home, confirm that all installers have stopped and remove the empty lock folder before retrying.
+If you set `GUNGYE_WIKI_HOME`, use an absolute path within your active home. If you set `HOME` or `USERPROFILE` to a separate folder within your account's home, put the program inside that folder. The installer stops if the program or `gye` command path goes through a symbolic link or Windows junction. Only one installation can run per account. If a forced stop leaves `.gungye-wiki-install.lock` in your home, confirm that all installers have stopped and remove the empty lock folder before retrying.
+
+If the old version still starts after installation, check the command path with `command -v gye` on macOS or Linux, or `Get-Command gye` in PowerShell. Put the new home directory’s `.local/bin` ahead of the old command directory on `PATH` and open a new terminal.
 
 ## What is checked, and what is not
 

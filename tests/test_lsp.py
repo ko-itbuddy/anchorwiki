@@ -497,11 +497,16 @@ class TestCommands(unittest.TestCase):
             self.assertEqual((code, "ok removed php 1.18.5" in shown, (Path(home) / "servers" / "php").exists()), (0, True, False))
 
     def test_setup_writes_removes_and_never_overwrites_a_strangers_file(self) -> None:
-        with tempfile.TemporaryDirectory() as home, mock.patch.object(gye, "on_path", return_value=None):
+        with (
+            tempfile.TemporaryDirectory(prefix=".gye-setup-test-", dir=gye._account_home().resolve()) as home,
+            mock.patch.object(gye, "on_path", return_value=None),
+        ):
             shim = Path(home) / ".local" / "bin" / ("gye.cmd" if os.name == "nt" else "gye")
-            self.assertEqual(self.run_main(gye.main, "setup", home=home)[0], 0)
+            code, output = self.run_main(gye.main, "setup", home=home)
+            self.assertEqual(code, 0, output)
             self.assertIn("gye.py", shim.read_text(encoding="utf-8"))
-            self.assertEqual(self.run_main(gye.main, "setup", home=home)[0], 0)
+            code, output = self.run_main(gye.main, "setup", home=home)
+            self.assertEqual(code, 0, output)
             self.assertEqual(self.run_main(gye.main, "setup", "--remove", home=home)[0], 0)
             self.assertFalse(shim.exists())
             shim.write_text("someone else's")

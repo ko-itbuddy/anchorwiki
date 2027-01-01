@@ -16,16 +16,22 @@ class EntryPointPaths(unittest.TestCase):
         launchers = {
             "scripts/gye.cmd": r'%~dp0([\w.-]+\.(?:py|cmd))"',
             "scripts/gye": r'\$here/([\w.-]+\.py)"',
-            "install.ps1": r'"(scripts\\[\w.-]+\.(?:py|cmd))"',
         }
         for launcher, pattern in launchers.items():
             references = re.findall(pattern, (ROOT / launcher).read_text(encoding="utf-8"))
             self.assertTrue(references, launcher)
             for reference in sorted(set(references)):
-                path = (
-                    reference.replace("\\", "/")
-                    if launcher == "install.ps1"
-                    else f"scripts/{reference}"
-                )
+                path = f"scripts/{reference}"
                 with self.subTest(launcher=launcher, path=path):
-                    self.assertTrue(path in tracked, f"{launcher} references missing {path}")
+                    self.assertIn(path, tracked)
+
+        installer = (ROOT / "install.ps1").read_text(encoding="utf-8")
+        references = set(re.findall(r'/ "scripts" / "([^"]+)"', installer))
+        self.assertIn("self.py", references)
+        self.assertIn('/ "scripts" / command_name', installer)
+        command_names = re.search(r'command_name = "([^"]+)" if WINDOWS else "([^"]+)"', installer)
+        self.assertIsNotNone(command_names)
+        assert command_names is not None
+        for reference in references.union(command_names.groups()):
+            with self.subTest(launcher="install.ps1", path=reference):
+                self.assertIn(f"scripts/{reference}", tracked)

@@ -290,7 +290,7 @@ class ParserPackagesTest(unittest.TestCase):
 
     def test_windows_installer_script_present_and_verifies_checksum(self) -> None:
         script = (ROOT / "install.ps1").read_text(encoding="utf-8")
-        for marker in ("SHA256SUMS", "Get-FileHash -Algorithm SHA256", "tar.exe", "gye.cmd"):
+        for marker in ("SHA256SUMS", 'hashlib.file_digest(stream, "sha256")', "tarfile.open", "gye.cmd"):
             self.assertIn(marker, script)
 
     def test_environment_ignores_only_gungye_wiki_version_in_uv_lock(self) -> None:

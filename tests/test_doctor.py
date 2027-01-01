@@ -734,8 +734,10 @@ class SideBySideTest(_Settings):
         tools = self.top / "tools"
         tools.mkdir()
         (tools / "uv").symlink_to(uv)
-        shims = self.top / "home" / ".local" / "bin"
-        env = {**os.environ, "PATH": f"{shims}{os.pathsep}{tools}", "GUNGYE_WIKI_HOME": str(self.top / "servers"), "PYTHONDONTWRITEBYTECODE": "1"}
+        home = Path(self.enterContext(tempfile.TemporaryDirectory(prefix=".gye-doctor-test-", dir=gye._account_home()))).resolve()
+        shims = home / ".local" / "bin"
+        env = {**os.environ, "HOME": str(home), "PATH": f"{shims}{os.pathsep}{tools}",
+               "GUNGYE_WIKI_HOME": str(self.top / "servers"), "PYTHONDONTWRITEBYTECODE": "1"}
 
         def start(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
             return subprocess.run([sys.executable, str(root / "scripts" / "gye.py"), *args], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
