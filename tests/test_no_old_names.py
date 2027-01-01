@@ -47,8 +47,8 @@ ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
     )),
     "gungye_wiki/cli.py": ("Setup help for removing the old shim", ("legacy anc shim",)),
     "gungye_wiki/domain/shared_settings.py": ("Blocks retired environment prefixes", (BLOCKED_ENV,)),
-    "install.ps1": ("Legacy shim backup and removal", (SHIM_MARK, "bin\\anc.cmd", '"anc.before"')),
-    "install.sh": ("Legacy shim removal", (SHIM_MARK, ".local/bin/anc")),
+    "install.ps1": ("Legacy shim backup and removal", (SHIM_MARK, '("anc.cmd" if WINDOWS else "anc")')),
+    "install.sh": ("Legacy shim backup and removal", (SHIM_MARK, '("anc.cmd" if WINDOWS else "anc")')),
     "npm/gungye-wiki/README.md": ("Migration instructions", ("기존 명령 `anc`는 `gye`로 바뀌었습니다.",)),
     "scripts/gye.py": ("Legacy shim and settings migration", (
         "removed legacy anc shim", "anc is retired", 'config / "anchorwiki"', "legacy settings remain in ~/.config/anchorwiki",
@@ -65,7 +65,7 @@ ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
     )),
     "tests/test_gye_speed.py": ("Checks that old launchers are absent", ('.glob("anc*")',)),
     "tests/test_install_ps1.py": ("Checks legacy shim backup", (
-        "bin\\anc.cmd", '"anc.before"', r"anchorwiki shim, written by scripts/anc\.py setup",
+        'shims / "anc.cmd"', r'bin\\anc.cmd', SHIM_MARK,
     )),
     "tests/test_install_sh.py": ("Checks legacy shim removal", ('.with_name("anc")', "removed legacy anc shim")),
     "tests/test_log_write.py": ("Tests the previous default work log path", ('self.home / "anchorwiki" / "work"',)),

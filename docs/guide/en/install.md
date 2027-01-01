@@ -31,7 +31,7 @@ irm https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.ps1 | 
 
 ## Install as an AI plugin
 
-This is the recommended way to use Gungye Wiki. Running the [one-line installer](#install-with-one-line-cli) (`install.sh` on macOS/Linux, `install.ps1` on Windows) or `gye self plugins --yes` automatically configures plugins, skills, and hooks for detected `claude`, `codex`, and `agy` homes in one shot—the commands below are only for manual per-CLI installation. Install the plugin once in your AI agent, and you can ask grounded questions and keep work logs/lessons from any project folder without cloning Gungye Wiki into every repo. You need Git and uv (or Python 3.11+ without uv); the first run fetches the parser packages once (~5 MB).
+Run the [one-line installer](#install-with-one-line-cli) (`install.sh` on macOS/Linux, `install.ps1` on Windows) or `gye self plugins --yes` to configure plugins, skills, and hooks for detected `claude`, `codex`, and `agy` homes. The commands below are for manual setup. Once the plugin is installed, you can ask grounded questions and keep work logs and lessons from any project folder without cloning Gungye Wiki into each one. Install Git and uv before using the one-line installer. The first run fetches the parser packages (~5 MB).
 
 ```sh
 # Claude Code
@@ -92,10 +92,10 @@ gye ask "where is the refund period checked?" --kb ../team-wiki/kb
 | Place | What |
 |---|---|
 | `~/.local/share/gungye-wiki/program` | the program; when `GUNGYE_WIKI_HOME` is set, `program` below that folder |
-| `~/.local/bin/gye` | the command |
+| `~/.local/bin/gye` (`~/.local/bin/gye.cmd` on Windows) | the command |
 | `~/.cache/gungye-wiki` | temporary files that can be made again |
 
-Run the installer as a regular user on macOS and Linux. It refuses UID 0, including root shells started without `sudo`. On Windows it uses the system `curl.exe`. The installer leaves your shell profile alone and tells you to add `~/.local/bin` if needed. uv keeps its files in its own folders and downloads Python when 3.11 or newer is unavailable.
+Run the installer as a regular user on macOS and Linux. It refuses UID 0, including root shells started without `sudo`. On Windows, downloads require `curl.exe`. The installer leaves your shell profile alone and tells you to add `~/.local/bin` if needed. The installer uses Python 3.11 or newer and downloads it with uv when needed.
 
 If you set `GUNGYE_WIKI_HOME`, use an absolute path within your account's home. The installer stops if the program or `gye` command path goes through a symbolic link or Windows junction. Only one installation can run per account. If a forced stop leaves `.gungye-wiki-install.lock` in your home, confirm that all installers have stopped and remove the empty lock folder before retrying.
 

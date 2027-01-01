@@ -31,7 +31,7 @@ irm https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.ps1 | 
 
 ## AI 플러그인으로 설치하기
 
-가장 편한 기본 방법입니다. 아래 [한 줄로 설치하기 (CLI)](#한-줄로-설치하기-cli)(macOS/Linux `install.sh`, Windows `install.ps1`) 또는 `gye self plugins --yes`를 실행하면 이 컴퓨터에 초기화된 `claude`·`codex`·`agy` 플러그인·스킬·훅을 한 번에 자동 설정합니다. 아래 명령은 도구별로 수동 설치할 때만 씁니다. AI 에이전트에 플러그인을 한 번만 설치하면 저장소를 따로 clone하지 않고도 어느 프로젝트 폴더에서나 평소 말로 묻고 작업 일지·교훈을 남길 수 있습니다. Git과 uv가 먼저 있어야 하며(uv가 없으면 Python 3.11 이상 사용), 처음 쓸 때 필요한 패키지(약 5 MB)를 한 번 내려받습니다.
+아래 [한 줄로 설치하기 (CLI)](#한-줄로-설치하기-cli)(macOS/Linux `install.sh`, Windows `install.ps1`) 또는 `gye self plugins --yes`를 실행하면 이 컴퓨터에 초기화된 `claude`·`codex`·`agy`의 플러그인·스킬·훅을 한 번에 설정합니다. 아래 도구별 명령은 수동 설치용입니다. AI 도구에 플러그인을 한 번 설치하면 저장소를 따로 복제하지 않고도 어느 프로젝트 폴더에서나 평소 말로 묻고 작업 일지·교훈을 남길 수 있습니다. 한 줄 설치 전에 Git과 uv를 설치하세요. 처음 쓸 때 필요한 패키지(약 5 MB)를 한 번 내려받습니다.
 
 ```sh
 # Claude Code
@@ -92,10 +92,10 @@ gye ask "환불 가능 기간은 어디서 검사해?" --kb ../team-wiki/kb
 | 곳 | 무엇 |
 |---|---|
 | `~/.local/share/gungye-wiki/program` | 프로그램. `GUNGYE_WIKI_HOME`을 정했으면 그 아래 `program` |
-| `~/.local/bin/gye` | 명령 |
+| `~/.local/bin/gye` (Windows는 `~/.local/bin/gye.cmd`) | 명령 |
 | `~/.cache/gungye-wiki` | 다시 만들 수 있는 임시 파일 |
 
-macOS와 Linux에서는 일반 사용자로 실행하세요. `sudo` 사용 여부와 관계없이 UID 0이면 멈춥니다. Windows에서는 시스템의 `curl.exe`를 사용합니다. 셸 설정 파일은 그대로 두며, `~/.local/bin`이 `PATH`에 없으면 추가하라고 알려 줍니다. uv는 자기 폴더에 파일을 두고, Python 3.11 이상이 없으면 내려받습니다.
+macOS와 Linux에서는 일반 사용자로 실행하세요. `sudo` 사용 여부와 관계없이 UID 0이면 멈춥니다. Windows에서 파일을 받을 때는 `curl.exe`가 필요합니다. 셸 설정 파일은 그대로 두며, `~/.local/bin`이 `PATH`에 없으면 추가하라고 알려 줍니다. 설치기는 Python 3.11 이상을 사용합니다. 쓸 수 있는 버전이 없으면 uv로 내려받습니다.
 
 `GUNGYE_WIKI_HOME`을 지정할 때는 현재 계정의 홈 안에 있는 절대 경로를 사용하세요. 프로그램과 `gye` 명령을 설치할 경로에 심볼릭 링크나 Windows 정션이 있으면 멈춥니다. 같은 계정에서 설치를 동시에 실행하면 먼저 시작한 설치가 끝난 뒤 다시 실행하세요. 강제 종료 뒤 `.gungye-wiki-install.lock` 폴더가 남았다면 실행 중인 설치기가 없는지 확인하고 홈의 빈 잠금 폴더를 지운 뒤 다시 실행하세요.
 

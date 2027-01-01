@@ -375,10 +375,11 @@ class TestSelfUpdateBehavior(unittest.TestCase):
                 self.assertEqual(list(doc.plugins()), [])
 
     def test_install_scripts_mention_gye_self_plugins(self) -> None:
-        self.assertIn("gye self plugins", (ROOT / "install.sh").read_text(encoding="utf-8"))
-        self.assertIn("gye self plugins", (ROOT / "install.ps1").read_text(encoding="utf-8"))
-        self.assertIn("self plugins --yes", (ROOT / "install.sh").read_text(encoding="utf-8"))
-        self.assertIn("self plugins --yes", (ROOT / "install.ps1").read_text(encoding="utf-8"))
+        for name in ("install.sh", "install.ps1"):
+            with self.subTest(installer=name):
+                source = (ROOT / name).read_text(encoding="utf-8")
+                self.assertIn("gye self plugins", source)
+                self.assertIn('launcher(command, "self", "plugins", "--yes")', source)
 
     def test_install_missing_stages_persistent_bundle_and_installs_codex_and_claude(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
