@@ -64,6 +64,7 @@ SUMS_LIMIT = 65_536
 TAR_LIMIT = 512_000_000
 FILE_LIMIT = 500_000_000
 ENTRY_LIMIT = 20_000
+MANIFEST_LIMIT = 16_000_000
 SHIM_MARK = b"gungye-wiki shim, written by scripts/gye.py setup"
 LEGACY_MARK = b"anchorwiki shim, written by scripts/anc.py setup"
 
@@ -207,7 +208,10 @@ def unpack(archive, work, name):
         if stream.read(1024) != bytes(1024) or any(block.strip(b"\0") for block in iter(lambda: stream.read(CHUNK), b"")):
             raise ValueError("the archive listing did not end cleanly")
     root = work / name
-    (root / ".shipped").write_text("\n".join(sorted(shipped)) + "\n", encoding="utf-8", newline="\n")
+    manifest = ("\n".join(sorted(shipped)) + "\n").encode("utf-8")
+    if len(manifest) > MANIFEST_LIMIT:
+        raise ValueError("ownership index size limit exceeded")
+    (root / ".shipped").write_bytes(manifest)
     return root
 
 
@@ -331,10 +335,39 @@ def remove_placed(home, target, placed):
                 path.unlink()
 
 
-def fill_existing(home, target, root, command, placed):
+def payload_is_present(target, command_name):
+    manifest = local_path(target, target / ".shipped", file=True)
+    try:
+        with manifest.open("rb") as stream:
+            data = stream.read(MANIFEST_LIMIT + 1)
+        if len(data) > MANIFEST_LIMIT:
+            return False
+        entries = data.decode("utf-8-sig").replace("\r\n", "\n").removesuffix("\n").split("\n")
+    except (FileNotFoundError, UnicodeDecodeError):
+        return False
+    if len(entries) > ENTRY_LIMIT:
+        return False
+    indexed = set()
+    for entry in entries:
+        parts = entry.split("/")
+        if entry == ".shipped" or any(
+            part in ("", ".", "..") or "\\" in part or any(ord(char) < 32 or ord(char) == 127 for char in part)
+            for part in parts
+        ):
+            return False
+        path = local_path(target, target.joinpath(*parts), file=True)
+        if path == manifest or path in indexed or not path.is_file():
+            return False
+        indexed.add(path)
+    required = (f"scripts/{command_name}", "scripts/gye.py", "scripts/self.py", "gungye_wiki/__init__.py",
+                "pyproject.toml", "uv.lock")
+    return all(target / entry in indexed for entry in required)
+
+
+def fill_existing(home, target, root, placed):
     # A rollback can leave user files in this version. Add release files without replacing any of them.
-    # Publish the launcher last so a retry can recognize a version that was not fully placed.
-    for source in sorted(root.rglob("*"), key=lambda path: (path == root / command, path)):
+    # Publish the ownership index after its files so a retry can recognize a complete payload.
+    for source in sorted(root.rglob("*"), key=lambda path: (path == root / ".shipped", path)):
         relative = source.relative_to(root)
         prior = stamp(source.lstat())
         directory = stat.S_ISDIR(prior[2])
@@ -409,11 +442,11 @@ def install(home, program, version, unpack_only):
         placed = []
         backups = []
         try:
-            if not target_cmd.is_file():
+            if not payload_is_present(target, command_name):
                 root = expand(work, version, command_name)
                 if target.exists():
                     local_path(home, target)
-                    fill_existing(home, target, root, target_cmd.relative_to(target), placed)
+                    fill_existing(home, target, root, placed)
                 else:
                     paths = [root, *sorted(root.rglob("*"))]
                     placed = [(path.relative_to(root), stamp(path.lstat())) for path in paths]

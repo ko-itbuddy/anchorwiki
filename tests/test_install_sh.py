@@ -245,6 +245,64 @@ class TestInstall(_Case):
         self.assertEqual(note.read_text(encoding="utf-8"), "keep this note\n")
         self.assertNotIn("notes/mine.md", (target / ".shipped").read_text(encoding="utf-8").splitlines())
 
+    def test_retry_recovers_payload_around_a_launcher_with_a_changed_mode(self) -> None:
+        version = "1.0.0"
+        target = self.program / "versions" / version
+        launcher = target / "scripts" / "gye"
+        launcher.parent.mkdir(parents=True)
+        original = (ROOT / "scripts" / "gye").read_bytes()
+        launcher.write_bytes(original)
+        launcher.chmod(0o750)
+
+        missing = self.pipe(None, "--unpack-only", version)
+
+        self.assertEqual(missing.returncode, 1, missing.stdout)
+        self.assertIn("could not be downloaded", missing.stderr)
+        self.assertFalse((target / "scripts" / "gye.py").exists())
+
+        self.releases.publish(version)
+        conflicting = original + b"\n# Local change\n"
+        launcher.write_bytes(conflicting)
+        conflict = self.pipe(None, "--unpack-only", version)
+        self.assertEqual(conflict.returncode, 1, conflict.stdout)
+        self.assertIn("existing file differs from the release and was left alone", conflict.stderr)
+        self.assertEqual(launcher.read_bytes(), conflicting)
+        self.assertEqual(launcher.stat().st_mode & 0o7777, 0o750)
+        self.assertFalse((target / ".shipped").exists())
+        launcher.write_bytes(original)
+
+        recovered = self.pipe(None, "--unpack-only", version)
+
+        self.assertEqual(recovered.returncode, 0, recovered.stderr)
+        self.assertTrue((target / "scripts" / "gye.py").is_file())
+        self.assertEqual(launcher.read_bytes(), original)
+        self.assertEqual(launcher.stat().st_mode & 0o7777, 0o750)
+
+    def test_cached_reinstall_checks_the_ownership_index_without_downloading(self) -> None:
+        version = "1.0.0"
+        self.install(version)
+        target = self.program / "versions" / version
+        original_files = self.releases.files.copy()
+        self.releases.files.clear()
+        self.releases.asked.clear()
+
+        for args in (("--unpack-only", version), (version,)):
+            with self.subTest(args=args):
+                cached = self.pipe(None, *args, GUNGYE_WIKI_SKIP_PLUGINS="1")
+                self.assertEqual(cached.returncode, 0, cached.stderr)
+        self.assertEqual(self.releases.asked, [])
+        self.assert_version(version)
+
+        missing = target / "문서.md"
+        missing.unlink()
+        self.releases.files.update(original_files)
+        repaired = self.pipe(None, version, GUNGYE_WIKI_SKIP_PLUGINS="1")
+
+        self.assertEqual(repaired.returncode, 0, repaired.stderr)
+        self.assertIn(f"/releases/download/v{version}/gungye-wiki-{version}.tar.gz", self.releases.asked)
+        self.assertTrue(missing.is_file())
+        self.assert_version(version)
+
     def test_failed_help_restores_shims_with_a_hangul_comment(self) -> None:
         self.assert_failed_help_restores_read_only_managed_shims("# " + "가" * 100 + "\n")
 

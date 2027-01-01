@@ -55,11 +55,19 @@ class InstallPs1ContractTest(unittest.TestCase):
                 f'@rem gungye-wiki shim, written by scripts/gye.py setup --project "{target}"\n'
                 '@if "%1"=="--help" exit /b %GYE_TEST_HELP_EXIT%\n@echo Gungye Wiki 1.0.0 test\n', encoding="utf-8",
             )
+            support = ("scripts/gye.py", "scripts/self.py", "gungye_wiki/__init__.py", "pyproject.toml", "uv.lock")
+            for name in support:
+                path = target / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            shipped = ("scripts/gye.cmd", "scripts/replacement.cmd", *support)
+            (target / ".shipped").write_text("\n".join(shipped) + "\n", encoding="utf-8-sig")
             installer = home / "install.ps1"
-            installer.write_text(_INSTALL_PS1.read_text(encoding="utf-8").replace(
-                "return Path(profile.value)", f"return Path({str(home)!r})",
-            ), encoding="utf-8")
-            env = {**os.environ, "USERPROFILE": str(home), "GUNGYE_WIKI_HOME": str(home / "program data"),
+            source = _INSTALL_PS1.read_text(encoding="utf-8")
+            account_lookup = "return Path(profile.value)"
+            self.assertIn(account_lookup, source)
+            installer.write_text(source.replace(account_lookup, f"return Path({str(home)!r})"), encoding="utf-8")
+            env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home), "GUNGYE_WIKI_HOME": str(home / "program data"),
                    "GUNGYE_WIKI_SKIP_PLUGINS": "1"}
             args = [_PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(installer), "-Version", "1.0.0"]
             old = b"@rem gungye-wiki shim, written by scripts/gye.py setup\r\n"
