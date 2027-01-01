@@ -581,7 +581,7 @@ class _KnowsNothing(StandIn):
 
 @NEEDS_PARSERS
 class LuauIntoKbTest(unittest.TestCase):
-    """#592: a `require` inside a function, in a KB whose only code the map alone reads."""
+    """A `require` inside a function, in a KB whose only code the map alone reads."""
 
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
