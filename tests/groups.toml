@@ -231,6 +231,7 @@ files = [
     "test_doc_formats",
     "test_doc_passages_not_dumped",
     "test_documents",
+    "test_documents_behind",
     "test_empty_pieces",
     "test_evidence_contract",
     "test_evidence_from_its_own_file",
