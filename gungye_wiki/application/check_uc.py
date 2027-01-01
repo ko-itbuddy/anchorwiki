@@ -366,7 +366,7 @@ def _sources_indexed(
     behind = [s.lag for s in statuses if not s.problem and s.lag]
     fix = (
         "run: uv run scripts/extract.py --kb <dir>"
-        " and, for web, Spring and Laravel code: uv run --extra map scripts/map.py --kb <dir>"
+        " and, for web, Spring, Laravel, C#, Lua and Luau code: uv run --extra map scripts/map.py --kb <dir>"
     )
     if INDEX not in pack.node_types:
         fix = f"pack {pack.name!r} has no node type {INDEX!r}; copy it from packs/code-repo/types.toml"
