@@ -514,8 +514,9 @@ def add_kb_option(
     folder.may_default = may_default  # type: ignore[attr-defined]
     global _told_readers_updated
     _told_readers_updated = False  # this call has not said it yet
-    parser.add_argument(OPTION, action=_ReadersUpdated,
-                        help=f"write to a shared wiki what versions before {READS_FROM} cannot read; say it when every reader is updated")
+    if not may_default:  # those write nothing, so there is nothing to stop
+        parser.add_argument(OPTION, action=_ReadersUpdated,
+                            help=f"write to a shared wiki what versions before {READS_FROM} cannot read; say it when every reader is updated")
     parser.add_argument("--debug", action="store_true", help="write down where the time goes, on this computer only; show_times.py shows it")
     parser.add_argument("--kb", type=folder, required=defer, default=None if preview else _NotGiven("kb"), help=what, metavar="KB",
                         action=_EachKB if several else "store")
