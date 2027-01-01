@@ -445,6 +445,22 @@ class DoctorTest(_Settings):
         self.ok(push_check, "--on", "--kb", str(self.top / "a" / "kb"))
         self.assertEqual(self.told(self.top / "a" / "kb"), {})
 
+    def test_custom_push_hook_gets_manual_instructions_without_edits(self) -> None:
+        kb = self.kb("a/kb", "shop")
+        subprocess.run(("git", "init", "-q", str(kb.parent)), check=True)
+        hook = kb.parent / ".git" / "hooks" / "pre-push"
+        original = b"#!/bin/sh\n# my own checks\n"
+        hook.write_bytes(original)
+
+        warning = push_check.missing_push_check(kb)
+        state, action = self.told(kb)["push shop"]
+        self.assertEqual(state, WRONG)
+        for message in (warning, action):
+            self.assertIn("add this one line", message)
+            self.assertIn(push_check.LINE, message.splitlines())
+            self.assertNotIn("push_check.py --on --kb", message)
+        self.assertEqual(hook.read_bytes(), original)
+
     def test_one_person_with_a_remote_gets_a_fault(self) -> None:
         self.assertEqual(self.not_on(remote=True)[0], WRONG)
 

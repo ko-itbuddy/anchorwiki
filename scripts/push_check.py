@@ -88,7 +88,7 @@ def _line(option: str, kb_dir: Path) -> str:
 def _foreign(kb_dir: Path) -> str:
     return (
         f"WARN push check: the repository of {kb_dir} has a pre-push hook or hook folder of its own, which was left alone, so a push to a "
-        "public repository is NOT stopped yet. Add this one line to that pre-push hook, right after its first line (it is for a "
+        "public repository is NOT stopped yet; add this one line to that pre-push hook, right after its first line (it is for a "
         f"hook written for sh):\n{LINE}\nor, if you do not want the check: {_line('--off', kb_dir)}"
     )
 
@@ -136,7 +136,7 @@ def keep_push_check(kb_dir: Path, say_off: bool = False) -> None:
 
 
 def missing_push_check(kb_dir: Path) -> str:
-    """One line for `check.py` and `doctor.py`, which change nothing; "" only when the check is there or there is no repository."""
+    """Read-only advice for check.py and doctor.py. Return an empty string when no advice is needed."""
     try:
         hook = GitPushHook(kb_dir, ROOT)
         if not hook.repository:
@@ -148,6 +148,8 @@ def missing_push_check(kb_dir: Path) -> str:
             return ""
         if state == "legacy":
             return _migrate_hook(kb_dir)
+        if state == "foreign":
+            return _foreign(kb_dir)
     except NotAccepted:
         return as_commands_for(ROOT, (
             "WARN push check: it could not be looked at, because the settings of this repository are not accepted yet and git was not started; "
