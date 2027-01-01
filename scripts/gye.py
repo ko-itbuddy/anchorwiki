@@ -141,7 +141,8 @@ def _account_home() -> Path:
         import ctypes
 
         profile = ctypes.create_unicode_buffer(260)
-        if ctypes.windll.shell32.SHGetFolderPathW(None, 40, None, 0, profile):
+        shell32 = getattr(ctypes, "windll").shell32
+        if shell32.SHGetFolderPathW(None, 40, None, 0, profile):
             raise ValueError("cannot find the current user's profile")
         return Path(profile.value)
     import pwd

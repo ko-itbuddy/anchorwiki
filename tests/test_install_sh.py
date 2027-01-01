@@ -223,6 +223,28 @@ class TestInstall(_Case):
     def test_failed_help_restores_read_only_managed_shims(self) -> None:
         self.assert_failed_help_restores_read_only_managed_shims("")
 
+    def test_retry_fills_a_version_directory_left_with_a_user_note(self) -> None:
+        target = self.program / "versions" / "1.0.0"
+        notes = target / "notes"
+        notes.mkdir(parents=True)
+        note = notes / "mine.md"
+        note.write_text("keep this note\n", encoding="utf-8")
+        self.releases.publish("1.0.0", fail_command="--help")
+
+        failed = self.pipe(None, "1.0.0")
+
+        self.assertEqual(failed.returncode, 1, failed.stdout)
+        self.assertIn("the command gye could not be set to 1.0.0", failed.stderr)
+        self.assertEqual(note.read_text(encoding="utf-8"), "keep this note\n")
+        self.assertFalse((target / "scripts" / "gye").exists())
+        self.assertFalse((target / ".shipped").exists())
+
+        self.install("1.0.0")
+
+        self.assert_version("1.0.0")
+        self.assertEqual(note.read_text(encoding="utf-8"), "keep this note\n")
+        self.assertNotIn("notes/mine.md", (target / ".shipped").read_text(encoding="utf-8").splitlines())
+
     def test_failed_help_restores_shims_with_a_hangul_comment(self) -> None:
         self.assert_failed_help_restores_read_only_managed_shims("# " + "가" * 100 + "\n")
 

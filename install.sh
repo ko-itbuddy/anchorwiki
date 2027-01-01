@@ -41,6 +41,7 @@ main() {
   exec "$python" -I -X utf8 - "$@" <<'GUNGYE_INSTALLER'
 import contextlib
 import ctypes
+import filecmp
 import gzip
 import hashlib
 import os
@@ -330,6 +331,32 @@ def remove_placed(home, target, placed):
                 path.unlink()
 
 
+def fill_existing(home, target, root, command, placed):
+    # A rollback can leave user files in this version. Add release files without replacing any of them.
+    # Publish the launcher last so a retry can recognize a version that was not fully placed.
+    for source in sorted(root.rglob("*"), key=lambda path: (path == root / command, path)):
+        relative = source.relative_to(root)
+        prior = stamp(source.lstat())
+        directory = stat.S_ISDIR(prior[2])
+        path = local_path(home, target / relative, file=not directory)
+        if directory:
+            try:
+                path.mkdir()
+            except FileExistsError:
+                local_path(home, path)
+            else:
+                placed.append((relative, stamp(path.lstat())))
+        else:
+            placed.append((relative, prior))
+            try:
+                os.link(source, path)  # Never replace an existing file.
+            except FileExistsError:
+                placed.pop()
+                local_path(home, path, file=True)
+                if not filecmp.cmp(source, path, shallow=False):
+                    raise ValueError(f"existing file differs from the release and was left alone: {path}") from None
+
+
 @contextlib.contextmanager
 def install_lock(account):
     path = account / ".gungye-wiki-install.lock"
@@ -382,14 +409,17 @@ def install(home, program, version, unpack_only):
         placed = []
         backups = []
         try:
-            if not target.exists():
+            if not target_cmd.is_file():
                 root = expand(work, version, command_name)
-                paths = [root, *sorted(root.rglob("*"))]
-                snapshot = [(path.relative_to(root), stamp(path.lstat())) for path in paths]
-                if inspect(target):
-                    raise ValueError(f"the destination appeared while installing: {target}")
-                placed = snapshot
-                root.rename(target)
+                if target.exists():
+                    local_path(home, target)
+                    fill_existing(home, target, root, target_cmd.relative_to(target), placed)
+                else:
+                    paths = [root, *sorted(root.rglob("*"))]
+                    placed = [(path.relative_to(root), stamp(path.lstat())) for path in paths]
+                    if inspect(target):
+                        raise ValueError(f"the destination appeared while installing: {target}")
+                    root.rename(target)
                 print(f"Gungye Wiki {version}: the SHA-256 is the published one. Unpacked to {target}", flush=True)
             if unpack_only:
                 return
