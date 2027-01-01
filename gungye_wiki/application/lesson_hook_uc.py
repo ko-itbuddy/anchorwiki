@@ -8,7 +8,7 @@ from typing import Protocol
 
 from gungye_wiki.domain.lesson_files import Lesson
 from gungye_wiki.domain.lesson_fit import REQUEST, TOOL, By, fitting
-from gungye_wiki.domain.lesson_page import as_it_stands, original, overflow_index, with_room
+from gungye_wiki.domain.lesson_page import Holding, as_it_stands, held_lines, original, overflow_index, with_room
 from gungye_wiki.domain.lessons_shown import history_cell
 
 _WRITE = frozenset({
@@ -22,6 +22,7 @@ _SHELL = frozenset({
 _PATHS = ("file_path", "path", "Path", "TargetFile", "AbsolutePath", "absolute_path", "notebook_path", "NotebookPath",
           "filePath", "SearchPath", "dir_path", "paths", "Paths", "files")
 _PATCH_PATHS = ("*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: ")
+_OPENED = "skill:"  # before the name of an opened skill, in the history of what the conversation has
 
 
 class LessonHookStore(Protocol):
@@ -29,7 +30,8 @@ class LessonHookStore(Protocol):
     def read(self, cwd: str) -> Sequence[Lesson]: ...
     def current_session(self) -> str: ...
     def shown(self, today: date, session_id: str) -> set[str]: ...
-    def remember(self, ids: Sequence[str], today: date, session_id: str) -> None: ...
+    def claim(self, ids: Sequence[str], today: date, session_id: str) -> set[str]: ...
+    def held(self, lessons: Sequence[Lesson], agent: str, cwd: str) -> Mapping[str, Sequence[Holding]]: ...
     def clear(self, session_id: str) -> None: ...
     def shell_paths(self, text: str) -> Iterator[str]: ...
 
@@ -57,12 +59,15 @@ class LessonHooks:
     def clear_session_shown(self, session_id: str = "") -> None:
         self.store.clear(session_id)
 
-    def _shown_block(self, lessons: Sequence[Lesson], text: str, files: Sequence[str], rules: Collection[By], session_id: str) -> str:
+    def _shown_block(
+        self, lessons: Sequence[Lesson], text: str, files: Sequence[str], rules: Collection[By], cwd: str, session_id: str, agent: str, helper: bool,
+    ) -> str:
+        """Each lesson once in a conversation: whole, or counted in the line of the skill or rule that holds it, or not at all when that was read."""
         fits = fitting(lessons, text, files, rules=rules).fits
         if not fits:
             return ""
         today = date.today()
-        conversation = history_cell(session_id or self.store.current_session())
+        conversation = self._conversation(session_id)
         try:
             seen = self.store.shown(today, conversation) if conversation else set()
         except OSError:
@@ -70,20 +75,45 @@ class LessonHooks:
         unseen = [fit.lesson for fit in fits if fit.lesson.id not in seen]
         if not unseen:
             return ""
-        blocks = [f"{one.raw}\n{original(f'{one.place}:{one.line}', one.id, held_by=one.held_by)}" for one in unseen]
-        shown = with_room([block + "\n\n" for block in blocks])
         try:
-            if conversation:
-                self.store.remember([one.id for one in unseen[:shown]], today, conversation)
+            held = self.store.held(unseen, agent, cwd)
+        except (OSError, ValueError, RuntimeError):
+            held = {}
+        # A helper has a conversation of its own: what the main one read or always loads is not known to be there.
+        opened = {one.removeprefix(_OPENED) for one in seen if one.startswith(_OPENED)}
+        read = set() if helper else {number for number, holdings in held.items() if any(one.is_read(opened) for one in holdings)}
+        whole = [one for one in unseen if one.id not in held]
+        folded = [one for one in unseen if one.id in held and one.id not in read]
+        blocks = [f"{one.raw}\n{original(f'{one.place}:{one.line}', one.id)}" for one in whole]
+        shown = with_room([block + "\n\n" for block in blocks])
+        claimed = self._claim([one.id for one in (*whole[:shown], *folded)], today, conversation)
+        said = [block for one, block in zip(whole[:shown], blocks) if one.id in claimed]
+        lines = held_lines(held[one.id][0] for one in folded if one.id in claimed)
+        if not said and not lines:
+            return ""
+        more = overflow_index(whole, shown) if said else ""
+        return as_it_stands("\n\n".join(filter(None, ("Gungye Wiki lessons for this work", *said, "\n".join(lines), more))))
+
+    def _conversation(self, session_id: str) -> str:
+        return history_cell(session_id or self.store.current_session())
+
+    def _claim(self, ids: Sequence[str], today: date, conversation: str) -> set[str]:
+        """All of them where nothing can be noted: rather said twice than never."""
+        try:
+            return self.store.claim(ids, today, conversation) if conversation and ids else set(ids)
         except (OSError, ValueError):
-            pass
-        return as_it_stands("\n\n".join(filter(None, ("Gungye Wiki lessons for this work", *blocks[:shown], overflow_index(unseen, shown)))))
+            return set(ids)
 
-    def lessons_for_prompt(self, prompt: str, cwd: str, session_id: str = "") -> str:
-        return self._shown_block(self.store.read(cwd), prompt, (), REQUEST, session_id) if prompt.strip() else ""
+    def lessons_for_prompt(self, prompt: str, cwd: str, session_id: str = "", *, agent: str = "", helper: bool = False) -> str:
+        return self._shown_block(self.store.read(cwd), prompt, (), REQUEST, cwd, session_id, agent, helper) if prompt.strip() else ""
 
-    def lessons_for_tool(self, tool_name: str, tool_input: Mapping[str, object], cwd: str, session_id: str = "") -> str:
+    def lessons_for_tool(
+        self, tool_name: str, tool_input: Mapping[str, object], cwd: str, session_id: str = "", *, agent: str = "", helper: bool = False,
+    ) -> str:
         tool = tool_name.casefold()
+        if tool == "skill" and agent == "claude" and not helper and (conversation := self._conversation(session_id)):
+            opened = [_OPENED + name.casefold() for name in _strings(tool_input.get("skill"))]
+            self._claim(opened, date.today(), conversation)
         if tool not in _WRITE and tool not in _SHELL:
             return ""
         files = [value for key in _PATHS for value in _strings(tool_input.get(key))]
@@ -96,4 +126,6 @@ class LessonHooks:
             text = "\n".join(value for key in ("command", "CommandLine", "cmd", "Input", "command_line")
                              for value in _strings(tool_input.get(key)))
             files.extend(self.store.shell_paths(text))
-        return self._shown_block(self.store.read(cwd), text, tuple(dict.fromkeys(files)), TOOL, session_id) if text or files else ""
+        if not text and not files:
+            return ""
+        return self._shown_block(self.store.read(cwd), text, tuple(dict.fromkeys(files)), TOOL, cwd, session_id, agent, helper)

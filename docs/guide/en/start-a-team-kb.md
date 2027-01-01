@@ -194,6 +194,13 @@ The check looks at the request joined with `main`.
 2. It compares the files that the new SQLite writes with the files as they are.
 3. It runs the other checks of `check.py --gate merge`.
 
+`check.py --gate merge` also fails when the wiki is behind its originals: a code source changed after it was read, or a document source (`doc`) has committed new or changed documents that the wiki has not read. For documents it names the source and counts the new and the changed ones. Run `update.py` and commit, and the check passes. Without `--gate merge` it only warns.
+
+- A document that is not committed does not count. In another repository that has a remote, only what was pushed counts. A document inside the folder of the wiki is read before a commit too, as `update.py` does.
+- A folder that git does not keep, and a source that this computer cannot look at, are not compared and do not make the check fail for this. The C15 line names the source.
+- A file that cannot be read is named on the C15 line with the reason. The other documents are still counted.
+- A deleted document does not count.
+
 To run the same check on your own computer, merge `main` into your branch first, then run this.
 
 ```bash

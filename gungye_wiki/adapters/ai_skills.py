@@ -1,4 +1,4 @@
-"""The skills, rules and agents that AI tools load everywhere on this computer and in given projects, by name. Only names of files are read.
+"""The skills, rules and agents that AI tools load everywhere on this computer and in given projects, by name. Only `holders` reads what is in a file.
 
 What only another project has is not found. A skill of a plugin that is switched off counts as there: which ones are on stands in several settings.
 """
@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import os
 import stat
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 from gungye_wiki.adapters.vcs.trust import only_mine
+from gungye_wiki.domain.lesson_files import Lesson, named_in
+from gungye_wiki.domain.lesson_page import Holding
 
 _SKILL = "SKILL.md"
 _SKILLS = f"skills/*/{_SKILL}"
@@ -23,6 +25,12 @@ _TOOLS = (
     (".gemini", "", (_SKILLS, "GEMINI.md", f"extensions/*/{_SKILLS}", f"antigravity*/{_SKILLS}", f"config/{_SKILLS}", f"config/plugins/*/{_SKILLS}")),
 )
 _OF_A_PROJECT = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
+# The folders of a tool that asks, the nearest first.
+_OWN = {"claude": (".claude",), "codex": (".codex", ".agents"), "gemini": (".gemini", ".agents"), "agy": (".gemini", ".agents")}
+# The one file in that folder of the home folder that a tool puts into every conversation.
+_INSTRUCTIONS = {"claude": "CLAUDE.md", "codex": "AGENTS.md", "gemini": "GEMINI.md"}
+_CODEX_READS = 32_768  # bytes of its instructions; what stands further down may never arrive
+_MOST_BYTES = 256_000
 
 
 @dataclass(frozen=True)
@@ -42,15 +50,139 @@ def loaded_by_ai_tools(inside: Iterable[Path], home: Path | None = None) -> Load
 
 
 def _names(folder: Path, patterns: Iterable[str]) -> set[str]:
+    return {name for name, _ in _files(folder, patterns)}
+
+
+def _files(folder: Path, patterns: Iterable[str]) -> Iterator[tuple[str, Path]]:
     """A link to nothing loads nothing."""
-    return {one.parent.name if one.name == _SKILL else one.stem for pattern in patterns for one in folder.glob(pattern) if one.is_file()}
+    return ((one.parent.name if one.name == _SKILL else one.stem, one) for pattern in patterns for one in folder.glob(pattern) if one.is_file())
+
+
+def holders(
+    lessons: Collection[Lesson], agent: str, cwd: Path, places: Iterable[Path], home: Path | None = None,
+) -> dict[str, tuple[Holding, ...]]:
+    """Where the skill or rule that a lesson names really has its mark, by the id of the lesson. A lesson without such a file is not among them.
+
+    `cwd` is where the session is, `places` are the files of the lessons: their projects are looked at too, to say where to read.
+    A holding counts as read only where the text is surely in the conversation.
+    """
+    home = (home or Path.home()).resolve()
+    named = {one.id: (f"<!-- lesson:{one.id} -->", named_in(one.held_by)) for one in lessons if one.held_by and not one.overruled_by}
+    wanted = set().union(*(names for _, names in named.values()))
+    if not wanted:
+        return {}
+    projects = dict.fromkeys(project for place in (cwd, *places) if (project := _project_of(place.resolve(), home)))
+    folders = [(own, folder, patterns, True) for (own, _, _), (folder, patterns) in _with_tool(home)]
+    folders += [(own, project / own, patterns, False) for project in projects for own, _, patterns in _TOOLS]
+    rank = {own: number for number, own in enumerate(_OWN.get(agent, ()))}
+    used = _used_by(agent, home)
+    began = os.environ.get("CLAUDE_PROJECT_DIR")  # a session opens the skills of that folder too
+    starts = [cwd.resolve(), *([Path(began).resolve()] if began else [])]
+    texts: dict[Path, str] = {}
+    found: dict[str, list[Holding]] = {}
+    for own, folder, patterns, of_home in sorted(folders, key=lambda one: rank.get(one[0], len(rank))):
+        for name, file in _files(folder, patterns):
+            key = name.casefold()
+            if key not in wanted:
+                continue
+            skill = file.name == _SKILL
+            for number, (mark, names) in named.items():
+                if key not in names:
+                    continue
+                text = _text(file, texts)
+                if mark in text:
+                    always = of_home and folder == used and _brings(text, mark) and _always(agent, folder, file, text)
+                    opened_by = ""
+                    if skill and agent == "claude" and used:
+                        called = _skill_name(name, file)
+                        copies = [_text(one, texts) for one in _openable(called, used, starts, home)]
+                        if copies and all(_brings(copy, mark) and not _forked(copy) for copy in copies):
+                            opened_by = called.casefold()
+                    found.setdefault(number, []).append(Holding(name, str(file), always, opened_by))
+                elif skill and (page := next((one for one in sorted(file.parent.rglob("*.md")) if mark in _text(one, texts)), None)):
+                    found.setdefault(number, []).append(Holding(name, str(page)))
+    return {number: tuple(holdings) for number, holdings in found.items()}
+
+
+def _brings(text: str, mark: str) -> bool:
+    """The file has the lesson itself. A line with the mark that names another file only sends the reader there."""
+    return mark in text and not any(".md" in line for line in text.splitlines() if mark in line)
+
+
+def _openable(called: str, used: Path, starts: Iterable[Path], home: Path) -> Iterator[Path]:
+    """Every SKILL.md that Claude Code may open under this name: which of several it takes is not told to a hook."""
+    plugin, _, name = called.rpartition(":")
+    if plugin:
+        yield from used.glob(f"plugins/cache/*/{plugin}/*/skills/{name}/{_SKILL}")
+        return
+    above = (place / ".claude" for start in starts for place in (start, *start.parents) if place != home)
+    yield from (file for folder in dict.fromkeys((used, *above)) if (file := folder / "skills" / name / _SKILL).is_file())
+
+
+def _used_by(agent: str, home: Path) -> Path | None:
+    """The folder of the home folder that the tool reads its own files from: a variable can name another one."""
+    own = _OWN.get(agent, ("",))[0]
+    return next((Path(os.environ.get(variable) or home / folder) for folder, variable, _ in _TOOLS if folder == own), None)
+
+
+def _with_tool(home: Path) -> Iterator[tuple[tuple[str, str, tuple[str, ...]], tuple[Path, tuple[str, ...]]]]:
+    for tool in _TOOLS:
+        folder, variable, patterns = tool
+        yield tool, (home / folder, patterns)
+        if variable and (elsewhere := os.environ.get(variable)):
+            yield tool, (Path(elsewhere), patterns)
+
+
+def _text(file: Path, texts: dict[Path, str]) -> str:
+    if file not in texts:
+        try:
+            texts[file] = file.read_text(encoding="utf-8", errors="replace") if file.stat().st_size <= _MOST_BYTES else ""
+        except OSError:
+            texts[file] = ""
+    return texts[file]
+
+
+def _skill_name(name: str, file: Path) -> str:
+    """As the tool that opens it calls it: a skill of a plugin is `plugin:skill`."""
+    parts = file.parts
+    for number, pair in enumerate(zip(parts, parts[1:])):
+        if pair == ("plugins", "cache") and len(parts) > number + 3:
+            return f"{parts[number + 3]}:{name}"
+    return name
+
+
+def _always(agent: str, folder: Path, file: Path, text: str) -> bool:
+    """Whether the tool puts this file of its home folder into every conversation."""
+    relative = file.relative_to(folder).parts
+    if agent == "codex" and (other := folder / "AGENTS.override.md").is_file() and other.stat().st_size:
+        return False  # read instead of AGENTS.md
+    if agent == "claude" and relative[0] == "rules":
+        return not _only_for_some_paths(text)
+    if relative != (_INSTRUCTIONS.get(agent),):
+        return False
+    return agent != "codex" or len(text.encode("utf-8")) <= _CODEX_READS
+
+
+def _only_for_some_paths(text: str) -> bool:
+    """A rule with `paths:` in its front matter is loaded only beside such a file."""
+    return any(line.startswith("paths:") for line in _front_matter(text))
+
+
+def _forked(text: str) -> bool:
+    """A skill with `context: fork` runs in a subagent: its text never reaches the conversation."""
+    pairs = (line.partition("#")[0].partition(":") for line in _front_matter(text))
+    return any(key == "context" and value.strip().strip("\"'") == "fork" for key, _, value in pairs)
+
+
+def _front_matter(text: str) -> Iterator[str]:
+    lines = text.lstrip("\ufeff").splitlines()
+    if lines and lines[0].strip() == "---":
+        head = iter(lines[1:])
+        yield from iter(lambda: next(head, "---").rstrip(), "---")
 
 
 def _of_the_home(home: Path) -> Iterator[tuple[Path, tuple[str, ...]]]:
-    for folder, variable, patterns in _TOOLS:
-        yield home / folder, patterns
-        if variable and (elsewhere := os.environ.get(variable)):
-            yield Path(elsewhere), patterns
+    return (place for _, place in _with_tool(home))
 
 
 def _project_of(place: Path, home: Path) -> Path | None:

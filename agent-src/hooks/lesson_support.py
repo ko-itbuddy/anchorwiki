@@ -33,7 +33,7 @@ def session_id(data: Mapping[str, object]) -> str:
 def tool_context(
     agent: str, data: Mapping[str, object], tool: str, given: Mapping[str, object], folder: str,
 ) -> str:
-    lesson = lesson_use_case().lessons_for_tool(tool, given, folder, session_id(data))
+    lesson = lesson_use_case().lessons_for_tool(tool, given, folder, session_id(data), agent=agent, helper=bool(data.get("agent_id")))
     if not lesson:
         return ""
     if agent == "agy":

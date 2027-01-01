@@ -134,6 +134,9 @@ Lesson hooks run in Claude Code, Codex CLI, Antigravity, and Gemini CLI.
 - After compaction or clear, `SessionStart` resets the session's `shown.tsv` and prompts the agent to reload lessons.
 - Prompt hooks show matching project and shared lessons verbatim. Inside a clone, they select the current project as the `--project` scope.
 - `PreToolUse` / `BeforeTool` recalls file-scoped lessons before reads or edits. The hook respects `ApartLog` isolation and skips `shown.tsv` if it is a symbolic link.
+- A lesson is shown once in a conversation. When the hook of a clone and the hook of the plugin both run, only one of them shows it.
+- When the skill or rule file that `held by:` names has the mark of the lesson (`<!-- lesson:abc123 -->`), the hooks show one line for each skill instead of the text: how many lessons it holds and which file to open. Without the mark the lesson is shown whole.
+- When the file is surely in the conversation already, not even that line is shown. That is a skill opened with the `Skill` tool in Claude Code, and the instruction file of the home folder that a tool loads into every conversation (`CLAUDE.md` and the `rules/` without `paths:` for Claude Code, an `AGENTS.md` of at most 32 KiB for Codex, `GEMINI.md` for Gemini CLI). Where that cannot be told, it counts as unread: for a subagent, after compaction or clear, for a further page of a skill, where the line with the mark names another `.md` file, for a skill with `context: fork`, where one of the copies that could be opened under the name lacks the mark, and for a Codex `AGENTS.md` with an `AGENTS.override.md` beside it.
 
 ## Asking and Weekly Reports
 
