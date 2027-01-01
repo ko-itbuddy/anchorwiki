@@ -1,5 +1,39 @@
 # 변경 기록 (Changelog)
 
+## 0.10.1
+
+[English](#0101-in-english)
+
+### 0.9.5에서 업데이트
+
+- 필요한 설정을 새 폴더에 복사한 뒤 각 위키에서 `gye update --kb <이름 또는 경로>`를 실행하고 `gye push_check --status --kb <이름 또는 경로>`로 확인하세요. 0.9.5가 쓴 푸시 검사 훅은 원본 그대로인 경우 업데이트할 때 교체합니다. 직접 편집한 훅을 쓰고 있다면 새 검사 명령을 직접 연결하세요. 새 검사가 동작하는 것을 확인한 뒤 기존 프로그램을 정리하세요.
+- 이전 작업 일지가 기본 경로에 있다면 먼저 연결하세요. 기본 일지가 등록되지 않은 상태에서 `gye log add`와 `gye log learn`은 종료 코드 4로 멈추고 기존 일지를 연결할 명령을 표시합니다.
+- `gye map`에 필요한 언어 서버는 `gye install NAME --yes`로 다시 설치하세요. 회사 프록시의 인증서를 운영체제에 등록한 환경에서 파서 다운로드가 TLS 오류로 막히면 `gye install parsers --yes --system-certificates`를 실행하세요.
+- 공유 위키는 업데이트를 실행하는 사람의 버전을 맞추세요. `[dumps] store_doc_passages = false`를 쓰려면 모두 0.10.0 이상으로 올린 뒤 한 사람이 설정을 바꾸고 `gye update` 결과와 같은 커밋에 넣으세요. 0.9.5는 이 모드에서 문서 사실을 찾지 못합니다.
+
+[업데이트 안내](docs/guide/update.md) · [설치 안내](docs/guide/install.md)
+
+### 배포
+
+- 설치 스크립트는 계정 홈 안에만 프로그램과 명령을 설치합니다. 경로에 심볼릭 링크나 Windows 정션이 있으면 일반 폴더를 지정하세요. 다운로드와 압축 해제에 상한을 두고, 같은 계정의 설치는 한 번에 하나씩 실행합니다. 첫 실행 확인에 실패하면 기존 관리 명령을 복구합니다. 설치가 중단되어 파일이 일부만 놓였거나 배포 목록에 있는 파일이 빠졌으면 설치를 다시 실행하세요. 남아 있는 사용자 파일을 보존하면서 프로그램 파일을 채웁니다.
+- Windows x64 릴리스에 WinGet용 `gye.exe`와 배포 ZIP을 추가합니다. WinGet 설치 명령은 커뮤니티 카탈로그 등록 뒤 설치 안내에 공개합니다 ([#575](https://github.com/ko-itbuddy/gungye-wiki/issues/575)).
+
+### 0.10.1 in English
+
+#### Upgrading from 0.9.5
+
+- Copy the needed settings to the new directory, then run `gye update --kb <name or path>` and verify with `gye push_check --status --kb <name or path>` in each wiki. An update replaces unmodified push checks installed by 0.9.5. Connect the new check manually if you edited your hook. Verify that the new check works before removing your old program.
+- Connect your existing work log before adding entries. If no default log is registered and the old default path contains a log, `gye log add` and `gye log learn` exit with code 4 and show how to connect it.
+- Reinstall each language server needed by `gye map` with `gye install NAME --yes`. If a corporate proxy causes a TLS error and its certificate is in the system trust store, use `gye install parsers --yes --system-certificates`.
+- Use one version for updates to a shared wiki. Before setting `[dumps] store_doc_passages = false`, upgrade everyone to 0.10.0 or later. One person should then commit the setting and the result of `gye update` together. Version 0.9.5 cannot find document facts in that mode.
+
+[Update guide](docs/guide/en/update.md) · [Installation guide](docs/guide/en/install.md)
+
+#### Distribution
+
+- The installers keep the program and command inside your account’s home directory. Use a regular directory if your installation path crosses a symbolic link or Windows junction. Download and extraction are bounded, and each account can run one installer at a time. A failed first launch check restores the previous managed command. Run the installer again to complete an interrupted installation or restore files listed in its release file index. It preserves files left by the user.
+- The Windows x64 release adds `gye.exe` and a ZIP for WinGet. The installation guide will show the WinGet command after the package is listed in the community catalog ([#575](https://github.com/ko-itbuddy/gungye-wiki/issues/575)).
+
 ## 0.10.0
 
 [English](#0100-in-english)
