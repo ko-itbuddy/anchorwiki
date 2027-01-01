@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -111,6 +112,37 @@ class TestInit(WriteCase):
         self.assertIn("init --as-default --kb", output)
         self.assertEqual(self.everything(), before)
         self.assertFalse(self.kb.exists())
+
+    def test_an_old_log_below_the_old_folder_is_named_and_found_again(self) -> None:
+        old = self.home / "anchorwiki" / "work" / "kb"
+        self.run_as(0, "init", "--kb", str(old), typed="y\n")
+        self.add("done", "[shop] before the upgrade ^a1")
+        shutil.rmtree(self.tmp / "settings")  # an account without the list and without the choice of a log
+        before = self.everything()
+        output = self.add("done", "[shop] 고침", expected=4)
+        self.assertEqual(self.everything(), before)
+        self.assertFalse(self.kb.exists())
+        self.assertIn(f"init --as-default --kb {quoted(str(old))}", output)
+        self.run_as(0, "init", "--as-default", "--kb", str(old), typed="y\n")
+        self.assertIn("before the upgrade", self.run_as(0, "ask", "upgrade"))
+
+    def test_every_old_log_is_named(self) -> None:
+        legacy = self.home / "anchorwiki" / "work"
+        wikis = [legacy, legacy / "kb", legacy / "teams" / "web shop"]
+        for wiki in wikis:
+            wiki.mkdir(parents=True, exist_ok=True)
+            (wiki / "kb.toml").write_text('[kb]\nname = "work"\n', encoding="utf-8")
+        before = self.everything()
+        output = self.add("done", "[shop] 고침", expected=4)
+        for wiki in wikis:
+            self.assertIn(f"init --as-default --kb {quoted(str(wiki))}", output)
+        self.assertEqual(self.everything(), before)
+        self.assertFalse(self.kb.exists())
+
+    def test_an_old_folder_without_a_wiki_does_not_stop_the_first_line(self) -> None:
+        (self.home / "anchorwiki" / "work" / "kb").mkdir(parents=True)
+        self.add("done", "[shop] 고침")
+        self.assertTrue((self.kb / "kb.toml").is_file())
 
     def test_it_is_not_made_in_a_repository_with_a_remote(self) -> None:
         for args in (("init", "-q", str(self.home)), ("-C", str(self.home), "remote", "add", "origin", "https://example.com/dots.git")):
