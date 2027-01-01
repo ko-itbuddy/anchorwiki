@@ -1,186 +1,468 @@
 #!/bin/sh
-# Installs Gungye Wiki on macOS and Linux, for the user who runs it. Never with sudo.
-#
+# Installs Gungye Wiki for the current user on macOS and Linux.
 #   curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh
 #   curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh -s -- X.Y.Z
-#
-# It takes a published release (the latest one, or X.Y.Z), compares the SHA-256 of the archive with the file SHA256SUMS
-# of the same release, and stops on any difference. That shows that the archive arrived whole and as it was published.
-# It does not prove who published it: whoever can change the release can change both files.
-#
-# It writes the program to   ~/.local/share/gungye-wiki/program   (below $GUNGYE_WIKI_HOME, when that is set)
-# and the command to         ~/.local/bin/gye
-# It changes no shell profile and installs no other program. Gungye Wiki keeps its cache in ~/.cache/gungye-wiki, and uv
-# its files in its usual folders, where it may fetch a Python. To take Gungye Wiki out again: gye self uninstall
-#
-# `gye self update` runs this file too:  --latest prints the latest version, --unpack-only X.Y.Z leaves `gye` as it is.
+# `gye self update` also uses --latest and --unpack-only X.Y.Z.
+# All work begins on the last line so a cut-off download does nothing.
 
-# Everything is in functions, and the last line starts them: a download that was cut off does nothing.
-releases=https://github.com/ko-itbuddy/gungye-wiki/releases
-protocol='=https' # for the redirects too
-shim_mark='gungye-wiki shim, written by scripts/gye.py setup'
-legacy_mark='anchorwiki shim, written by scripts/anc.py setup'
-
-stop() {
-  echo "Gungye Wiki: $*" >&2
-  exit 1
-}
-
-fetch() {
-  curl -fsSL --proto "$protocol" --connect-timeout 20 --max-time 600 --max-filesize 200000000 "$@" </dev/null
-}
-
-is_version() {
-  case $1 in (*[!0-9.]* | .* | *. | *..* | *.*.*.*) return 1 ;; (*.*.*) return 0 ;; (*) return 1 ;; esac
-}
-
-latest_version() {
-  page=$(fetch -o /dev/null -w '%{url_effective}' "$releases/latest") || stop "the latest release could not be looked up. Nothing was changed."
-  found=${page##*/tag/v}
-  is_version "$found" || stop "no published release was found at $releases. Nothing was changed."
-  echo "$found"
-}
-
-sha256_of() {
-  if command -v sha256sum >/dev/null; then sum=$(sha256sum <"$1"); else sum=$(shasum -a 256 <"$1"); fi || return 1
-  echo "${sum%% *}"
-}
-
-# Downloads, compares and unpacks into $work; only a program that starts is moved to $target.
-unpack() {
-  name=gungye-wiki-$version
-  for file in "$name.tar.gz" SHA256SUMS; do
-    fetch -o "$work/$file" "$releases/download/v$version/$file" ||
-      stop "$file of version $version could not be downloaded from $releases. Nothing was installed."
-  done
-
-  expected=$(awk -v name="$name.tar.gz" '$2 == name || $2 == "*" name { print $1 }' "$work/SHA256SUMS")
-  actual=$(sha256_of "$work/$name.tar.gz") || stop "the SHA-256 could not be computed. Nothing was installed."
-  [ "${#actual}" -eq 64 ] && [ "$actual" = "$expected" ] ||
-    stop "the SHA-256 of $name.tar.gz is not the one in SHA256SUMS. Nothing was installed.
-  expected: ${expected:-none}
-  received: $actual"
-
-  tar -tzf "$work/$name.tar.gz" >"$work/files" || stop "the archive cannot be read. Nothing was installed."
-  if grep -v "^$name/" "$work/files" || grep -E '(^|/)\.\.(/|$)' "$work/files"; then
-    stop "the archive holds the paths above, which lead out of its folder. Nothing was installed."
-  fi
-  if tar -tvzf "$work/$name.tar.gz" | grep '^[^-d]'; then
-    stop "the archive holds the entries above, which are neither files nor folders. Nothing was installed."
-  fi
-  tar -xzof "$work/$name.tar.gz" -C "$work" || stop "the archive could not be unpacked. Nothing was installed."
-  [ -f "$work/$name/scripts/self.py" ] || stop "version $version cannot be installed this way; the README of that version says how."
-  (cd "$work/$name" && find . -type f | sed 's|^\./||') >"$work/shipped" || stop "$work cannot be read. Nothing was installed."
-  mv "$work/shipped" "$work/$name/.shipped" # tells `gye self uninstall` what it may delete
-
-  says=$(sh "$work/$name/scripts/gye" --version </dev/null) || stop "version $version does not start here. Nothing was installed."
-  case $says in ("Gungye Wiki $version "*) ;; (*) stop "the archive of $version calls itself: $says. Nothing was installed." ;; esac
-  mkdir -p "$home/versions" || stop "$home cannot be written."
-  mv "$work/$name" "$target" || stop "$target could not be written."
-  echo "Gungye Wiki $version: the SHA-256 is the published one. Unpacked to $target"
-}
-
-has_shim_mark() {
-  # Cover the first 300 UTF-8 code points that setup checks.
-  [ -f "$1" ] && [ ! -L "$1" ] && [ -r "$1" ] &&
-    dd if="$1" bs=4096 count=1 2>/dev/null | tr -d '\000' | grep -Fq "$2"
-}
-
-file_stamp() {
-  [ -f "$1" ] && [ ! -L "$1" ] || return 1
-  # Read the inode and mode of one file, before the filename field, on Linux and macOS.
-  # shellcheck disable=SC2012
-  LC_ALL=C ls -ild -- "$1" 2>/dev/null | awk 'NR == 1 { print $1, substr($2, 1, 10) }'
-}
-
-# Puts `gye` into ~/.local/bin. When it does not start from there, what was there before is put back.
-switch() {
-  command=$HOME/.local/bin/gye
-  legacy=$HOME/.local/bin/anc
-  command_absent=
-  before_stamp=
-  if [ ! -e "$command" ] && [ ! -L "$command" ]; then
-    command_absent=1
-  fi
-  if has_shim_mark "$command" "$shim_mark"; then
-    before_stamp=$(file_stamp "$command")
-    cp -p "$command" "$work/before" || stop "$command could not be read."
-  fi
-  if has_shim_mark "$legacy" "$legacy_mark"; then
-    cp -p "$legacy" "$work/legacy.before" || stop "$legacy could not be read."
-  fi
-  if sh "$target/scripts/gye" setup </dev/null; then
-    says=$("$command" --version </dev/null) || says=
-    # --version needs no environment. --help does: it prepares it, and says here why that cannot be done.
-    case $says in ("Gungye Wiki $version "*) "$command" --help </dev/null >/dev/null && return ;; esac
-  fi
-  if [ -f "$work/before" ]; then
-    now_stamp=$(file_stamp "$command")
-    if [ -z "$now_stamp" ] || [ "$now_stamp" != "$before_stamp" ] || ! cmp -s "$work/before" "$command" 2>/dev/null; then
-      rm -f "$command" && cp -p "$work/before" "$command"
+find_python() {
+  found=$(uv python find --system --no-project --no-config --no-python-downloads '>=3.11' 2>/dev/null) &&
+    [ -x "$found" ] && { printf '%s\n' "$found"; return; }
+  for name in python3 python3.14 python3.13 python3.12 python3.11 python; do
+    if "$name" -I -c 'import sys; sys.exit(sys.version_info < (3, 11))' </dev/null 2>/dev/null; then
+      command -v "$name"
+      return
     fi
-  elif [ -n "$command_absent" ]; then
-    rm -f "$command"
-  fi
-  if [ -f "$work/legacy.before" ] && [ ! -e "$legacy" ] && [ ! -L "$legacy" ]; then
-    cp -p "$work/legacy.before" "$legacy"
-  fi
-  [ -z "$new" ] || rm -rf "$target"
-  stop "the command gye could not be set to $version; it is as it was before."
-}
-
-# shellcheck disable=SC2329 # called by the trap
-clean_up() {
-  [ -z "$work" ] || rm -rf "$work"
-  rmdir "$home/versions" "$home" "${home%/*}" 2>/dev/null || : # only when they are empty
+  done
+  [ -d "$account" ] && HOME=$account uv --no-config python install 3.13 >&2 &&
+    HOME=$account uv python find --system --no-project --no-config --no-python-downloads '>=3.11'
 }
 
 main() {
-  set -u
-  umask 022
-  # An empty or relative entry of PATH leads into the open folder, which may be a stranger's.
+  # Empty and relative PATH entries can lead into the open folder.
   folders=; rest=$PATH:
   while [ "$rest" ]; do case $rest in (/*) folders=$folders:${rest%%:*};; esac; rest=${rest#*:}; done
   PATH=${folders#:}; [ "$PATH" ] || PATH=/usr/bin:/bin
-  case ${HOME-} in (*:*) ;; (/*) for _d in "$HOME/.local/bin" "$HOME/.cargo/bin"; do if [ -d "$_d" ]; then case :$PATH: in (*:"$_d":*) ;; (*) PATH=$PATH:$_d ;; esac; fi; done ;; esac
+  case $(uname -s) in (Darwin | Linux) ;; (*) echo 'Gungye Wiki: use install.ps1 on Windows.' >&2; exit 1 ;; esac
+  uid=$(id -u) && [ "$uid" -ne 0 ] || { echo 'Gungye Wiki: run as a regular user without sudo.' >&2; exit 1; }
+  # Keep the usual uv locations available to the bootstrap without using a substituted HOME.
+  case $(uname -s) in
+    Linux) account=$(getent passwd "$uid" | cut -d : -f 6) ;;
+    Darwin) account=$(/usr/bin/dscacheutil -q user -a uid "$uid" | sed -n 's/^dir: //p') ;;
+  esac
+  case $account in
+    /*) case $account in (*:*) ;; (*) PATH=$PATH:$account/.local/bin:$account/.cargo/bin ;; esac ;;
+  esac
+  if ! python=$(find_python); then
+    echo 'Gungye Wiki: install uv (https://docs.astral.sh/uv/) or Python 3.11+.' >&2
+    exit 1
+  fi
+  # The Python below is also embedded in install.ps1. Keep both copies identical.
+  exec "$python" -I -X utf8 - "$@" <<'GUNGYE_INSTALLER'
+import contextlib
+import ctypes
+import gzip
+import hashlib
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path, PureWindowsPath
 
-  only=
-  case ${1-} in (--latest) latest_version; exit ;; (--unpack-only) only=1; shift ;; esac
-  version=${1-}
-  [ -z "$version" ] || is_version "$version" || stop "'$version' is not a version such as 1.2.3. Nothing was changed."
+RELEASES = "https://github.com/ko-itbuddy/gungye-wiki/releases"
+PROTOCOL = "=https"
+WINDOWS = isinstance(Path(), PureWindowsPath)
+CHUNK = 65536
+ARCHIVE_LIMIT = 200_000_000
+SUMS_LIMIT = 65_536
+TAR_LIMIT = 512_000_000
+FILE_LIMIT = 500_000_000
+ENTRY_LIMIT = 20_000
+SHIM_MARK = b"gungye-wiki shim, written by scripts/gye.py setup"
+LEGACY_MARK = b"anchorwiki shim, written by scripts/anc.py setup"
 
-  case $(uname -s) in (Darwin | Linux) ;; (*) stop "this script is for macOS and Linux. On Windows: git clone, see the README." ;; esac
-  [ "$(id -u)" -ne 0 ] || [ -z "${SUDO_USER-}" ] || stop "run it without sudo: it installs for one user, into the home folder."
-  case ${HOME-} in (/*) ;; (*) stop "HOME does not name a folder." ;; esac
-  home=${GUNGYE_WIKI_HOME:-$HOME/.local/share/gungye-wiki}/program
-  case $home in (/*) ;; (*) stop "GUNGYE_WIKI_HOME has to be a full path." ;; esac
 
-  missing=
-  git --version >/dev/null 2>&1 || missing="$missing
-  git   https://git-scm.com/downloads"
-  uv --version >/dev/null 2>&1 || missing="$missing
-  uv    https://docs.astral.sh/uv/getting-started/installation/   (it also fetches a Python when there is none)"
-  [ -z "$missing" ] || stop "it needs these programs. Install them, then run the same line again:$missing"
+def account_home():
+    if WINDOWS:
+        profile = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 40, None, 0, profile):
+            raise ValueError("cannot find the current user's profile")
+        return Path(profile.value)
+    import pwd
 
-  [ -n "$version" ] || version=$(latest_version) || exit 1
-  target=$home/versions/$version
-  work=
-  trap clean_up EXIT
-  trap 'exit 130' HUP INT TERM
-  mkdir -p "$home" || stop "$home cannot be written."
-  work=$(mktemp -d "$home/new.XXXXXX") || stop "$home cannot be written."
+    return Path(pwd.getpwuid(os.geteuid()).pw_dir)
 
-  new=
-  [ -d "$target" ] || { unpack; new=1; }
-  [ -z "$only" ] || exit 0
-  switch
-  [ -n "${GUNGYE_WIKI_SKIP_PLUGINS-}" ] || "$command" self plugins --yes </dev/null || :
-  echo "Gungye Wiki $version is installed.
-  the program:       $target
-  the command:       $command
-  updates:           gye self update   (by itself: off; gye self auto on)
-  plugins:           gye self plugins
-  take it out again: gye self uninstall"
+
+def link(info):
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def inspect(path):
+    try:
+        return path.lstat()
+    except FileNotFoundError:
+        return None
+
+
+def local_path(root, path, *, file=False):
+    if not path.is_absolute():
+        raise ValueError(f"{path} must be a full path under {root}")
+    path = Path(os.path.abspath(path))
+    if not path.is_relative_to(root):
+        raise ValueError(f"{path} is outside the user home {root}")
+    current = root
+    for component in path.relative_to(root).parts:
+        if WINDOWS and (PureWindowsPath(component).is_reserved() or component.endswith((".", " "))
+                        or any(char in component for char in ':*?<>|"')):
+            raise ValueError(f"invalid Windows path: {path}")
+        current /= component
+        info = inspect(current)
+        if info and (link(info) or not (stat.S_ISREG if file and current == path else stat.S_ISDIR)(info.st_mode)):
+            raise ValueError(f"unexpected file or linked path: {current}")
+    return path
+
+
+def curl(*args):
+    return ["curl.exe" if WINDOWS else "curl", "--disable", "-fsSL", "--proto", PROTOCOL,
+            "--proto-redir", PROTOCOL, "--connect-timeout", "20", "--max-time", "600", *args]
+
+
+def is_version(value):
+    return re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value) is not None
+
+
+def latest_version():
+    result = subprocess.run(curl("-I", "-o", os.devnull, "-w", "%{url_effective}", RELEASES + "/latest"),
+                            capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if result.returncode:
+        raise ValueError("the latest release could not be looked up. Nothing was changed.")
+    version = result.stdout.rpartition("/tag/v")[2]
+    if not is_version(version):
+        raise ValueError(f"no published release was found at {RELEASES}. Nothing was changed.")
+    return version
+
+
+def copy_bounded(source, destination, limit):
+    while data := source.read(min(CHUNK, limit + 1)):
+        limit -= len(data)
+        if limit < 0:
+            raise ValueError("size limit exceeded")
+        destination.write(data)
+
+
+def download(url, path, limit):
+    try:
+        with path.open("xb") as destination, subprocess.Popen(
+            curl("--max-filesize", str(limit), url), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        ) as process:
+            try:
+                copy_bounded(process.stdout, destination, limit)
+                if process.wait():
+                    raise ValueError("curl failed")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+    except (OSError, ValueError) as error:
+        raise ValueError(f"{path.name} could not be downloaded: {error}. Nothing was installed.") from error
+
+
+class ArchiveReader:
+    # tarfile reads extended headers in one call. Bound each such allocation too.
+    def __init__(self, stream):
+        self.stream = stream
+
+    def read(self, size):
+        if size > 1_048_576:
+            raise ValueError("archive header size limit exceeded")
+        return self.stream.read(size)
+
+    def seek(self, offset, whence=0):
+        return self.stream.seek(offset, whence)
+
+    def tell(self):
+        return self.stream.tell()
+
+
+def unpack(archive, work, name):
+    expanded = work / "archive.tar"
+    with gzip.open(archive) as source, expanded.open("xb") as destination:
+        copy_bounded(source, destination, TAR_LIMIT)
+    shipped = []
+    seen = set()
+    total = 0
+    with expanded.open("rb") as stream, tarfile.open(fileobj=ArchiveReader(stream), mode="r:") as listing:
+        for number, member in enumerate(listing, 1):
+            if number > ENTRY_LIMIT:
+                raise ValueError("archive entry count limit exceeded")
+            total += member.size
+            if member.size < 0 or total > FILE_LIMIT:
+                raise ValueError("archive file size limit exceeded")
+            parts = member.name.split("/")
+            if (parts[0] != name or len(parts) > 64 or any(
+                part in ("", ".", "..") or any(ord(char) < 32 or ord(char) == 127 for char in part) or "\\" in part
+                for part in parts
+            ) or (not member.isdir() and (not member.isfile() or member.issparse() or len(parts) < 2))
+                  or (member.isdir() and member.size != 0) or parts[1:] == [".shipped"]):
+                raise ValueError(f"the archive holds an unsafe entry: {member.name!r}. Nothing was installed.")
+            path = local_path(work, work.joinpath(*parts), file=not member.isdir())
+            if path in seen:
+                raise ValueError(f"duplicate archive entry: {member.name!r}")
+            seen.add(path)
+            if member.isdir():
+                path.mkdir(parents=True, exist_ok=True)
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with listing.extractfile(member) as source, path.open("xb") as destination:
+                shutil.copyfileobj(source, destination, CHUNK)
+            path.chmod(0o644 | (member.mode & 0o111))
+            shipped.append("/".join(parts[1:]))
+        # tarfile can treat an invalid header after a valid entry as EOF. Require the tar end blocks.
+        stream.seek(listing.offset)
+        if stream.read(1024) != bytes(1024) or any(block.strip(b"\0") for block in iter(lambda: stream.read(CHUNK), b"")):
+            raise ValueError("the archive listing did not end cleanly")
+    root = work / name
+    (root / ".shipped").write_text("\n".join(sorted(shipped)) + "\n", encoding="utf-8", newline="\n")
+    return root
+
+
+def launcher(path, *args, capture=False):
+    if WINDOWS:
+        argv = [str(path), *args]
+    elif path.name == "gye" and path.parent.name == "scripts":
+        argv = ["/bin/sh", str(path), *args]
+    else:
+        argv = [str(path), *args]
+    return subprocess.run(argv, stdin=subprocess.DEVNULL, check=True, encoding="utf-8", errors="replace",
+                          stdout=subprocess.PIPE if capture else subprocess.DEVNULL if args == ("--help",) else None)
+
+
+def check_version(path, version):
+    try:
+        says = launcher(path, "--version", capture=True).stdout
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise ValueError(f"version {version} does not start here") from error
+    if not says.startswith(f"Gungye Wiki {version} "):
+        raise ValueError(f"the archive of {version} calls itself: {says.strip()}")
+
+
+def expand(work, version, command_name):
+    name = f"gungye-wiki-{version}"
+    archive = work / (name + ".tar.gz")
+    sums = work / "SHA256SUMS"
+    for path, limit in ((archive, ARCHIVE_LIMIT), (sums, SUMS_LIMIT)):
+        download(f"{RELEASES}/download/v{version}/{path.name}", path, limit)
+    expected = [row[0].lower() for line in sums.read_bytes().splitlines()
+                if len(row := line.split(maxsplit=1)) == 2 and row[1] in (archive.name.encode(), b"*" + archive.name.encode())]
+    with archive.open("rb") as stream:
+        actual = hashlib.file_digest(stream, "sha256").hexdigest().encode()
+    if expected != [actual]:
+        raise ValueError(f"the SHA-256 of {archive.name} does not match SHA256SUMS. Nothing was installed.")
+    root = unpack(archive, work, name)
+    if not (root / "scripts" / "self.py").is_file():
+        raise ValueError(f"version {version} cannot be installed this way")
+    check_version(root / "scripts" / command_name, version)
+    return root
+
+
+def stamp(info):
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns,
+            getattr(info, "st_file_attributes", 0))
+
+
+def marked(path, marker):
+    info = inspect(path)
+    if not info or link(info) or not stat.S_ISREG(info.st_mode):
+        return False
+    try:
+        with path.open("rb") as stream:
+            return marker in stream.read(4096)
+    except OSError:
+        return False
+
+
+def backup_shim(path, marker, backup):
+    info = inspect(path)
+    if info and marked(path, marker):
+        shutil.copy2(path, backup)
+    return stamp(info) if info else None
+
+
+def restore_shim(home, path, marker, backup, before, target):
+    local_path(home, path, file=True)
+    current = inspect(path)
+    if current and stamp(current) == before:
+        return
+    if current:
+        # Only replace a command written for this installation. Preserve unrelated files.
+        if not marked(path, marker):
+            return
+        with path.open("rb") as stream:
+            command = stream.read(8192)
+        canonical = str(target.resolve(strict=True))
+        spelling = canonical.replace("'", "'\\''") if not WINDOWS else canonical
+        encoded = spelling.encode("utf-8")
+        if WINDOWS:
+            starts_target = b'--project "' + encoded + b'"' in command
+        else:
+            starts_target = b"'" + encoded + b"/scripts/gye'" in command
+        if not starts_target:
+            return
+    if backup.exists():
+        with tempfile.TemporaryDirectory(prefix=".gye-restore.", dir=path.parent) as staging:
+            replacement = Path(staging) / path.name
+            shutil.copy2(backup, replacement)
+            if WINDOWS and current and current.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY:
+                path.chmod(stat.S_IWRITE)
+            try:
+                replacement.replace(path)
+            except OSError:
+                if WINDOWS and current:
+                    ctypes.windll.kernel32.SetFileAttributesW(str(path), current.st_file_attributes)
+                raise
+        if WINDOWS:
+            attributes = before[-1] & 0x27  # readonly, hidden, system, archive
+            if not ctypes.windll.kernel32.SetFileAttributesW(str(path), attributes or 0x80):
+                raise OSError(f"cannot restore attributes for {path}")
+    elif current and before is None:
+        path.unlink()
+
+
+def remove_placed(home, target, placed):
+    # Only unlink files whose recorded identity and metadata still match this run's snapshot.
+    for relative, prior in reversed(placed):
+        path = target / relative
+        directory = stat.S_ISDIR(prior[2])
+        try:
+            local_path(home, path, file=not directory)
+        except ValueError:
+            continue
+        current = inspect(path)
+        if current and (stamp(current)[:3] == prior[:3] if directory else stamp(current) == prior):
+            if directory:
+                with contextlib.suppress(OSError):
+                    path.rmdir()
+            else:
+                path.unlink()
+
+
+@contextlib.contextmanager
+def install_lock(account):
+    path = account / ".gungye-wiki-install.lock"
+    try:
+        path.mkdir(mode=0o700)
+    except FileExistsError as error:
+        raise ValueError(f"another installation is running or left a lock at {path}") from error
+    try:
+        yield
+    finally:
+        path.rmdir()
+
+
+@contextlib.contextmanager
+def create_directories(home, destination):
+    created = []
+    path = home
+    try:
+        for part in destination.relative_to(home).parts:
+            path /= part
+            try:
+                path.mkdir()
+            except FileExistsError:
+                local_path(home, path)
+            else:
+                created.append((path, stamp(path.lstat())[:3]))
+        yield
+    finally:
+        for path, identity in reversed(created):
+            with contextlib.suppress(OSError, ValueError):
+                local_path(home, path)
+                if stamp(path.lstat())[:3] == identity:
+                    path.rmdir()
+
+
+def install(home, program, version, unpack_only):
+    command_name = "gye.cmd" if WINDOWS else "gye"
+    shim_dir = home / ".local" / "bin"
+    command = shim_dir / command_name
+    legacy = shim_dir / ("anc.cmd" if WINDOWS else "anc")
+    versions = program / "versions"
+    target = local_path(home, versions / version)
+    target_cmd = local_path(home, target / "scripts" / command_name, file=True)
+    if not unpack_only:
+        local_path(home, command, file=True)
+        # Existing foreign legacy commands are allowed, but setup must not traverse a linked parent.
+        local_path(home, legacy.parent)
+    with create_directories(home, versions), tempfile.TemporaryDirectory(prefix="new.", dir=program) as staging:
+        work = Path(staging)
+        placed = []
+        backups = []
+        try:
+            if not target.exists():
+                root = expand(work, version, command_name)
+                paths = [root, *sorted(root.rglob("*"))]
+                snapshot = [(path.relative_to(root), stamp(path.lstat())) for path in paths]
+                if inspect(target):
+                    raise ValueError(f"the destination appeared while installing: {target}")
+                placed = snapshot
+                root.rename(target)
+                print(f"Gungye Wiki {version}: the SHA-256 is the published one. Unpacked to {target}", flush=True)
+            if unpack_only:
+                return
+            for path, marker in ((command, SHIM_MARK), (legacy, LEGACY_MARK)):
+                backup = work / (path.name + ".before")
+                before = backup_shim(path, marker, backup)
+                backups.append((path, marker, backup, before))
+            try:
+                launcher(target_cmd, "setup")
+                local_path(home, command, file=True)
+                check_version(command, version)
+                launcher(command, "--help")
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                raise ValueError(f"the command gye could not be set to {version}: {error}") from error
+        except BaseException:
+            for path, marker, backup, before in backups:
+                if path == legacy and (not backup.exists() or inspect(legacy)):
+                    continue
+                try:
+                    restore_shim(home, path, marker, backup, before, target)
+                except (OSError, ValueError) as error:
+                    print(f"Gungye Wiki: could not restore {path}: {error}", file=sys.stderr)
+            remove_placed(home, target, placed)
+            raise
+    if not os.environ.get("GUNGYE_WIKI_SKIP_PLUGINS"):
+        with contextlib.suppress(OSError, subprocess.CalledProcessError):
+            launcher(command, "self", "plugins", "--yes")
+    print(f"Gungye Wiki {version} is installed.\n  the program: {target}\n  the command: {command}\n"
+          "  updates: gye self update (by itself: off, gye self auto on)\n"
+          "  plugins: gye self plugins\n  uninstall: gye self uninstall")
+
+
+def main(args):
+    if args == ["--latest"]:
+        print(latest_version())
+        return
+    unpack_only = args[:1] == ["--unpack-only"]
+    args = args[1:] if unpack_only else args
+    if len(args) > 1 or (args and not is_version(args[0])):
+        raise ValueError(f"{args[0]!r} is not a version such as 1.2.3. Nothing was changed.")
+    account = account_home().resolve(strict=True)
+    key = "USERPROFILE" if WINDOWS else "HOME"
+    try:
+        home = local_path(account, Path(os.environ.get(key) or account))
+    except ValueError as error:
+        raise ValueError(f"{key}: {error}") from error
+    os.environ[key] = str(home)
+    program = local_path(home, Path(os.environ.get("GUNGYE_WIKI_HOME") or home / ".local/share/gungye-wiki") / "program")
+    for tool, url in (("git", "https://git-scm.com/downloads"), ("uv", "https://docs.astral.sh/uv/getting-started/installation/")):
+        if not shutil.which(tool):
+            raise ValueError(f"it needs {tool}. Install it, then run again: {url}")
+    version = args[0] if args else latest_version()
+    with install_lock(account):
+        local_path(home, program)
+        install(home, program, version, unpack_only)
+
+
+def interrupted(signum, frame):
+    raise KeyboardInterrupt
+
+
+for name in ("SIGHUP", "SIGTERM"):
+    if hasattr(signal, name):
+        signal.signal(getattr(signal, name), interrupted)
+try:
+    main(sys.argv[1:])
+except KeyboardInterrupt:
+    print("Gungye Wiki: installation interrupted", file=sys.stderr)
+    raise SystemExit(130)
+except (OSError, ValueError, RuntimeError, tarfile.TarError, EOFError, subprocess.SubprocessError, KeyError) as error:
+    print(f"Gungye Wiki: {error}", file=sys.stderr)
+    raise SystemExit(1)
+GUNGYE_INSTALLER
 }
 
 { main "$@"; exit; }

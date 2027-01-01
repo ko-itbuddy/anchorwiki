@@ -95,11 +95,15 @@ gye ask "where is the refund period checked?" --kb ../team-wiki/kb
 | `~/.local/bin/gye` | the command |
 | `~/.cache/gungye-wiki` | temporary files that can be made again |
 
-It needs no administrator rights, and stops when it is run with `sudo`. It does not change your shell profile; when `~/.local/bin` is not in `PATH`, it tells you to add it. uv keeps files in its own folders and downloads a Python when no suitable one is there.
+Run the installer as a regular user on macOS and Linux. It refuses UID 0, including root shells started without `sudo`. On Windows it uses the system `curl.exe`. The installer leaves your shell profile alone and tells you to add `~/.local/bin` if needed. uv keeps its files in its own folders and downloads Python when 3.11 or newer is unavailable.
+
+If you set `GUNGYE_WIKI_HOME`, use an absolute path within your account's home. The installer stops if the program or `gye` command path goes through a symbolic link or Windows junction. Only one installation can run per account. If a forced stop leaves `.gungye-wiki-install.lock` in your home, confirm that all installers have stopped and remove the empty lock folder before retrying.
 
 ## What is checked, and what is not
 
 The script downloads the archive of a published release and compares its SHA-256 with the file `SHA256SUMS` of the same release. If they differ, nothing is installed.
+
+Each download has a 10-minute deadline. The archive can be up to 200 MB and `SHA256SUMS` up to 64 KiB. The unpacker accepts at most 20,000 entries, 500 MB of file contents, and 512 MB of uncompressed tar data including headers and padding. If setup or the first launch check fails, the installer restores the previous managed commands and removes unchanged program files placed by that run.
 
 - **What this shows:** the file was not damaged or changed on the way to you.
 - **What it does not show:** who made it. Both files come from the same place, so whoever can change the release can change both. `install.sh` comes from the same repository too. In the end you trust this GitHub repository.

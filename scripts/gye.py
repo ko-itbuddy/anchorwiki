@@ -28,9 +28,11 @@ from __future__ import annotations
 import argparse
 import ntpath
 import os
+import stat
 import subprocess
 import sys
-from pathlib import Path
+import tempfile
+from pathlib import Path, PureWindowsPath
 from typing import TextIO
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +41,9 @@ if str(ROOT) not in sys.path:
 
 
 def _set_bytecode_cache() -> None:
+    if sys.argv[1:2] == ["setup"]:
+        sys.dont_write_bytecode = True  # setup checks the home before it writes there
+        return
     cache = os.environ.get("GUNGYE_WIKI_CACHE_DIR") or Path.home() / ".cache" / "gungye-wiki"
     sys.pycache_prefix = os.path.join(cache, "pycache")
 
@@ -131,28 +136,85 @@ def _shim_text(windows: bool) -> str:
     return f"#!/bin/sh\n# {first}\n{FULL_FOLDERS}{_USER_BINS}{venv}{before}exec uv run --project '{quoted[0]}' '{quoted[1]}' \"$@\"\n"
 
 
-def _shim() -> tuple[Path, str]:
+def _account_home() -> Path:
+    if isinstance(Path(), PureWindowsPath):
+        import ctypes
+
+        profile = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 40, None, 0, profile):
+            raise ValueError("cannot find the current user's profile")
+        return Path(profile.value)
+    import pwd
+
+    return Path(pwd.getpwuid(os.geteuid()).pw_dir)
+
+
+def _linked(info: os.stat_result) -> bool:
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def _shim_home() -> Path:
+    account = _account_home().resolve(strict=True)
+    home = Path.home()
+    if not home.is_absolute():
+        raise ValueError(f"{home} must be a full path under {account}")
+    home = Path(os.path.abspath(home))
+    if not home.is_relative_to(account):
+        raise ValueError(f"{home} is outside the user home {account}")
+    path = account
+    for component in (home / ".local" / "bin").relative_to(account).parts:
+        if isinstance(path, PureWindowsPath) and (
+            PureWindowsPath(component).is_reserved() or component.endswith((".", " "))
+            or any(char in component for char in ':*?<>|"')
+        ):
+            raise ValueError(f"invalid Windows shim path under {home}")
+        path /= component
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if _linked(info) or not stat.S_ISDIR(info.st_mode):
+            raise ValueError(f"unexpected file or linked shim path: {path}")
+    return home
+
+
+def _shim(home: Path) -> tuple[Path, str]:
     windows = windows_shells()
-    return Path.home() / ".local" / "bin" / ("gye.cmd" if windows else "gye"), _shim_text(windows)
+    return home / ".local" / "bin" / ("gye.cmd" if windows else "gye"), _shim_text(windows)
 
 
 def _is_ours(path: Path) -> bool:
     try:
-        return path.is_file() and not path.is_symlink() and _MARK in path.read_text(encoding="utf-8")[:300]
+        info = path.lstat()
+        if _linked(info) or not stat.S_ISREG(info.st_mode):
+            return False
+        with path.open(encoding="utf-8") as handle:
+            return _MARK in handle.read(300)
     except (OSError, UnicodeDecodeError):
         return False
 
 
 def retire_legacy_setup() -> int:
-    retired = legacy_shim(windows=windows_shells())
-    if is_legacy_shim(retired):
+    try:
+        home = _shim_home()
+        retired = legacy_shim(windows=windows_shells(), home_dir=home)
+        try:
+            linked = _linked(retired.lstat())
+        except FileNotFoundError:
+            linked = False
+    except (OSError, ValueError, RuntimeError, KeyError) as exc:
+        print(f"FAIL could not check the shim directory: {exc}", file=sys.stderr)
+        return 1
+    if not linked and is_legacy_shim(retired):
         try:
             retired.unlink(missing_ok=True)
             print(f"removed legacy anc shim {retired} (anc is retired; use gye)")
         except OSError as exc:
             print(f"FAIL could not remove legacy shim {retired}: {exc}", file=sys.stderr)
             return 1
-    config = Path.home() / ".config"
+    config = home / ".config"
     if (config / "anchorwiki").is_dir() and not (config / "gungye-wiki").exists():
         print(
             "note: legacy settings remain in ~/.config/anchorwiki\n"
@@ -174,8 +236,16 @@ def _setup(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="gye setup")
     parser.add_argument("--remove", action="store_true", help="take the command out again")
     args = parser.parse_args(argv)
-    path, content = _shim()
-    there = path.exists() or path.is_symlink()
+    try:
+        path, content = _shim(_shim_home())
+        try:
+            path.lstat()
+            there = True
+        except FileNotFoundError:
+            there = False
+    except (OSError, ValueError, RuntimeError, KeyError) as exc:
+        print(f"FAIL could not check the shim directory: {exc}", file=sys.stderr)
+        return 1
     if there and not _is_ours(path):
         print(f"FAIL {path} was not written by this command; left alone", file=sys.stderr)
         return 1
@@ -190,10 +260,11 @@ def _setup(argv: list[str]) -> int:
     before = shim_target(path) if there else None
     path.parent.mkdir(parents=True, exist_ok=True)
     # In one step: an `gye` that starts at this moment reads the old file or the new one, never a part.
-    new = path.with_name(f".{path.name}.{os.getpid()}")
-    new.write_text(content, encoding="utf-8", newline="")
-    new.chmod(0o755)
-    new.replace(path)
+    with tempfile.TemporaryDirectory(prefix=".gye-setup.", dir=path.parent) as folder:
+        new = Path(folder) / path.name
+        new.write_text(content, encoding="utf-8", newline="")
+        new.chmod(0o755)
+        new.replace(path)
     print(f"ok wrote {path}")
     if code := retire_legacy_setup():
         return code

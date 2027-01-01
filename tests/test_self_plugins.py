@@ -604,6 +604,7 @@ class TestSelfUpdateBehavior(unittest.TestCase):
 class TestRetiredIdentity(unittest.TestCase):
     def setUp(self) -> None:
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.object(gye, "_account_home", return_value=self.home))
         self.enterContext(mock.patch.dict(os.environ, {
             "HOME": str(self.home), "USERPROFILE": str(self.home),
             "CLAUDE_CONFIG_DIR": "", "CODEX_HOME": "", "GEMINI_CLI_HOME": "",

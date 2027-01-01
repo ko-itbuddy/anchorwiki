@@ -21,6 +21,7 @@ from gungye_wiki.adapters import parser_packages
 from gungye_wiki.adapters.libraries import registry
 from gungye_wiki.adapters.program import LEGACY_SHIM_MARK, legacy_shim
 from gungye_wiki.adapters.route_map import copied_values
+from scripts import gye
 
 ROOT = Path(__file__).resolve().parents[1]
 NPM = ROOT / "npm/gungye-wiki"
@@ -114,7 +115,8 @@ class TestPackaging(unittest.TestCase):
     def test_package_setup_retires_the_legacy_shim_and_leaves_foreign_anc(self) -> None:
         with (
             tempfile.TemporaryDirectory() as folder,
-            mock.patch.object(Path, "home", return_value=Path(folder)),
+            mock.patch.object(Path, "home", return_value=Path(folder).resolve()),
+            mock.patch.object(gye, "_account_home", return_value=Path(folder).resolve()),
             mock.patch.object(cli, "ROOT", Path(folder) / ".local/lib/python3.12/site-packages"),
             mock.patch.object(sys, "argv", ["gye", "setup"]),
             redirect_stdout(io.StringIO()) as stdout,

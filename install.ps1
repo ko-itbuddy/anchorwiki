@@ -1,12 +1,6 @@
-# Installs Gungye Wiki on Windows for the current user. Never requires Administrator.
-#
+# Installs Gungye Wiki for the current Windows user.
 #   irm https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.ps1 | iex
 #   $env:GUNGYE_WIKI_VERSION = "X.Y.Z"; irm https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.ps1 | iex
-#
-# Downloads a published release, verifies the SHA-256 of the archive against SHA256SUMS
-# from the same release, and stops on any mismatch. Installs to:
-#   %USERPROFILE%\.local\share\gungye-wiki\program\versions\<ver>  (or $env:GUNGYE_WIKI_HOME\program)
-# and registers the `gye` command via scripts\gye.cmd setup.
 
 param(
     [string]$Version = $env:GUNGYE_WIKI_VERSION,
@@ -14,277 +8,486 @@ param(
     [switch]$UnpackOnly
 )
 
-$ErrorActionPreference = "Stop"
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-try {
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    [Console]::OutputEncoding = $utf8NoBom
-    $OutputEncoding = $utf8NoBom
-} catch {
+function Find-InstallerPython {
+    $uv = Get-Command uv.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($uv) {
+        $found = & $uv.Source python find --no-project --no-config --no-python-downloads '>=3.11'
+        if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $found -PathType Leaf)) { return @($found) }
+    }
+    foreach ($name in @('py.exe', 'python.exe')) {
+        $candidate = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($candidate) {
+            $prefix = if ($name -eq 'py.exe') { @('-3') }
+            & $candidate.Source @prefix -I -c 'import sys; sys.exit(sys.version_info < (3, 11))'
+            if ($LASTEXITCODE -eq 0) { return @($candidate.Source) + @($prefix | Where-Object { $_ }) }
+        }
+    }
+    if ($uv) {
+        & $uv.Source --no-config python install 3.13 | Out-Host
+        if ($LASTEXITCODE -eq 0) {
+            $found = & $uv.Source python find --no-project --no-config --no-python-downloads '>=3.11'
+            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $found -PathType Leaf)) { return @($found) }
+        }
+    }
+    throw 'Gungye Wiki: install uv (https://docs.astral.sh/uv/) or Python 3.11+.'
 }
 
-$Releases = "https://github.com/ko-itbuddy/gungye-wiki/releases"
+function Invoke-GungyeInstaller {
+    # The Python below is also embedded in install.sh. Keep both copies identical.
+    $source = @'
+import contextlib
+import ctypes
+import gzip
+import hashlib
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path, PureWindowsPath
 
-function Stop-Install([string]$Message) {
-    if ($PSCommandPath) {
-        [Console]::Error.WriteLine("Gungye Wiki: $Message")
-        exit 1
-    }
-    throw "Gungye Wiki: $Message"
-}
+RELEASES = "https://github.com/ko-itbuddy/gungye-wiki/releases"
+PROTOCOL = "=https"
+WINDOWS = isinstance(Path(), PureWindowsPath)
+CHUNK = 65536
+ARCHIVE_LIMIT = 200_000_000
+SUMS_LIMIT = 65_536
+TAR_LIMIT = 512_000_000
+FILE_LIMIT = 500_000_000
+ENTRY_LIMIT = 20_000
+SHIM_MARK = b"gungye-wiki shim, written by scripts/gye.py setup"
+LEGACY_MARK = b"anchorwiki shim, written by scripts/anc.py setup"
 
-function Invoke-Native([scriptblock]$Action) {
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try {
-        $output = & $Action
-        return [pscustomobject]@{ Output = $output; ExitCode = $LASTEXITCODE }
-    } finally {
-        $ErrorActionPreference = $previous
-    }
-}
 
-function Test-VersionString([string]$Value) {
-    return $Value -match '^\d+\.\d+\.\d+$'
-}
+def account_home():
+    if WINDOWS:
+        profile = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 40, None, 0, profile):
+            raise ValueError("cannot find the current user's profile")
+        return Path(profile.value)
+    import pwd
 
-function Test-ShimMark([string]$Path, [string]$Mark) {
-    try {
-        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
-        if ($item.PSIsContainer -or ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
-            return $false
-        }
-        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
-        try {
-            # Cover the first 300 UTF-8 code points that setup checks.
-            $buffer = New-Object byte[] 4096
-            $bytesRead = 0
-            while ($bytesRead -lt $buffer.Length) {
-                $read = $stream.Read($buffer, $bytesRead, $buffer.Length - $bytesRead)
-                if ($read -eq 0) { break }
-                $bytesRead += $read
-            }
-            $head = [System.Text.Encoding]::UTF8.GetString($buffer, 0, $bytesRead)
-            return $head.Contains($Mark)
-        } finally {
-            $stream.Dispose()
-        }
-    } catch {
-        return $false
-    }
-}
+    return Path(pwd.getpwuid(os.geteuid()).pw_dir)
 
-function Get-LatestVersion {
-    $req = [System.Net.HttpWebRequest]::Create("$Releases/latest")
-    $req.AllowAutoRedirect = $true
-    $req.Timeout = 20000
-    $req.Method = "HEAD"
-    try {
-        $resp = $req.GetResponse()
-        $finalUrl = $resp.ResponseUri.AbsoluteUri
-        $resp.Close()
-    } catch {
-        Stop-Install "the latest release could not be looked up. Nothing was changed."
-    }
-    $idx = $finalUrl.LastIndexOf("/tag/v")
-    if ($idx -lt 0) {
-        Stop-Install "no published release was found at $Releases. Nothing was changed."
-    }
-    $found = $finalUrl.Substring($idx + 6)
-    if (-not (Test-VersionString $found)) {
-        Stop-Install "no published release was found at $Releases. Nothing was changed."
-    }
-    return $found
-}
 
-function Expand-GungyeRelease([string]$ver, [string]$work, [string]$versionsDir, [string]$target) {
-    $name = "gungye-wiki-$ver"
-    $archive = Join-Path $work "$name.tar.gz"
-    $sums = Join-Path $work "SHA256SUMS"
-    Invoke-WebRequest -Uri "$Releases/download/v$ver/$name.tar.gz" -OutFile $archive -UseBasicParsing
-    Invoke-WebRequest -Uri "$Releases/download/v$ver/SHA256SUMS" -OutFile $sums -UseBasicParsing
+def link(info):
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
-    $expected = $null
-    foreach ($line in Get-Content -LiteralPath $sums) {
-        $parts = $line.Trim() -split '\s+', 2
-        if ($parts.Count -eq 2 -and ($parts[1] -eq "$name.tar.gz" -or $parts[1] -eq "*$name.tar.gz")) {
-            $expected = $parts[0].ToLowerInvariant()
-            break
-        }
-    }
-    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
-    if (-not $expected -or $actual.Length -ne 64 -or $actual -ne $expected) {
-        Stop-Install "the SHA-256 of $name.tar.gz does not match SHA256SUMS. Nothing was installed.`n  expected: $expected`n  received: $actual"
-    }
 
-    $entriesRun = Invoke-Native { & tar.exe -tzf $archive }
-    if ($entriesRun.ExitCode -ne 0) {
-        Stop-Install "the archive cannot be read. Nothing was installed."
-    }
-    foreach ($entry in @($entriesRun.Output)) {
-        $entry = ([string]$entry).TrimEnd("`r")
-        if (-not $entry.StartsWith("$name/") -or $entry -match '(^|[\\/])\.\.([\\/]|$)') {
-            Stop-Install "the archive holds an unsafe path ($entry). Nothing was installed."
-        }
-    }
-    $listingRun = Invoke-Native { & tar.exe -tvzf $archive }
-    if ($listingRun.ExitCode -ne 0) {
-        Stop-Install "the archive entries cannot be inspected. Nothing was installed."
-    }
-    foreach ($row in @($listingRun.Output)) {
-        $row = ([string]$row).TrimEnd("`r")
-        if ($row -and $row[0] -notin @('-', 'd')) {
-            Stop-Install "the archive holds an unsupported entry ($row). Nothing was installed."
-        }
-    }
+def inspect(path):
+    try:
+        return path.lstat()
+    except FileNotFoundError:
+        return None
 
-    $extractRun = Invoke-Native { & tar.exe -xzf $archive -C $work }
-    if ($extractRun.ExitCode -ne 0) {
-        Stop-Install "the archive could not be unpacked. Nothing was installed."
-    }
 
-    $extracted = Join-Path $work $name
-    $selfPy = Join-Path $extracted "scripts\self.py"
-    if (-not (Test-Path -LiteralPath $selfPy)) {
-        Stop-Install "version $ver cannot be installed this way."
-    }
+def local_path(root, path, *, file=False):
+    if not path.is_absolute():
+        raise ValueError(f"{path} must be a full path under {root}")
+    path = Path(os.path.abspath(path))
+    if not path.is_relative_to(root):
+        raise ValueError(f"{path} is outside the user home {root}")
+    current = root
+    for component in path.relative_to(root).parts:
+        if WINDOWS and (PureWindowsPath(component).is_reserved() or component.endswith((".", " "))
+                        or any(char in component for char in ':*?<>|"')):
+            raise ValueError(f"invalid Windows path: {path}")
+        current /= component
+        info = inspect(current)
+        if info and (link(info) or not (stat.S_ISREG if file and current == path else stat.S_ISDIR)(info.st_mode)):
+            raise ValueError(f"unexpected file or linked path: {current}")
+    return path
 
-    $shipped = @(Get-ChildItem -LiteralPath $extracted -Recurse -File | ForEach-Object {
-        $_.FullName.Substring($extracted.Length + 1).Replace("\", "/")
-    } | Sort-Object)
-    $shippedPath = Join-Path $extracted ".shipped"
-    [System.IO.File]::WriteAllText($shippedPath, (($shipped -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
 
-    $gyeCmd = Join-Path $extracted "scripts\gye.cmd"
-    $versionRun = Invoke-Native { & $gyeCmd --version 2>&1 }
-    $says = ($versionRun.Output | Out-String).Trim()
-    if ($versionRun.ExitCode -ne 0 -or -not ($says -like "Gungye Wiki $ver *")) {
-        Stop-Install "version $ver does not start properly ($says). Nothing was installed."
-    }
+def curl(*args):
+    return ["curl.exe" if WINDOWS else "curl", "--disable", "-fsSL", "--proto", PROTOCOL,
+            "--proto-redir", PROTOCOL, "--connect-timeout", "20", "--max-time", "600", *args]
 
-    New-Item -ItemType Directory -Force -Path $versionsDir | Out-Null
-    Move-Item -LiteralPath $extracted -Destination $target
-    Write-Output "Gungye Wiki ${ver}: the SHA-256 matches SHA256SUMS. Unpacked to $target"
-}
 
-function Switch-GungyeCommand([string]$ver, [string]$work, [string]$target, [bool]$newInstall) {
-    $command = Join-Path $env:USERPROFILE ".local\bin\gye.cmd"
-    $legacy = Join-Path $env:USERPROFILE ".local\bin\anc.cmd"
-    $before = Join-Path $work "gye.before"
-    $legacyBefore = Join-Path $work "anc.before"
-    $hadCommand = ($null -ne (Get-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue))
-    $beforeAttrs = $null
-    $beforeTicks = $null
-    if (Test-ShimMark $command "gungye-wiki shim, written by scripts/gye.py setup") {
-        $beforeItem = Get-Item -LiteralPath $command -Force
-        $beforeAttrs = $beforeItem.Attributes
-        $beforeTicks = $beforeItem.LastWriteTimeUtc.Ticks
-        Copy-Item -LiteralPath $command -Destination $before -Force
-    }
-    if (Test-ShimMark $legacy "anchorwiki shim, written by scripts/anc.py setup") {
-        Copy-Item -LiteralPath $legacy -Destination $legacyBefore -Force
-    }
+def is_version(value):
+    return re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value) is not None
 
-    $targetCmd = Join-Path $target "scripts\gye.cmd"
-    $setupRun = Invoke-Native { & $targetCmd setup }
-    if ($setupRun.Output) {
-        @($setupRun.Output) | ForEach-Object { Write-Output $_ }
-    }
-    $failure = $null
-    if ($setupRun.ExitCode -ne 0) {
-        $failure = "the command gye could not be set up for version $ver."
-    } else {
-        # --version needs no environment. --help does: it prepares it, and says here why that cannot be done.
-        $versionRun = Invoke-Native { & $command --version }
-        $says = $versionRun.Output | Out-String
-        if ($versionRun.ExitCode -ne 0 -or -not $says.StartsWith("Gungye Wiki $ver ") -or (Invoke-Native { & $command --help }).ExitCode -ne 0) {
-            $failure = "the command gye could not be set to $ver; it is as it was before."
-        }
-    }
-    if ($failure) {
-        if (Test-Path -LiteralPath $before) {
-            try {
-                $commandItem = Get-Item -LiteralPath $command -Force -ErrorAction Stop
-                $restore = $commandItem.PSIsContainer -or
-                    ($commandItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -or
-                    $commandItem.Attributes -ne $beforeAttrs -or
-                    $commandItem.LastWriteTimeUtc.Ticks -ne $beforeTicks
-                if (-not $restore) {
-                    $beforeHash = (Get-FileHash -LiteralPath $before -Algorithm SHA256 -ErrorAction Stop).Hash
-                    $commandHash = (Get-FileHash -LiteralPath $command -Algorithm SHA256 -ErrorAction Stop).Hash
-                    $restore = $beforeHash -ne $commandHash
-                }
-            } catch {
-                $restore = $true
-            }
-            if ($restore) {
-                Remove-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue
-                Copy-Item -LiteralPath $before -Destination $command -Force
-                if ($null -ne $beforeAttrs) { (Get-Item -LiteralPath $command -Force).Attributes = $beforeAttrs }
-            }
-        } elseif (-not $hadCommand) {
-            Remove-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue
-        }
-        if ((Test-Path -LiteralPath $legacyBefore) -and -not (Test-Path -LiteralPath $legacy)) {
-            Copy-Item -LiteralPath $legacyBefore -Destination $legacy -Force
-        }
-        if ($newInstall) {
-            Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
-        }
-        Stop-Install $failure
-    }
-    if (-not $env:GUNGYE_WIKI_SKIP_PLUGINS) { $null = Invoke-Native { & $command self plugins --yes } }
-    Write-Output "Gungye Wiki $ver is installed.`n  the program: $target`n  updates:     gye self update`n  plugins:     gye self plugins`n  uninstall:   gye self uninstall"
-}
 
-function Install-GungyeWiki {
-    if ($Latest) {
-        Write-Output (Get-LatestVersion)
+def latest_version():
+    result = subprocess.run(curl("-I", "-o", os.devnull, "-w", "%{url_effective}", RELEASES + "/latest"),
+                            capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if result.returncode:
+        raise ValueError("the latest release could not be looked up. Nothing was changed.")
+    version = result.stdout.rpartition("/tag/v")[2]
+    if not is_version(version):
+        raise ValueError(f"no published release was found at {RELEASES}. Nothing was changed.")
+    return version
+
+
+def copy_bounded(source, destination, limit):
+    while data := source.read(min(CHUNK, limit + 1)):
+        limit -= len(data)
+        if limit < 0:
+            raise ValueError("size limit exceeded")
+        destination.write(data)
+
+
+def download(url, path, limit):
+    try:
+        with path.open("xb") as destination, subprocess.Popen(
+            curl("--max-filesize", str(limit), url), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        ) as process:
+            try:
+                copy_bounded(process.stdout, destination, limit)
+                if process.wait():
+                    raise ValueError("curl failed")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+    except (OSError, ValueError) as error:
+        raise ValueError(f"{path.name} could not be downloaded: {error}. Nothing was installed.") from error
+
+
+class ArchiveReader:
+    # tarfile reads extended headers in one call. Bound each such allocation too.
+    def __init__(self, stream):
+        self.stream = stream
+
+    def read(self, size):
+        if size > 1_048_576:
+            raise ValueError("archive header size limit exceeded")
+        return self.stream.read(size)
+
+    def seek(self, offset, whence=0):
+        return self.stream.seek(offset, whence)
+
+    def tell(self):
+        return self.stream.tell()
+
+
+def unpack(archive, work, name):
+    expanded = work / "archive.tar"
+    with gzip.open(archive) as source, expanded.open("xb") as destination:
+        copy_bounded(source, destination, TAR_LIMIT)
+    shipped = []
+    seen = set()
+    total = 0
+    with expanded.open("rb") as stream, tarfile.open(fileobj=ArchiveReader(stream), mode="r:") as listing:
+        for number, member in enumerate(listing, 1):
+            if number > ENTRY_LIMIT:
+                raise ValueError("archive entry count limit exceeded")
+            total += member.size
+            if member.size < 0 or total > FILE_LIMIT:
+                raise ValueError("archive file size limit exceeded")
+            parts = member.name.split("/")
+            if (parts[0] != name or len(parts) > 64 or any(
+                part in ("", ".", "..") or any(ord(char) < 32 or ord(char) == 127 for char in part) or "\\" in part
+                for part in parts
+            ) or (not member.isdir() and (not member.isfile() or member.issparse() or len(parts) < 2))
+                  or (member.isdir() and member.size != 0) or parts[1:] == [".shipped"]):
+                raise ValueError(f"the archive holds an unsafe entry: {member.name!r}. Nothing was installed.")
+            path = local_path(work, work.joinpath(*parts), file=not member.isdir())
+            if path in seen:
+                raise ValueError(f"duplicate archive entry: {member.name!r}")
+            seen.add(path)
+            if member.isdir():
+                path.mkdir(parents=True, exist_ok=True)
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with listing.extractfile(member) as source, path.open("xb") as destination:
+                shutil.copyfileobj(source, destination, CHUNK)
+            path.chmod(0o644 | (member.mode & 0o111))
+            shipped.append("/".join(parts[1:]))
+        # tarfile can treat an invalid header after a valid entry as EOF. Require the tar end blocks.
+        stream.seek(listing.offset)
+        if stream.read(1024) != bytes(1024) or any(block.strip(b"\0") for block in iter(lambda: stream.read(CHUNK), b"")):
+            raise ValueError("the archive listing did not end cleanly")
+    root = work / name
+    (root / ".shipped").write_text("\n".join(sorted(shipped)) + "\n", encoding="utf-8", newline="\n")
+    return root
+
+
+def launcher(path, *args, capture=False):
+    if WINDOWS:
+        argv = [str(path), *args]
+    elif path.name == "gye" and path.parent.name == "scripts":
+        argv = ["/bin/sh", str(path), *args]
+    else:
+        argv = [str(path), *args]
+    return subprocess.run(argv, stdin=subprocess.DEVNULL, check=True, encoding="utf-8", errors="replace",
+                          stdout=subprocess.PIPE if capture else subprocess.DEVNULL if args == ("--help",) else None)
+
+
+def check_version(path, version):
+    try:
+        says = launcher(path, "--version", capture=True).stdout
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise ValueError(f"version {version} does not start here") from error
+    if not says.startswith(f"Gungye Wiki {version} "):
+        raise ValueError(f"the archive of {version} calls itself: {says.strip()}")
+
+
+def expand(work, version, command_name):
+    name = f"gungye-wiki-{version}"
+    archive = work / (name + ".tar.gz")
+    sums = work / "SHA256SUMS"
+    for path, limit in ((archive, ARCHIVE_LIMIT), (sums, SUMS_LIMIT)):
+        download(f"{RELEASES}/download/v{version}/{path.name}", path, limit)
+    expected = [row[0].lower() for line in sums.read_bytes().splitlines()
+                if len(row := line.split(maxsplit=1)) == 2 and row[1] in (archive.name.encode(), b"*" + archive.name.encode())]
+    with archive.open("rb") as stream:
+        actual = hashlib.file_digest(stream, "sha256").hexdigest().encode()
+    if expected != [actual]:
+        raise ValueError(f"the SHA-256 of {archive.name} does not match SHA256SUMS. Nothing was installed.")
+    root = unpack(archive, work, name)
+    if not (root / "scripts" / "self.py").is_file():
+        raise ValueError(f"version {version} cannot be installed this way")
+    check_version(root / "scripts" / command_name, version)
+    return root
+
+
+def stamp(info):
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns,
+            getattr(info, "st_file_attributes", 0))
+
+
+def marked(path, marker):
+    info = inspect(path)
+    if not info or link(info) or not stat.S_ISREG(info.st_mode):
+        return False
+    try:
+        with path.open("rb") as stream:
+            return marker in stream.read(4096)
+    except OSError:
+        return False
+
+
+def backup_shim(path, marker, backup):
+    info = inspect(path)
+    if info and marked(path, marker):
+        shutil.copy2(path, backup)
+    return stamp(info) if info else None
+
+
+def restore_shim(home, path, marker, backup, before, target):
+    local_path(home, path, file=True)
+    current = inspect(path)
+    if current and stamp(current) == before:
         return
-    }
-    if ($Version -and -not (Test-VersionString $Version)) {
-        Stop-Install "'$Version' is not a version such as 1.2.3. Nothing was changed."
-    }
+    if current:
+        # Only replace a command written for this installation. Preserve unrelated files.
+        if not marked(path, marker):
+            return
+        with path.open("rb") as stream:
+            command = stream.read(8192)
+        canonical = str(target.resolve(strict=True))
+        spelling = canonical.replace("'", "'\\''") if not WINDOWS else canonical
+        encoded = spelling.encode("utf-8")
+        if WINDOWS:
+            starts_target = b'--project "' + encoded + b'"' in command
+        else:
+            starts_target = b"'" + encoded + b"/scripts/gye'" in command
+        if not starts_target:
+            return
+    if backup.exists():
+        with tempfile.TemporaryDirectory(prefix=".gye-restore.", dir=path.parent) as staging:
+            replacement = Path(staging) / path.name
+            shutil.copy2(backup, replacement)
+            if WINDOWS and current and current.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY:
+                path.chmod(stat.S_IWRITE)
+            try:
+                replacement.replace(path)
+            except OSError:
+                if WINDOWS and current:
+                    ctypes.windll.kernel32.SetFileAttributesW(str(path), current.st_file_attributes)
+                raise
+        if WINDOWS:
+            attributes = before[-1] & 0x27  # readonly, hidden, system, archive
+            if not ctypes.windll.kernel32.SetFileAttributesW(str(path), attributes or 0x80):
+                raise OSError(f"cannot restore attributes for {path}")
+    elif current and before is None:
+        path.unlink()
 
-    $missing = @()
-    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-        $missing += "  git      https://git-scm.com/downloads"
-    }
-    if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-        $missing += "  uv       https://docs.astral.sh/uv/getting-started/installation/"
-    }
-    if (-not (Get-Command tar.exe -ErrorAction SilentlyContinue)) {
-        $missing += "  tar.exe  built into Windows 10+"
-    }
-    if ($missing.Count -gt 0) {
-        Stop-Install ("it needs these programs. Install them, then run again:`n" + ($missing -join "`n"))
-    }
 
-    $baseHome = if ($env:GUNGYE_WIKI_HOME) { $env:GUNGYE_WIKI_HOME } else { Join-Path $env:USERPROFILE ".local\share\gungye-wiki" }
-    if (-not [System.IO.Path]::IsPathRooted($baseHome)) {
-        Stop-Install "GUNGYE_WIKI_HOME must be a full path."
-    }
-    $progHome = Join-Path $baseHome "program"
-    $ver = if ($Version) { $Version } else { Get-LatestVersion }
-    $versionsDir = Join-Path $progHome "versions"
-    $target = Join-Path $versionsDir $ver
-    $work = Join-Path $progHome ("new." + [System.Guid]::NewGuid().ToString("N"))
+def remove_placed(home, target, placed):
+    # Only unlink files whose recorded identity and metadata still match this run's snapshot.
+    for relative, prior in reversed(placed):
+        path = target / relative
+        directory = stat.S_ISDIR(prior[2])
+        try:
+            local_path(home, path, file=not directory)
+        except ValueError:
+            continue
+        current = inspect(path)
+        if current and (stamp(current)[:3] == prior[:3] if directory else stamp(current) == prior):
+            if directory:
+                with contextlib.suppress(OSError):
+                    path.rmdir()
+            else:
+                path.unlink()
 
-    New-Item -ItemType Directory -Force -Path $work | Out-Null
-    try {
-        $newInstall = -not (Test-Path -LiteralPath $target)
-        if ($newInstall) {
-            Expand-GungyeRelease $ver $work $versionsDir $target
-        }
 
-        if (-not $UnpackOnly) {
-            Switch-GungyeCommand $ver $work $target $newInstall
-        }
-    } finally {
-        if (Test-Path -LiteralPath $work) {
-            Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
-        }
+@contextlib.contextmanager
+def install_lock(account):
+    path = account / ".gungye-wiki-install.lock"
+    try:
+        path.mkdir(mode=0o700)
+    except FileExistsError as error:
+        raise ValueError(f"another installation is running or left a lock at {path}") from error
+    try:
+        yield
+    finally:
+        path.rmdir()
+
+
+@contextlib.contextmanager
+def create_directories(home, destination):
+    created = []
+    path = home
+    try:
+        for part in destination.relative_to(home).parts:
+            path /= part
+            try:
+                path.mkdir()
+            except FileExistsError:
+                local_path(home, path)
+            else:
+                created.append((path, stamp(path.lstat())[:3]))
+        yield
+    finally:
+        for path, identity in reversed(created):
+            with contextlib.suppress(OSError, ValueError):
+                local_path(home, path)
+                if stamp(path.lstat())[:3] == identity:
+                    path.rmdir()
+
+
+def install(home, program, version, unpack_only):
+    command_name = "gye.cmd" if WINDOWS else "gye"
+    shim_dir = home / ".local" / "bin"
+    command = shim_dir / command_name
+    legacy = shim_dir / ("anc.cmd" if WINDOWS else "anc")
+    versions = program / "versions"
+    target = local_path(home, versions / version)
+    target_cmd = local_path(home, target / "scripts" / command_name, file=True)
+    if not unpack_only:
+        local_path(home, command, file=True)
+        # Existing foreign legacy commands are allowed, but setup must not traverse a linked parent.
+        local_path(home, legacy.parent)
+    with create_directories(home, versions), tempfile.TemporaryDirectory(prefix="new.", dir=program) as staging:
+        work = Path(staging)
+        placed = []
+        backups = []
+        try:
+            if not target.exists():
+                root = expand(work, version, command_name)
+                paths = [root, *sorted(root.rglob("*"))]
+                snapshot = [(path.relative_to(root), stamp(path.lstat())) for path in paths]
+                if inspect(target):
+                    raise ValueError(f"the destination appeared while installing: {target}")
+                placed = snapshot
+                root.rename(target)
+                print(f"Gungye Wiki {version}: the SHA-256 is the published one. Unpacked to {target}", flush=True)
+            if unpack_only:
+                return
+            for path, marker in ((command, SHIM_MARK), (legacy, LEGACY_MARK)):
+                backup = work / (path.name + ".before")
+                before = backup_shim(path, marker, backup)
+                backups.append((path, marker, backup, before))
+            try:
+                launcher(target_cmd, "setup")
+                local_path(home, command, file=True)
+                check_version(command, version)
+                launcher(command, "--help")
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                raise ValueError(f"the command gye could not be set to {version}: {error}") from error
+        except BaseException:
+            for path, marker, backup, before in backups:
+                if path == legacy and (not backup.exists() or inspect(legacy)):
+                    continue
+                try:
+                    restore_shim(home, path, marker, backup, before, target)
+                except (OSError, ValueError) as error:
+                    print(f"Gungye Wiki: could not restore {path}: {error}", file=sys.stderr)
+            remove_placed(home, target, placed)
+            raise
+    if not os.environ.get("GUNGYE_WIKI_SKIP_PLUGINS"):
+        with contextlib.suppress(OSError, subprocess.CalledProcessError):
+            launcher(command, "self", "plugins", "--yes")
+    print(f"Gungye Wiki {version} is installed.\n  the program: {target}\n  the command: {command}\n"
+          "  updates: gye self update (by itself: off, gye self auto on)\n"
+          "  plugins: gye self plugins\n  uninstall: gye self uninstall")
+
+
+def main(args):
+    if args == ["--latest"]:
+        print(latest_version())
+        return
+    unpack_only = args[:1] == ["--unpack-only"]
+    args = args[1:] if unpack_only else args
+    if len(args) > 1 or (args and not is_version(args[0])):
+        raise ValueError(f"{args[0]!r} is not a version such as 1.2.3. Nothing was changed.")
+    account = account_home().resolve(strict=True)
+    key = "USERPROFILE" if WINDOWS else "HOME"
+    try:
+        home = local_path(account, Path(os.environ.get(key) or account))
+    except ValueError as error:
+        raise ValueError(f"{key}: {error}") from error
+    os.environ[key] = str(home)
+    program = local_path(home, Path(os.environ.get("GUNGYE_WIKI_HOME") or home / ".local/share/gungye-wiki") / "program")
+    for tool, url in (("git", "https://git-scm.com/downloads"), ("uv", "https://docs.astral.sh/uv/getting-started/installation/")):
+        if not shutil.which(tool):
+            raise ValueError(f"it needs {tool}. Install it, then run again: {url}")
+    version = args[0] if args else latest_version()
+    with install_lock(account):
+        local_path(home, program)
+        install(home, program, version, unpack_only)
+
+
+def interrupted(signum, frame):
+    raise KeyboardInterrupt
+
+
+for name in ("SIGHUP", "SIGTERM"):
+    if hasattr(signal, name):
+        signal.signal(getattr(signal, name), interrupted)
+try:
+    main(sys.argv[1:])
+except KeyboardInterrupt:
+    print("Gungye Wiki: installation interrupted", file=sys.stderr)
+    raise SystemExit(130)
+except (OSError, ValueError, RuntimeError, tarfile.TarError, EOFError, subprocess.SubprocessError, KeyError) as error:
+    print(f"Gungye Wiki: {error}", file=sys.stderr)
+    raise SystemExit(1)
+'@
+    $installerArgs = @()
+    if ($Latest) { $installerArgs += '--latest' }
+    else {
+        if ($UnpackOnly) { $installerArgs += '--unpack-only' }
+        if ($Version) { $installerArgs += $Version }
     }
+    $command = @(Find-InstallerPython)
+    $python = $command[0]
+    $prefix = @($command | Select-Object -Skip 1)
+    $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+    $source | & $python @prefix -I -X utf8 - @installerArgs
+    if ($LASTEXITCODE -ne 0) { throw "Gungye Wiki: installer exited with code $LASTEXITCODE." }
 }
 
-Install-GungyeWiki
+$previousPath = $env:Path
+$previousEncoding = [Console]::OutputEncoding
+$previousErrorPreference = $ErrorActionPreference
+$previousCurrentDirectoryLookup = $env:NoDefaultCurrentDirectoryInExePath
+$ErrorActionPreference = 'Stop'
+try {
+    # Only absolute entries are eligible to supply the bootstrap executables.
+    $env:Path = (($previousPath -split ';') | ForEach-Object { $_.Trim('"') } |
+        Where-Object { $_ -match '^(?:[a-zA-Z]:[/\\]|\\\\[^\\])' }) -join ';'
+    $env:NoDefaultCurrentDirectoryInExePath = '1'
+    [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+    Invoke-GungyeInstaller
+} finally {
+    $env:Path = $previousPath
+    $env:NoDefaultCurrentDirectoryInExePath = $previousCurrentDirectoryLookup
+    $ErrorActionPreference = $previousErrorPreference
+    [Console]::OutputEncoding = $previousEncoding
+}

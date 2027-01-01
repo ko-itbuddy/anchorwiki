@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import os
@@ -29,19 +30,24 @@ from gungye_wiki.adapters.program import LEGACY_SHIM_MARK, SHIM_MARK
 
 ROOT = Path(__file__).resolve().parents[1]
 PREPARING = "Gungye Wiki: preparing its environment, this once. On a slow network this takes a few minutes.\n"
-REAL = "releases=https://github.com/ko-itbuddy/gungye-wiki/releases\nprotocol='=https'"
+REAL = 'RELEASES = "https://github.com/ko-itbuddy/gungye-wiki/releases"\nPROTOCOL = "=https"'
 
 
 class _Releases:
     """What a test publishes: the files of each version, and which one is the latest."""
 
-    def __init__(self) -> None:
+    def __init__(self, home: Path) -> None:
+        self.home = home
         self.files: dict[str, bytes] = {}
         self.latest = ""
         self.asked: list[str] = []
+        self.without_length: set[str] = set()
         releases = self
 
         class Handler(BaseHTTPRequestHandler):
+            def do_HEAD(self) -> None:
+                self.do_GET()
+
             def do_GET(self) -> None:
                 releases.asked.append(self.path)
                 if self.path == "/releases/latest":
@@ -51,9 +57,12 @@ class _Releases:
                     return
                 body = b"page" if self.path.startswith(("/releases/tag/", "/releases")) and "/download/" not in self.path else releases.files.get(self.path)
                 self.send_response(404 if body is None else 200)
-                self.send_header("Content-Length", str(len(body or b"")))
+                if self.path not in releases.without_length:
+                    self.send_header("Content-Length", str(len(body or b"")))
                 self.end_headers()
-                self.wfile.write(body or b"")
+                if self.command != "HEAD":
+                    with contextlib.suppress(ConnectionResetError, BrokenPipeError):
+                        self.wfile.write(body or b"")
 
             def log_message(self, *_: object) -> None:
                 pass
@@ -69,7 +78,11 @@ class _Releases:
     def script(self) -> str:
         text = (ROOT / "install.sh").read_text(encoding="utf-8")
         assert REAL in text
-        return text.replace(REAL, f"releases={self.url}\nprotocol='=http'")
+        return text.replace(REAL, f'RELEASES = {self.url!r}\nPROTOCOL = "=http"').replace(
+            "return Path(pwd.getpwuid(os.geteuid()).pw_dir)", f"return Path({str(self.home)!r})",
+        ).replace(
+            "  case $account in", f"  account={str(self.home)!r}\n  case $account in",
+        )
 
     def publish(
         self, version: str, *, calls_itself: str = "", broken: bool = False,
@@ -86,6 +99,10 @@ class _Releases:
             (tree / "install.sh").write_text(self.script(), encoding="utf-8")
             (tree / "문서.md").write_text("a name that is not ASCII", encoding="utf-8")
             (tree / "gungye_wiki" / "__init__.py").write_text(f'__version__ = "{calls_itself or version}"\n', encoding="utf-8")
+            script = tree / "scripts" / "gye.py"
+            script.write_text(script.read_text(encoding="utf-8").replace(
+                "return Path(pwd.getpwuid(os.geteuid()).pw_dir)", f"return Path({str(self.home)!r})",
+            ), encoding="utf-8")
             if broken:
                 (tree / "scripts" / "gye.py").write_text("raise SystemExit(3)\n", encoding="utf-8")
             if fail_command:
@@ -115,7 +132,7 @@ class _Case(unittest.TestCase):
         for folder in (self.home, self.open_folder, self.tools):
             folder.mkdir()
         self.uv(works=True)
-        self.releases = _Releases()
+        self.releases = _Releases(self.home)
         self.addCleanup(self.releases.close)
         self.program = self.home / ".local" / "share" / "gungye-wiki" / "program"
         self.gye = self.home / ".local" / "bin" / "gye"
@@ -386,8 +403,53 @@ class TestInstall(_Case):
         root = self.tools / "id"
         root.write_text("#!/bin/sh\necho 0\n")
         root.chmod(0o755)
-        done = self.pipe(None, SUDO_USER="someone")
-        self.assertEqual((done.returncode, "without sudo" in done.stderr, self.releases.asked), (1, True, []))
+        for flags in ({}, {"SUDO_USER": "someone"}):
+            done = self.pipe(None, **flags)
+            self.assertEqual((done.returncode, "without sudo" in done.stderr, self.releases.asked), (1, True, []))
+
+    def test_install_paths_stay_inside_the_disposable_home(self) -> None:
+        destination = self.home / "custom destination"
+        self.releases.publish("1.0.0")
+        done = self.pipe(None, "--unpack-only", "1.0.0", GUNGYE_WIKI_HOME=str(destination / "../custom destination"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue((destination / "program/versions/1.0.0/.shipped").is_file())
+        self.assertFalse(self.gye.exists())
+        sentinel = self.open_folder / "keep"
+        sentinel.write_text("keep")
+        aliases = self.home / "aliases"
+        aliases.symlink_to(self.open_folder, target_is_directory=True)
+        self.gye.parent.parent.mkdir(exist_ok=True)
+        self.gye.parent.symlink_to(self.open_folder, target_is_directory=True)
+        for variables in ({"HOME": str(self.open_folder)}, {"GUNGYE_WIKI_HOME": str(self.open_folder)},
+                          {"GUNGYE_WIKI_HOME": str(aliases)}, {}):
+            done = self.pipe(None, "1.0.0", **variables)
+            self.assertEqual(done.returncode, 1, done.stderr)
+            self.assertEqual(list(self.open_folder.iterdir()), [sentinel])
+            self.assertEqual(sentinel.read_text(), "keep")
+
+    def test_install_lock_blocks_a_second_destination_and_releases_after_success(self) -> None:
+        lock = self.home / ".gungye-wiki-install.lock"
+        lock.mkdir()
+        self.releases.publish("1.0.0")
+        destination = self.home / "another destination"
+        done = self.pipe(None, "1.0.0", GUNGYE_WIKI_HOME=str(destination))
+        self.assertEqual((done.returncode, self.releases.asked, destination.exists()), (1, [], False), done.stderr)
+        self.assertTrue(lock.is_dir())
+        lock.rmdir()
+        done = self.pipe(None, "--unpack-only", "1.0.0", GUNGYE_WIKI_HOME=str(destination))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertFalse(lock.exists())
+
+    def test_download_and_archive_limits_leave_no_installed_files(self) -> None:
+        self.releases.publish("1.0.0")
+        self.releases.without_length.add("/releases/download/v1.0.0/gungye-wiki-1.0.0.tar.gz")
+        for limit in ("ARCHIVE_LIMIT", "SUMS_LIMIT", "TAR_LIMIT", "FILE_LIMIT", "ENTRY_LIMIT"):
+            with self.subTest(limit=limit):
+                text = self.releases.script()
+                source = "\n".join(f"{limit} = 1" if line.startswith(f"{limit} = ") else line for line in text.splitlines()) + "\n"
+                done = self.pipe(source, "1.0.0")
+                self.assertEqual((done.returncode, self.files_at_home()), (1, []), done.stderr)
+                self.assertFalse((self.home / ".gungye-wiki-install.lock").exists())
 
     def test_a_program_of_the_open_folder_is_not_started(self) -> None:
         self.releases.publish("1.0.0")
