@@ -14,6 +14,7 @@
 - `anc` 대신 `gye`를 사용하세요. 환경 변수 접두사는 `ANCHORWIKI_*` 및 `KAG_*`에서 `GUNGYE_WIKI_*`로 바뀌었습니다. 새 설정 폴더는 `~/.config/gungye-wiki`입니다. `~/.config/anchorwiki`의 설정은 자동 이동하지 않으므로 필요한 파일을 직접 복사하세요. 저장소 주소는 [ko-itbuddy/gungye-wiki](https://github.com/ko-itbuddy/gungye-wiki)입니다 ([#571](https://github.com/ko-itbuddy/gungye-wiki/issues/571)).
 - `kb.toml`, `kag.yaml`, `sqldump-6` 형식은 바뀌지 않았습니다.
 - 0.9.5에서 업그레이드할 때는 `install -d -m 700 ~/.config/gungye-wiki`로 새 폴더를 만들고, `~/.config/anchorwiki/`에서 `knowledge-bases.toml`과 `trusted-folders.txt` 중 존재하는 파일만 복사하세요. 복사한 파일 권한은 600으로 두세요. 각 KB에 `gye build --kb <이름 또는 경로>`를 한 번 실행한 뒤 처음 `gye check`를 실행하세요. 로컬 검색 DB가 다시 만들어지며 KB 파일은 바뀌지 않습니다. 0.9.5 프로그램(`~/.local/share/anchorwiki/program/...`)과 이전 설정 폴더 `~/.config/anchorwiki`는 `gye self uninstall` 실행 뒤에도 남습니다.
+- 예전 푸시 검사를 갱신해 작동을 확인할 때까지 기존 프로그램을 보관하세요. 첫 기록 전에 예전 작업 일지가 연결됐는지 확인하고, `gye map` 전에 필요한 언어 서버를 다시 설치하세요. 회사 프록시의 TLS 오류와 공유 위키의 버전 전환 순서는 [업그레이드 안내](docs/guide/update.md#095에서-0100으로-올리기)를 참고하세요.
 - `install.sh`(0.10.0 이상; 이전 버전은 해당 태그의 스크립트), `install.ps1`, Homebrew 또는 Scoop으로 설치할 수 있습니다. PyPI와 npm의 `gungye-wiki` 설치 명령은 각 배포처에 0.10.0이 게시된 뒤 사용할 수 있습니다. npm은 `uv`의 `uvx` 또는 PATH에 있는 기존 `gye`가 필요합니다. WinGet은 0.10.0에 포함되지 않으며 후속 이슈 [#575](https://github.com/ko-itbuddy/gungye-wiki/issues/575)에서 진행합니다.
 
 ### 더한 것
@@ -43,6 +44,7 @@ This consolidated release renames the project to Gungye Wiki and changes the CLI
 - Use `gye` instead of `anc`. The environment prefix changes from `ANCHORWIKI_*` and `KAG_*` to `GUNGYE_WIKI_*`. The new settings folder is `~/.config/gungye-wiki`. Settings in `~/.config/anchorwiki` are not moved automatically; copy needed files yourself. The repository is [ko-itbuddy/gungye-wiki](https://github.com/ko-itbuddy/gungye-wiki) ([#571](https://github.com/ko-itbuddy/gungye-wiki/issues/571)).
 - `kb.toml`, `kag.yaml`, and `sqldump-6` remain unchanged.
 - When upgrading from 0.9.5, create the new folder with `install -d -m 700 ~/.config/gungye-wiki`. Copy whichever of `knowledge-bases.toml` and `trusted-folders.txt` exist in `~/.config/anchorwiki/`; keep copied files at mode 600. Run `gye build --kb <name or path>` once for each KB before its first `gye check`. This rebuilds the local search DB; KB files are unchanged. The 0.9.5 program (`~/.local/share/anchorwiki/program/...`) and the old configuration folder `~/.config/anchorwiki` remain after running `gye self uninstall`.
+- Keep the old program until you update and verify each existing push check. Reconnect the previous work log before the first entry and reinstall the language servers you need before running `gye map`. See the [upgrade guide](docs/guide/en/update.md#from-095-to-0100) for corporate proxy TLS errors and the upgrade order for shared wikis.
 - Install with `install.sh` (0.10.0 and later; use the matching tag's script for older versions), `install.ps1`, Homebrew, or Scoop. Use the PyPI and npm `gungye-wiki` commands once 0.10.0 is available on each registry. npm requires `uvx` (from `uv`) or an existing `gye` on PATH. WinGet is not included in 0.10.0; support will follow in [#575](https://github.com/ko-itbuddy/gungye-wiki/issues/575).
 
 ```sh
