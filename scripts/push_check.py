@@ -85,10 +85,13 @@ def _line(option: str, kb_dir: Path) -> str:
     return as_commands_for(ROOT, f"uv run scripts/push_check.py {option} --kb {quoted(str(kb_dir))}")
 
 
-def _foreign(kb_dir: Path) -> str:
+def _foreign(kb_dir: Path, *, read_only: bool = False) -> str:
+    prepare = (
+        f"run {_line('--on', kb_dir)} to install the companion file (it warns until connected), then " if read_only else ""
+    )
     return (
         f"WARN push check: the repository of {kb_dir} has a pre-push hook or hook folder of its own, which was left alone, so a push to a "
-        "public repository is NOT stopped yet; add this one line to that pre-push hook, right after its first line (it is for a "
+        f"public repository is NOT stopped yet; {prepare}add this one line to that pre-push hook, right after its first line (it is for a "
         f"hook written for sh):\n{LINE}\nor, if you do not want the check: {_line('--off', kb_dir)}"
     )
 
@@ -149,7 +152,7 @@ def missing_push_check(kb_dir: Path) -> str:
         if state == "legacy":
             return _migrate_hook(kb_dir)
         if state == "foreign":
-            return _foreign(kb_dir)
+            return _foreign(kb_dir, read_only=True)
     except NotAccepted:
         return as_commands_for(ROOT, (
             "WARN push check: it could not be looked at, because the settings of this repository are not accepted yet and git was not started; "

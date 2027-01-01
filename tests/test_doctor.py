@@ -458,7 +458,10 @@ class DoctorTest(_Settings):
         for message in (warning, action):
             self.assertIn("add this one line", message)
             self.assertIn(push_check.LINE, message.splitlines())
-            self.assertNotIn("push_check.py --on --kb", message)
+            self.assertIn("push_check.py --on --kb", message)
+            self.assertIn("to install the companion file", message)
+        helper = hook.parent.parent / "gungye-wiki-pre-push"
+        self.assertFalse(helper.exists())
         self.assertEqual(hook.read_bytes(), original)
 
     def test_one_person_with_a_remote_gets_a_fault(self) -> None:

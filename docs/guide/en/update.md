@@ -251,6 +251,10 @@ Missing files are skipped. If a file with the same name already exists in the ne
 - If no default is registered and the old default directory itself contains `kb.toml`, `gye log add` and `gye log learn` stop with exit code 4 and print the command to register it.
 - If the parser download fails, the error includes a retry command for TLS certificate errors behind a corporate proxy.
 
+### Connecting a custom push hook in 0.10.2
+
+`gye check` and `gye doctor` show how to connect the check. To install the companion file, run the suggested `gye push_check --on --kb <name or path>` command. It prints the line to add and leaves the existing hook intact. Put that line immediately after the first line of the shell hook, then verify with `gye push_check --status --kb <name or path>`.
+
 ### Several wikis at once
 
 This moves the wikis on your list in one go. The first command only shows for each wiki its format, whether it can move, and what stops it.
