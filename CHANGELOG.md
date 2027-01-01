@@ -1,5 +1,33 @@
 # 변경 기록 (Changelog)
 
+## 0.10.3
+
+[English](#0103-in-english)
+
+- 원격 저장소가 있는 위키에 0.9.5가 읽지 못하는 기록을 처음 넣을 때는 멈춥니다. 위키를 읽는 컴퓨터와 자동화를 모두 0.10.0 이상으로 올린 뒤 같은 명령에 `--readers-updated`를 붙여 진행하세요 ([#586](https://github.com/ko-itbuddy/gungye-wiki/issues/586), [업데이트 안내](docs/guide/update.md)).
+- 병합 전 검사(`check --gate merge`)가 위키가 아직 읽지 않은 새 문서와 바뀐 문서를 알리고 실패합니다. 전에 통과하던 위키가 여기서 멈추면 `gye update`를 실행한 뒤 다시 검사하세요 ([#591](https://github.com/ko-itbuddy/gungye-wiki/issues/591)).
+- 예전 작업 일지가 `~/anchorwiki/work`의 하위 폴더에 있어도 새 일지를 만들지 않고, 그 일지를 연결하는 명령을 알려 줍니다 ([#587](https://github.com/ko-itbuddy/gungye-wiki/issues/587)).
+- 함수 안에서 `require`를 쓰는 Luau 출처가 `gye update` 하나로 색인되고, 병합 전 검사가 더는 막히지 않습니다. 팩이 잇지 않는 두 유형 사이의 관계는 그 관계만 빼고 `NOTE map`으로 알리며, `gye extract`는 사실을 얻지 못한 출처의 이름과 까닭을 알려 줍니다 ([#592](https://github.com/ko-itbuddy/gungye-wiki/issues/592)).
+- 스킬이나 규칙에 이미 담긴 교훈은 전문 대신 한 줄로 들어오고, 저장소 훅과 플러그인 훅이 함께 있어도 같은 교훈이 두 번 들어오지 않습니다 ([#593](https://github.com/ko-itbuddy/gungye-wiki/issues/593)).
+
+알려진 제한:
+
+- 문서 출처에서 문서를 삭제해 커밋한 것은 병합 전 검사가 아직 알리지 않습니다 ([#599](https://github.com/ko-itbuddy/gungye-wiki/issues/599)).
+- 보조 에이전트에게 보여 준 교훈은 본 대화에도 보여 준 것으로 셉니다. 0.10.2에도 있던 동작입니다 ([#600](https://github.com/ko-itbuddy/gungye-wiki/issues/600)).
+
+### 0.10.3 in English
+
+- A wiki with a remote now stops before its first record that 0.9.5 cannot read. Update every computer and automation that reads the wiki to 0.10.0 or later, then run the same command again with `--readers-updated` ([#586](https://github.com/ko-itbuddy/gungye-wiki/issues/586), [Update guide](docs/guide/en/update.md)).
+- The merge gate (`check --gate merge`) now names committed documents that are new or changed and not yet read by the wiki, and fails. If a wiki that passed before stops here, run `gye update` and check again ([#591](https://github.com/ko-itbuddy/gungye-wiki/issues/591)).
+- An old work log in a folder below `~/anchorwiki/work` no longer gets replaced by a new empty log; the command now shows how to connect it ([#587](https://github.com/ko-itbuddy/gungye-wiki/issues/587)).
+- A Luau source with a `require` inside a function is now indexed by `gye update` alone, and no longer keeps the merge gate red. A relation between two types that the pack does not join is left out and named in a `NOTE map` line, and `gye extract` names a source it got no facts from, with the reason ([#592](https://github.com/ko-itbuddy/gungye-wiki/issues/592)).
+- A lesson that a skill or rule already holds now arrives as one line instead of its full text, and the clone's hook and the plugin's hook no longer both add it ([#593](https://github.com/ko-itbuddy/gungye-wiki/issues/593)).
+
+Known limits:
+
+- The merge gate does not yet name a document that was deleted from a document source ([#599](https://github.com/ko-itbuddy/gungye-wiki/issues/599)).
+- A lesson shown to a helper agent counts as shown to the main conversation, as it did in 0.10.2 ([#600](https://github.com/ko-itbuddy/gungye-wiki/issues/600)).
+
 ## 0.10.2
 
 [English](#0102-in-english)

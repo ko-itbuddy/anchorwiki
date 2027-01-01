@@ -1,6 +1,6 @@
 {
   "name": "gungye-wiki",
-  "version": "0.10.2",
+  "version": "0.10.3",
   "description": "Cross-Git-Repo hexagonal Gungye Wiki with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and orchestrator collab.",
   "author": {
     "name": "ko-itbuddy"

@@ -161,7 +161,7 @@ gye link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 | Ohne `gye log` | Mit der `gye log`-Schleife |
 |---|---|
 | 1. Überspringt frühere Lehren zum „Tokens sparen“ | 1. Ruft zuerst `gye log lessons --files <Pfade>` auf |
-| 2. Tappt erneut in dieselbe Falle wie letzte Woche | 2. Lädt **nur die Lehren zu diesen Dateien, vollständig und im Wortlaut** |
+| 2. Tappt erneut in dieselbe Falle wie letzte Woche | 2. Lädt **nur die Lehren zu diesen Dateien, vollständig und im Wortlaut** (was schon in einem Skill oder einer Regel steht, erscheint als eine Zeile mit der zu öffnenden Datei) |
 | 3. Verwirft am Morgen eine ganze Nacht Arbeit | 3. Startet ab dem ersten Zug in die richtige Richtung |
 
 **Hooks zum automatischen Abruf von Lehren in vier CLIs** blenden passende Lehren in Claude Code, Codex, Antigravity und Gemini CLI wieder ein. `SessionStart` stellt sie nach dem Komprimieren oder Leeren des Kontexts wieder her, neue Prompts werden anhand ihrer Wörter abgeglichen, und `PreToolUse` oder `BeforeTool` ruft vor Änderungen die Lehren zu den betroffenen Dateien ab. Der aktuelle Klon bestimmt den Projektbereich. Pro Abruf werden bis zu **50 Lehren und 24.000 Zeichen** angezeigt.
