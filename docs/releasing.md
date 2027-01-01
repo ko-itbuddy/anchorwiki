@@ -84,7 +84,7 @@ GitHub에 아직 없는 커밋마다 쓴 사람의 주소와 비공개 낱말을
 
 - 6개 언어 README와 Pages의 전환 안내·설치 명령을 대조하고 파비콘, 로고, 배너, OG 카드가 복사됐는지 확인합니다.
 - [기술 규격](reference.md#0100의-조회와-운영), [설계](design.md), [구조](architecture.md), 한·영 안내서에서 코드·문서 지도와 저장·동기화, 일부 원본 접근 실패, 팩·연동, 검색·인계·검토, 동반 도구 진단을 대조합니다.
-- uv·pipx, npm·npx, Homebrew, Scoop과 두 릴리스 스크립트를 배포 파일과 대조합니다. WinGet은 중첩 `.cmd` 거부 후속 조치(#575)로 0.10.0에서 제외됐으며 다음 버전에 추가할 예정입니다. 기존 shim 제거 조건, 설정 복사 안내, KB 호환성, 제거 범위를 확인합니다.
+- uv·pipx, npm·npx, Homebrew, Scoop과 두 릴리스 스크립트를 배포 파일과 대조합니다. WinGet용 Windows x64 ZIP은 아래 배포 절차에 따라 실제 Windows에서 확인합니다. 커뮤니티 카탈로그 등록 상태는 [#575](https://github.com/ko-itbuddy/gungye-wiki/issues/575)에서 확인합니다. 기존 shim 제거 조건, 설정 복사 안내, KB 호환성, 제거 범위를 확인합니다.
 - Linux에서 `uv sync --frozen --group dev --extra map --extra ddl` 뒤 Pages 생성과 링크 시험, PR 준비 검사, Git 이력 보안 검사를 실행합니다.
 
 ## 2. 검사하고 `release/X.Y.Z`에 푸시하기
