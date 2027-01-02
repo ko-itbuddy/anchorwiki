@@ -148,7 +148,7 @@ Say "move these files to S3" or "move these files to Drive" and the skill guides
 4. It first tries a small new copy made for this, never a file of yours: `annex add`, `annex lookupkey` (no key: stop), `copy --to`, `fsck --from` (not 0: stop, nothing is dropped), `drop`, `get --from`; the sha256 before and after must be the same. The copy is not deleted unasked.
 5. For each other file: `git rm --cached` when git tracks it already, then `annex add`, `annex lookupkey`, `copy --to`; then the links are committed. An interruption loses nothing: the content is still on this computer, go on with the same file.
 6. `git annex find --not --in <remote> <files>` must print nothing, and only a file for which `git annex fsck --from <remote>` ends 0 is dropped, after your yes. Never `--force` or `rm`.
-7. With an `origin`, after your yes the branch with the links is pushed, and after another yes the `git-annex` branch (it shows the names of storage and buckets). Before the first push the check still reads the files as they were. Then `update`, `check` and a question show that the citations still hold.
+7. With an `origin`, after your yes the branch with the links is pushed (this reaches the wiki only when it is the branch the wiki reads; otherwise that branch has to get the links first, for example by a merged pull request), and after another yes the `git-annex` branch (it shows the names of storage and buckets). Before the first push the check still reads the files as they were. Then `update`, `check` and a question show that the citations still hold.
 
 Worth knowing:
 

@@ -148,7 +148,7 @@ git annex get assets/demo-video.mp4                  # 필요할 때 다시 받�
 4. 사용자의 파일은 쓰지 않고 새로 만든 작은 사본 하나로 먼저 해 봅니다. `annex add`, `annex lookupkey`(키가 안 나오면 멈춤), `copy --to`, `fsck --from`(0이 아니면 아무것도 비우지 않고 멈춤), `drop`, `get --from` 순서이고, 전후의 sha256이 같아야 합니다. 사본은 묻지 않고 지우지 않습니다.
 5. 나머지 파일은 git이 이미 추적하면 `git rm --cached`, 그다음 `annex add`, `annex lookupkey`, `copy --to` 순서로 올리고 링크를 커밋합니다. 중간에 끊겨도 내용은 이 컴퓨터에 남아 있으니 같은 파일부터 이어 합니다.
 6. `git annex find --not --in <리모트> <파일>`이 아무것도 안 보여야 하고, `git annex fsck --from <리모트>`가 0으로 끝난 파일만, "네"를 받은 뒤에 `git annex drop`을 합니다. `--force`와 `rm`은 쓰지 않습니다.
-7. 저장소에 `origin`이 있으면 "네"를 받고 링크가 든 브랜치를 push하고, 다시 "네"를 받고 `git-annex` 브랜치(저장소와 버킷 이름이 보입니다)를 push합니다. 첫 push 전에는 검사가 옮기기 전 파일을 읽습니다. 그다음 `update`, `check`, 질문으로 인용이 그대로인지 확인합니다.
+7. 저장소에 `origin`이 있으면 "네"를 받고 링크가 든 브랜치를 push하고(이 브랜치가 위키가 읽는 브랜치일 때만 위키에 반영됩니다. 아니면 예를 들어 pull request를 합쳐 그 브랜치에 링크가 먼저 들어가야 합니다), 다시 "네"를 받고 `git-annex` 브랜치(저장소와 버킷 이름이 보입니다)를 push합니다. 첫 push 전에는 검사가 옮기기 전 파일을 읽습니다. 그다음 `update`, `check`, 질문으로 인용이 그대로인지 확인합니다.
 
 알아 둘 것:
 
