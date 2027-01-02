@@ -3,7 +3,8 @@
     uv run python tests/bench.py [NAME ...] [--size small|middle|large] [--against COMMIT] [--runs N] [--json FILE] [--list]
 
 Without a name it measures what is done every day; a name of the second group, or `load`, measures what bears much.
-It reports numbers and never judges a time. It ends with 0 when everything was measured and every result was right,
+It measures only on Linux; `--list` and
+`--list-areas` answer everywhere. It reports numbers and never judges a time. It ends with 0 when everything was measured and every result was right,
 with 1 when a result was wrong (named), with 2 when it could not measure.
 
 The wiki is invented, always the same, and made once for each size in a temporary folder with a home of its own. Every
@@ -26,7 +27,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from perf_areas import PERF_AREAS, bench_names_for_areas, normalize_perf_areas
+from perf_areas import PERF_AREAS, bench_names_for_areas, load_refusal, normalize_perf_areas
 from benching.everyday import EVERYDAY
 from benching.load import LOAD
 from benching.world import ITEMS, ROOT, SIZES, CannotMeasure, Job, World, make_wiki
@@ -138,6 +139,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.list:
         print("\n".join(f"{name:22} {group:9} {what}" for name, group, what, _ in MEASUREMENTS))
         return 0
+    if why := load_refusal():
+        parser.error(why)
     machine = (f"{platform.system()} {platform.release()} {platform.machine()}, {os.cpu_count()} CPUs, "
                f"Python {platform.python_version()}, SQLite {sqlite3.sqlite_version}")
     other = None
