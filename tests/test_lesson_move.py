@@ -16,8 +16,7 @@ import tests  # noqa: F401
 from tests import test_lesson_hooks as base
 
 from gungye_wiki.adapters.lesson_move_store import LocalLessonMoveStore
-from gungye_wiki.adapters.program import SHIM_MARK, log_command, starter
-from gungye_wiki.adapters.system.kind import windows_shells
+from gungye_wiki.adapters.plugin_sync import stage_plugin_bundle
 from gungye_wiki.application.lesson_move_uc import LessonMoves
 from gungye_wiki.domain.lesson_files import new_lesson, read_lessons
 from gungye_wiki.domain.lesson_move import MOVE_AT_ONCE, MOVE_PAST, MOVE_TELLINGS
@@ -57,29 +56,45 @@ class TestMovingLessons(unittest.TestCase):
     def _batch(self) -> list[str]:
         return [one.id for one, _ in self.moves.to_move(str(self.project), date.today())[0]]
 
-    def test_the_program_that_is_named_is_one_that_knows_the_command(self) -> None:
-        def copy(relative: str, version: str, clone: bool = False) -> Path:
-            root = self.home / relative
-            for file, text in (("gungye_wiki/__init__.py", f'__version__ = "{version}"\n'), ("scripts/gye.py", "")):
-                (root / file).parent.mkdir(parents=True, exist_ok=True)
-                (root / file).write_text(text, encoding="utf-8")
-            if clone:
-                (root / ".git").mkdir()
-            return root
+    def test_the_line_that_is_printed_runs_as_it_stands_where_no_gye_is_on_the_path(self) -> None:
+        repo = base.HOOKS.parent.parent
+        plugin = stage_plugin_bundle(repo, self.home / ".claude" / "plugins" / "cache" / "a market")
+        clone = stage_plugin_bundle(repo, self.home / "my clone")
+        (clone / ".git").mkdir()
+        system = [str(Path(os.environ["SystemRoot"]) / part) for part in ("System32", "System32/WindowsPowerShell/v1.0")] if os.name == "nt" else [
+            "/usr/bin", "/bin"]
+        path = os.pathsep.join([str(Path(sys.executable).parent), *system])
+        self.assertIsNone(shutil.which("gye", path=path))
+        env = {**os.environ, "PATH": path, "PYTHONUTF8": "1"}
 
-        with mock.patch.object(Path, "home", return_value=self.home):
-            clone = copy("clone", "0.10.3", clone=True)
-            self.assertEqual(log_command(clone, str(clone)), "uv run scripts/log.py")
-            self.assertEqual(log_command(clone, str(self.project)), f"{starter(clone)} log")
-            plugin = copy(".claude/plugins/cache/market/gungye-wiki/0.10.3", "0.10.3")
-            self.assertEqual(log_command(plugin, str(self.project), self.home), "gye log")
-            shim = self.home / ".local" / "bin" / ("gye.cmd" if windows_shells() else "gye")
-            shim.parent.mkdir(parents=True)
-            for installed, expected in (("0.10.2", f"{starter(plugin)} log"), ("0.9.9", f"{starter(plugin)} log"),
-                                        ("0.10.3", "gye log"), ("0.11.0", "gye log")):
-                with self.subTest(gye=installed):
-                    shim.write_text(f'# {SHIM_MARK}\nexec uv run --project "{copy("gye-" + installed, installed)}" gye.py "$@"\n', encoding="utf-8")
-                    self.assertEqual(log_command(plugin, str(self.project), self.home), expected)
+        def start(argv: list[str], given: str = "") -> subprocess.CompletedProcess[str]:
+            return subprocess.run(argv, input=given, capture_output=True, text=True, encoding="utf-8", cwd=self.project, env=env, check=False)
+
+        def shell(line: str) -> subprocess.CompletedProcess[str]:
+            return start(["powershell", "-NoProfile", "-Command", line] if os.name == "nt" else ["sh", "-c", line])
+
+        def hook(copy: Path, name: str, *mode: str, **data: object) -> str:
+            payload = json.dumps({"session_id": str(copy), "cwd": str(self.project), **data})
+            done = start([sys.executable, "-I", str(copy / "agent-src" / "hooks" / name), "--agent", "claude", *mode], payload)
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+            return json.loads(done.stdout).get("hookSpecificOutput", {}).get("additionalContext", "") if done.stdout.strip() else ""
+
+        listed_for_the_hooks = self.config_file.read_bytes()
+        for copy, mode in ((plugin, ("--plugin",)), (clone, ())):
+            with self.subTest(mode=mode):
+                line = hook(copy, "skill_hint.py", prompt="unrelated words").rpartition("move a batch: ")[2]
+                self.assertTrue(line.endswith(" lessons --to-move"), line)
+                first = shell(line.removesuffix("lessons --to-move") + 'add done "[shop] started"')
+                self.assertEqual(first.returncode, 0, first.stderr)
+                self.config_file.write_bytes(listed_for_the_hooks)
+                listed = shell(line)
+                self.assertEqual((listed.returncode, listed.stdout.count(f"original: {self.source}:")), (0, MOVE_AT_ONCE), listed.stderr)
+                then = listed.stdout.partition("4. Then: ")[2].partition("\n")[0]
+                marked = shell(then.replace("ID[,ID] SKILL", "ffffff refunds"))
+                self.assertIn("NOT moved ffffff", marked.stdout, marked.stderr)
+                for command in (line, then):
+                    said = hook(copy, "guard.py", *mode, tool_name="Bash", tool_input={"command": command})
+                    self.assertNotIn("deny", said)
 
     def test_nothing_is_said_below_the_limit(self) -> None:
         few = self._write_lessons(20)

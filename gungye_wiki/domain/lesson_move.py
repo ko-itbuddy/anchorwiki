@@ -6,7 +6,7 @@ skill has the lesson. A hook loads this module: it needs the standard library an
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 
 from gungye_wiki.domain.lesson_files import Lesson, lesson_id
 from gungye_wiki.domain.lesson_page import as_it_stands, many, original
@@ -22,14 +22,14 @@ def waiting(lessons: Sequence[Lesson]) -> list[Lesson]:
     return list({one.id: one for one in lessons if not (one.held_by or one.overruled_by or one.proposes)}.values())
 
 
-def move_line(lessons: Sequence[Lesson], log: Callable[[], str]) -> str:
-    """"" while they are few enough. `log`: how the work log is called where this is read; asked only when there is something to say."""
+def move_line(lessons: Sequence[Lesson], log: str) -> str:
+    """"" while they are few enough. `log`: how the work log is called, which has to run as it stands where this is read."""
     rest = waiting(lessons)
     letters = sum(len(one.raw) for one in rest)
     if letters <= MOVE_PAST:
         return ""
     return (f"Gungye Wiki: {len(rest)} lessons ({letters} letters) are in no skill. After the user's present request is done, move a batch: "
-            f"{log()} lessons --to-move")
+            f"{log} lessons --to-move")
 
 
 def told_mark(lessons: Sequence[Lesson]) -> str:
