@@ -9,9 +9,11 @@ import ntpath
 import os
 import hashlib
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from datetime import datetime, timezone
@@ -549,7 +551,8 @@ class TestTheCommandsOfTheGuide(_RecordedFact):
         hub, store = self.tmp / "hub.git", self.tmp / "store"
         store.mkdir()
         _git(self.tmp, "init", "-q", "--bare", str(hub))
-        _git(self.repo, "remote", "add", "origin", str(hub))
+        origin = self.origin(hub)
+        _git(self.repo, "remote", "add", "origin", origin)
         _git(self.repo, "add", "-A")
         _git(self.repo, "commit", "-qm", "docs")
         _git(self.repo, "push", "-q", "origin", "HEAD")
@@ -574,7 +577,7 @@ class TestTheCommandsOfTheGuide(_RecordedFact):
         _git(self.repo, "push", "-q", "origin", "HEAD", "git-annex")
 
         fresh = self.tmp / "fresh"
-        _git(self.tmp, "clone", "-q", str(hub), str(fresh))
+        _git(self.tmp, "clone", "-q", origin, str(fresh))
         shutil.move(self.repo, self.tmp / "first")  # the fresh clone stands where the repository stood, as on another computer
         shutil.move(fresh, self.repo)
         self.annex("init", "second")
@@ -585,6 +588,34 @@ class TestTheCommandsOfTheGuide(_RecordedFact):
         self.annex("get", "--from", "store", "docs/guide.md")
         self.accepted(update.main, "--kb", self.wiki)
         self.accepted(check.main, "--kb", self.wiki)
+        for command in (update.main, check.main):  # the yes lasts: nothing is asked a second time
+            code, out, err = _run(command, "--kb", self.wiki)
+            self.assertEqual(code, 0, out + err)
+
+    def origin(self, hub: Path) -> str:
+        return str(hub)
+
+
+@unittest.skipIf(os.name == "nt", "git daemon as started here is for macOS and Linux")
+class TestTheCommandsOfTheGuideOverGit(TestTheCommandsOfTheGuide):
+    """The same with an origin that is no folder: git-annex then adds remote.origin.annex-ignore."""
+
+    def origin(self, hub: Path) -> str:
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        exe = subprocess.check_output(["git", "--exec-path"], text=True).strip()
+        daemon = subprocess.Popen(
+            [f"{exe}/git-daemon", "--listen=127.0.0.1", f"--port={port}", "--enable=receive-pack", "--export-all",
+             f"--base-path={self.tmp}", str(self.tmp)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(daemon.wait)
+        self.addCleanup(daemon.terminate)
+        url = f"git://127.0.0.1:{port}/{hub.name}"
+        while subprocess.run(["git", "ls-remote", url], capture_output=True, check=False).returncode:
+            self.assertIsNone(daemon.poll(), "git daemon ended")
+            time.sleep(0.05)
+        return url
 
 
 class TestAnnexContentPutIntoSnapshot(Case):
