@@ -446,6 +446,19 @@ class TestKeptElsewhereIsProved(_RecordedFact):
         codes, said = self.answers()
         self.assertEqual(codes, (1, 1, 1), said)
 
+    def test_ingest_and_check_name_the_same_changed_document(self) -> None:
+        self.recorded()
+        self.keep_elsewhere(self.FIRST)
+        code, out, err = _run(ingest.main, "--kb", self.wiki)
+        self.assertEqual(code, 0, out + err)  # the quoted content, only kept elsewhere
+        self.keep_elsewhere(self.EDITED)
+        code, out, err = _run(ingest.main, "--kb", self.wiki)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("FAIL ingest source 'docs': guide.md cannot be read: text changed in guide.md", err)
+        code, out, err = _run(check.main, "--kb", self.wiki)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("text changed in guide.md", out + err)
+
     def test_moved_away_and_then_other_content_is_changed(self) -> None:
         self.recorded()
         self.keep_elsewhere(self.FIRST)
