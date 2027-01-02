@@ -5,12 +5,15 @@ What only another project has is not found. A skill of a plugin that is switched
 
 from __future__ import annotations
 
+import json
 import os
 import stat
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
+from fnmatch import fnmatch
 from pathlib import Path
 
+from gungye_wiki.adapters.cache._paths import default_cache_dir
 from gungye_wiki.adapters.vcs.trust import only_mine
 from gungye_wiki.domain.lesson_files import Lesson, named_in
 from gungye_wiki.domain.lesson_page import Holding
@@ -30,7 +33,13 @@ _OWN = {"claude": (".claude",), "codex": (".codex", ".agents"), "gemini": (".gem
 # The one file in that folder of the home folder that a tool puts into every conversation.
 _INSTRUCTIONS = {"claude": "CLAUDE.md", "codex": "AGENTS.md", "gemini": "GEMINI.md"}
 _CODEX_READS = 32_768  # bytes of its instructions; what stands further down may never arrive
+_MANAGED = ("/Library/Application Support/ClaudeCode", "/etc/claude-code", "C:/Program Files/ClaudeCode")  # of macOS, Linux and Windows
 _MOST_BYTES = 256_000
+# Below a folder of a tool, in the home folder or in a project: where an installer or an update puts copies and writes over them. Plugins and their
+# marketplaces (`claude plugin`, `codex plugin`, `agy plugin`), extensions (`gemini extensions`), what ships with a program, what is synced from an
+# account, and places for files that pass.
+_INSTALLED = ("plugins", "extensions", "config/plugins", "antigravity*/plugins", "antigravity*/builtin", "skills/synced", "skills/.system",
+              "skills/.trash", ".tmp", "vendor_imports")
 
 
 @dataclass(frozen=True)
@@ -79,6 +88,7 @@ def holders(
     began = os.environ.get("CLAUDE_PROJECT_DIR")  # a session opens the skills of that folder too
     starts = [cwd.resolve(), *([Path(began).resolve()] if began else [])]
     texts: dict[Path, str] = {}
+    left_out = _left_out(used, starts, home, texts) if agent == "claude" and used else ()
     found: dict[str, list[Holding]] = {}
     for own, folder, patterns, of_home in sorted(folders, key=lambda one: rank.get(one[0], len(rank))):
         for name, file in _files(folder, patterns):
@@ -91,7 +101,8 @@ def holders(
                     continue
                 text = _text(file, texts)
                 if mark in text:
-                    always = of_home and folder == used and _brings(text, mark) and _always(agent, folder, file, text)
+                    always = (of_home and folder == used and _brings(text, mark) and _always(agent, folder, file, text)
+                              and not _matches(file, left_out))
                     opened_by = ""
                     if skill and agent == "claude" and used:
                         called = _skill_name(name, file)
@@ -102,6 +113,64 @@ def holders(
                 elif skill and (page := next((one for one in sorted(file.parent.rglob("*.md")) if mark in _text(one, texts)), None)):
                     found.setdefault(number, []).append(Holding(name, str(page)))
     return {number: tuple(holdings) for number, holdings in found.items()}
+
+
+def _left_out(used: Path, starts: Iterable[Path], home: Path, texts: dict[Path, str]) -> tuple[str, ...]:
+    """The patterns of `claudeMdExcludes` in the settings of Claude Code, whose layers add up. One layer too many only shows a lesson once more."""
+    above = (place / ".claude" for start in starts for place in (start, *start.parents) if place != home)
+    files = [folder / name for folder in dict.fromkeys((used, *above)) for name in ("settings.json", "settings.local.json")]
+    patterns: list[str] = []
+    for file in (*files, *(Path(folder) / "managed-settings.json" for folder in _MANAGED)):
+        try:
+            listed = json.loads(_text(file, texts)).get("claudeMdExcludes")
+        except (ValueError, AttributeError, RecursionError):
+            continue  # no such file, or not one that says anything here
+        if isinstance(listed, list):
+            patterns += (one for one in listed if isinstance(one, str))
+    return tuple(dict.fromkeys(widened for one in patterns for widened in _widened(one)))
+
+
+def _widened(pattern: str) -> tuple[str, str]:
+    """For `fnmatch`, which has no braces and wants a folder where `/**/` of a glob may stand for none. A doubt counts as left out."""
+    while "}" in pattern.partition("{")[2]:
+        front, _, rest = pattern.partition("{")
+        pattern = f"{front}*{rest.partition('}')[2]}"
+    return pattern, pattern.replace("/**/", "/")
+
+
+def _matches(file: Path, patterns: Iterable[str]) -> bool:
+    """Claude Code compares whole paths, and of a link both its own path and that of its target."""
+    return any(fnmatch(str(path), pattern) for path in (file, file.resolve()) for pattern in patterns)
+
+
+def source_files(name: str, place: Path, home: Path | None = None) -> list[tuple[Path, str]]:
+    """The files that a person writes the skill or rule of this name in, with their text: the sources of skills where there are some, else what
+    the tools load that lies in no place of installed copies and that no program says it generated. A link counts as its target.
+    """
+    home = (home or Path.home()).resolve()
+    wanted = name.rpartition(":")[2].removesuffix(".md").casefold()
+    project = _project_of(place.resolve(), home)
+    folders = [entry for _, entry in _with_tool(home)] + [(project / own, patterns) for own, _, patterns in _TOOLS if project]
+    named = [one for one in skill_sources(place, home) if one.name.casefold() == wanted]
+    built_from = {one.owner for one in named if one.path.name == "skill.src.md"}  # the other skills of that name there are made from it
+    found = [one.path for one in named if one.path.name == "skill.src.md" or one.owner not in built_from]
+    if not found:
+        found = [file for folder, patterns in folders for called, file in _files(folder, patterns) if called.casefold() == wanted]
+    installed = _installed_places(folder for folder, _ in folders)
+    texts: dict[Path, str] = {}
+    pages = (page.resolve() for file in found for page in (file.parent.rglob("*.md") if file.name in (_SKILL, "skill.src.md") else (file,)))
+    return [(page, text) for page in dict.fromkeys(pages)
+            if not any(page.is_relative_to(root) for root in installed) and "<!-- Generated by " not in (text := _text(page, texts))]
+
+
+def _installed_places(folders: Iterable[Path]) -> set[Path]:
+    """The folders of installed copies that are there, as they resolve: a folder of plugins that is a link stays one, and what a linked
+    extension of a developer leads to lies outside. The bundle that this program writes for the tools to install is one too.
+    """
+    elsewhere = os.environ.get("GEMINI_CLI_HOME")  # stands for the home folder of Gemini CLI
+    looked = [*folders, *([Path(elsewhere) / ".gemini"] if elsewhere else [])]
+    found = {one.resolve() for folder in looked for pattern in _INSTALLED for one in folder.glob(pattern)}
+    return found | {(default_cache_dir() / "plugin-bundle").resolve()}
 
 
 def _brings(text: str, mark: str) -> bool:

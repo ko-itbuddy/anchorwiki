@@ -106,7 +106,7 @@ class RulesForEverySystemTest(unittest.TestCase):
 
     def test_programs_and_how_gye_is_started(self) -> None:
         for windows, root, git, python, line in (
-            (True, PureWindowsPath(r"C:\gungye-wiki"), "git.exe", "Scripts/python.exe", r'& "C:\gungye-wiki\scripts\gye.cmd"'),
+            (True, PureWindowsPath(r"C:\gungye-wiki"), "git.exe", "Scripts/python.exe", "powershell -NoProfile -ExecutionPolicy Bypass -File C:/gungye-wiki/scripts/gye.ps1"),
             (False, PurePosixPath("/opt/gungye-wiki"), "git", "bin/python", "sh /opt/gungye-wiki/scripts/gye"),
         ):
             with self.subTest(windows=windows):

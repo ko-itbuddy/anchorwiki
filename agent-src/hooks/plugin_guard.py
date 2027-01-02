@@ -591,6 +591,14 @@ _PLACES = ("path", "literalpath", "lp", "pspath", "filepath", "outfile")
 _OF_FILES = re.compile(r"\[(?:System\.)?IO\.(?:File|Directory)\]::(\w+)", re.IGNORECASE)
 
 
+def _same_place(folder: Path, expected: Path) -> bool:
+    """Whether the disk takes both for one folder; by the text where one of them is not there."""
+    try:
+        return os.path.samefile(folder, expected)
+    except OSError:
+        return folder.name == expected.name
+
+
 class _Shell:
     """Follows a shell text as far as it can be told: the folder it is in, and variables that it sets.
 
@@ -879,7 +887,12 @@ class _Shell:
 
     def _shell_of_windows(self, rest: list[str], given: str, depth: int, shell: str) -> str | None:
         """`powershell -Command ...` and `cmd /c ...`, from any shell."""
-        while rest and (rest[0].startswith("-") or re.fullmatch(r"//?[A-Za-z](?::\w+)?", rest[0])):
+        while rest:
+            read = bounds.powershell_option(rest[0])
+            if shell != "cmd" and read[1:].isalpha() and read[1:].isascii():  # not a path such as `/usr/bin/x`
+                rest = [read, *rest[1:]]
+            if not (rest[0].startswith("-") or re.fullmatch(r"//?[A-Za-z](?::\w+)?", rest[0])):
+                break
             option = rest[0].lower().lstrip("-")
             if is_encoded(rest[0]):
                 told = _decoded(rest[1]) if len(rest) > 1 else ""
@@ -1101,9 +1114,10 @@ class _Shell:
 
     @staticmethod
     def _named(script: Path, given: list[str]) -> tuple[str, list[str]] | None:
-        if script.parent.name != "scripts" or not (script.parent.parent / "gungye_wiki" / "__init__.py").is_file():
+        root = script.parent.parent
+        if not (root / "gungye_wiki" / "__init__.py").is_file() or not _same_place(script.parent, root / "scripts"):
             return None
-        stem = script.stem.lower()
+        stem = Path(bounds.plain_name(script.name)).stem
         if stem == "gye":  # gye.py, and the files beside it that start it
             return (given[0], given[1:]) if given else None
         return stem, given

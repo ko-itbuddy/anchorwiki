@@ -136,7 +136,10 @@ def starter(root: PurePath, windows: bool | None = None) -> str:
     """What starts the program from any folder. Never `uv run` without `--project`: it starts the Python of a `.venv`
     that lies in the folder of whoever pastes the line, and that one may be a stranger's."""
     windows = windows_shells(windows)
-    return f"{'&' if windows else 'sh'} {quoted(str(root / 'scripts' / ('gye.cmd' if windows else 'gye')), windows)}"
+    if not windows:
+        return f"sh {quoted(str(root / 'scripts' / 'gye'), windows)}"
+    # One line for PowerShell, cmd.exe and Git Bash: a program first, not `&` or a quoted path, and the path with forward slashes.
+    return f"powershell -NoProfile -ExecutionPolicy Bypass -File {quoted((root / 'scripts' / 'gye.ps1').as_posix(), windows)}"
 
 
 def terminal_line(rest: str, root: Path = _ROOT, windows: bool | None = None) -> str:
