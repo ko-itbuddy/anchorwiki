@@ -5,7 +5,7 @@ Two fresh clones of the commit, so nothing uncommitted takes part: the tests run
 process of its own and slow files are split. Nothing stops at the first failure; the last line sums up.
 To stop it, press Ctrl-C or end the process id of its first line: it ends what it started itself.
 `--all` runs every test file instead of only those for changes since `--base` (or when dependencies changed or `--load` is set).
-`--load` runs load and scale tests with heavy datasets (for performance releases). `--load` and `--perf` start only on Linux.
+`--load` runs load and scale tests with heavy datasets (for performance releases). `--load` and `--perf` start only on the system `perf_areas.LOAD_SYSTEM` names.
 `--no-tests` leaves the tests out, for a change of text alone.
 `--record DIR` writes down that this commit passed on this system, for tests/check_release.py.
 

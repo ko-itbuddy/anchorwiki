@@ -14,7 +14,7 @@ verify.py and not in scripts/, because it is no part of the program and starts g
 DIR lies outside the repository and holds a folder for each commit, named by its full id:
 - macos.json, linux.json and windows.json: `tests/verify.py COMMIT --record DIR` writes them when all has passed.
   Those of the other computers are copied here.
-  Load areas and bench.json are asked of Linux alone; macOS and Windows records stand for functional tests.
+  Load areas and bench.json are asked of the system `perf_areas.LOAD_SYSTEM` names alone; the records of the others stand for functional tests.
 - apple-git.json: `apple-git` writes it, on a Mac.
 - security-look.txt: written by whoever looked at the commit and did not make it. First line `PASS <who>`, then
   one line `OPEN <words>` for each finding that stays open, and the release text has to hold these words.
