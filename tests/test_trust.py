@@ -231,22 +231,22 @@ class TestTrust(Case):
         at, two = "@h.invalid/", "ab@pw-word-8"
         starts = (
             ("core.sshCommand", "sh -c 'token=/tmp/u/payload; $token'"), ("filter.x.smudge", "env api_key=pw-word-1 secret=pw-word-2 sh"),
-            ("http.proxy", "bob:pw-word-3@proxy.invalid:8080"), ("core.gitProxy", "sshpass -p pw-word-4 ssh"), (f"url.https://bob:Pa$pw-word-5{at}.insteadOf", "x:"),
+            ("http.proxy", "login-name:pw-word-3@proxy.invalid:8080"), ("core.gitProxy", "sshpass -p pw-word-4 ssh"), (f"url.https://login-name:Pa$pw-word-5{at}.insteadOf", "x:"),
         )
         others = (
-            ("remote.origin.token", "pw-word-6"), ("lfs.url", f"https://bob:Pa$pw-word-7{at}x"), ("lfs.pushurl", f"https://bob:{two}{at}x"),
-            ("http.extraHeader", "Authorization: Bearer pw-word-9"), (f"http.https://bob:pw-word-0{at}.sslVerify", "false"),
+            ("remote.origin.token", "pw-word-6"), ("lfs.url", f"https://login-name:Pa$pw-word-7{at}x"), ("lfs.pushurl", f"https://login-name:{two}{at}x"),
+            ("http.extraHeader", "Authorization: Bearer pw-word-9"), (f"http.https://login-name:pw-word-0{at}.sslVerify", "false"),
         )
         for name, value in (*starts, *others):
             git(self.user, "config", name, value)
         borrowed = self.user / ".git" / "objects" / "info" / "http-alternates"
-        borrowed.write_text(f"https://bob:pw-word-a{at}x\n", encoding="utf-8")
+        borrowed.write_text(f"https://login-name:pw-word-a{at}x\n", encoding="utf-8")
         for command, args in (("query", ("words",)), ("update", ()), ("check", ()), ("fetch", ()), ("sync", ("plan",))):
             with self.subTest(command):
                 done = self.cli(command, *args)
                 self.assertEqual(done.returncode, 4)
-                self.assertNotRegex(done.stdout + done.stderr, "pw-word-[0-9a]|payload|bob")
-        self.assertNotRegex(self.answer(stdin=io.StringIO())[1], "pw-word-[0-9a]|payload|bob")
+                self.assertNotRegex(done.stdout + done.stderr, "pw-word-[0-9a]|payload|login-name")
+        self.assertNotRegex(self.answer(stdin=io.StringIO())[1], "pw-word-[0-9a]|payload|login-name")
         said = self.answer("n")[1]
         for name, value in starts:
             section, _, rest = name.partition(".")
