@@ -29,8 +29,8 @@ class LessonHookStore(Protocol):
     def original_files(self, cwd: str, home: str | None, env: Mapping[str, str] | None) -> Iterator[str]: ...
     def read(self, cwd: str) -> Sequence[Lesson]: ...
     def current_session(self) -> str: ...
-    def shown(self, today: date, session_id: str) -> set[str]: ...
-    def claim(self, ids: Sequence[str], today: date, session_id: str) -> set[str]: ...
+    def shown(self, today: date, session_id: str, helper: str) -> set[str]: ...
+    def claim(self, ids: Sequence[str], today: date, session_id: str, helper: str) -> set[str]: ...
     def held(self, lessons: Sequence[Lesson], agent: str, cwd: str) -> Mapping[str, Sequence[Holding]]: ...
     def clear(self, session_id: str) -> None: ...
     def shell_paths(self, text: str) -> Iterator[str]: ...
@@ -60,7 +60,7 @@ class LessonHooks:
         self.store.clear(session_id)
 
     def _shown_block(
-        self, lessons: Sequence[Lesson], text: str, files: Sequence[str], rules: Collection[By], cwd: str, session_id: str, agent: str, helper: bool,
+        self, lessons: Sequence[Lesson], text: str, files: Sequence[str], rules: Collection[By], cwd: str, session_id: str, agent: str, helper: str,
     ) -> str:
         """Each lesson once in a conversation: whole, or counted in the line of the skill or rule that holds it, or not at all when that was read."""
         fits = fitting(lessons, text, files, rules=rules).fits
@@ -69,7 +69,7 @@ class LessonHooks:
         today = date.today()
         conversation = self._conversation(session_id)
         try:
-            seen = self.store.shown(today, conversation) if conversation else set()
+            seen = self.store.shown(today, conversation, helper) if conversation else set()
         except OSError:
             seen = set()
         unseen = [fit.lesson for fit in fits if fit.lesson.id not in seen]
@@ -79,14 +79,14 @@ class LessonHooks:
             held = self.store.held(unseen, agent, cwd)
         except (OSError, ValueError, RuntimeError):
             held = {}
-        # A helper has a conversation of its own: what the main one read or always loads is not known to be there.
+        # A helper has a conversation of its own, under the same name: what the main one was shown, read or always loads is not known to be there.
         opened = {one.removeprefix(_OPENED) for one in seen if one.startswith(_OPENED)}
         read = set() if helper else {number for number, holdings in held.items() if any(one.is_read(opened) for one in holdings)}
         whole = [one for one in unseen if one.id not in held]
         folded = [one for one in unseen if one.id in held and one.id not in read]
         blocks = [f"{one.raw}\n{original(f'{one.place}:{one.line}', one.id)}" for one in whole]
         shown = with_room([block + "\n\n" for block in blocks])
-        claimed = self._claim([one.id for one in (*whole[:shown], *folded)], today, conversation)
+        claimed = self._claim([one.id for one in (*whole[:shown], *folded)], today, conversation, helper)
         said = [block for one, block in zip(whole[:shown], blocks) if one.id in claimed]
         lines = held_lines(held[one.id][0] for one in folded if one.id in claimed)
         if not said and not lines:
@@ -97,18 +97,18 @@ class LessonHooks:
     def _conversation(self, session_id: str) -> str:
         return history_cell(session_id or self.store.current_session())
 
-    def _claim(self, ids: Sequence[str], today: date, conversation: str) -> set[str]:
+    def _claim(self, ids: Sequence[str], today: date, conversation: str, helper: str = "") -> set[str]:
         """All of them where nothing can be noted: rather said twice than never."""
         try:
-            return self.store.claim(ids, today, conversation) if conversation and ids else set(ids)
+            return self.store.claim(ids, today, conversation, helper) if conversation and ids else set(ids)
         except (OSError, ValueError):
             return set(ids)
 
-    def lessons_for_prompt(self, prompt: str, cwd: str, session_id: str = "", *, agent: str = "", helper: bool = False) -> str:
+    def lessons_for_prompt(self, prompt: str, cwd: str, session_id: str = "", *, agent: str = "", helper: str = "") -> str:
         return self._shown_block(self.store.read(cwd), prompt, (), REQUEST, cwd, session_id, agent, helper) if prompt.strip() else ""
 
     def lessons_for_tool(
-        self, tool_name: str, tool_input: Mapping[str, object], cwd: str, session_id: str = "", *, agent: str = "", helper: bool = False,
+        self, tool_name: str, tool_input: Mapping[str, object], cwd: str, session_id: str = "", *, agent: str = "", helper: str = "",
     ) -> str:
         tool = tool_name.casefold()
         if tool == "skill" and agent == "claude" and not helper and (conversation := self._conversation(session_id)):

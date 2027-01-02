@@ -58,17 +58,19 @@ def note_shown(ids: Collection[str], today: date, *, session_id: str | None = No
     LocalFS().change_private(str(file), keep)
 
 
-def claim_shown(ids: Collection[str], today: date, session_id: str) -> set[str]:
-    """Those of `ids` that the conversation had not noted yet, noted now. Looking and noting are one step, so of two hooks one gets each."""
+def claim_shown(ids: Collection[str], today: date, session_id: str, helper: str = "") -> set[str]:
+    """Those of `ids` that the conversation, or this helper agent of it, had not noted yet, noted now. Looking and noting are one step, so of two
+    hooks one gets each."""
     file = _safe_shown_file()
     if file is None:
         return set(ids)
     claimed: set[str] = set()
+    who = (history_cell(session_id), history_cell(helper))
 
     def keep(before: str) -> str:
         kept = [one for one in read_shown(before) if one.day >= first_day(today)]
-        claimed.update(set(ids) - {one.id for one in kept if one.conversation == session_id})
-        return written([*kept, *(Shown(today.isoformat(), session_id, "", one) for one in dict.fromkeys(ids) if one in claimed)])
+        claimed.update(set(ids) - {one.id for one in kept if (one.conversation, one.agent) == who})
+        return written([*kept, *(Shown(today.isoformat(), *who, one) for one in dict.fromkeys(ids) if one in claimed)])
 
     LocalFS().change_private(str(file), keep)
     return claimed

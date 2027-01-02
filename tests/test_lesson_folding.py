@@ -99,6 +99,50 @@ class TestLessonFolding(unittest.TestCase):
         self._open_skill("for-helper")
         self.assertIn("3 lessons", self._context(self._write("for-helper", agent_id="helper-1")))
 
+    def test_what_a_helper_was_shown_is_not_taken_as_shown_to_the_main_conversation(self) -> None:
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                session = f"apart-{len(mode)}"
+                for helper in ({"agent_id": "helper-1"}, {}, {"agent_id": "helper-2"}):
+                    self.assertIn(FIRST, self._context(self._write(session, **helper), *mode), helper)
+                    self.assertEqual(self._context(self._write(session, **helper), *mode), "", helper)
+
+    def test_a_rule_that_claude_is_told_to_leave_out_counts_as_unread(self) -> None:
+        everything = (self.first, self.second, self.loose)
+        rule = self._file(".claude/rules/refunds.md", *everything)
+        cases = (
+            (".claude/settings.json", "**/.claude/rules/refunds.md"),
+            (".claude/settings.json", "**/.claude/**/refunds.{md,mdx}"),
+            ("project/.claude/settings.json", str(self.home / ".claude/rules/**")),
+            ("project/.claude/settings.local.json", "**/rules/refunds.md"),
+        )
+        for number, (file, pattern) in enumerate(cases):
+            with self.subTest(file=file, pattern=pattern):
+                settings = self.home / file
+                settings.parent.mkdir(parents=True, exist_ok=True)
+                settings.write_text(json.dumps({"claudeMdExcludes": ["**/nothing.md", pattern]}), encoding="utf-8")
+                self.assertIn(str(rule), self._context(self._write(f"left-out-{number}")))
+                settings.unlink()
+        settings = self.home / ".claude/settings.json"
+        for number, text in enumerate((json.dumps({"claudeMdExcludes": ["**/other.md"]}), "{ not json", '{"claudeMdExcludes": 3}', "[]")):
+            with self.subTest(text=text):
+                settings.write_text(text, encoding="utf-8")
+                self.assertEqual(self._context(self._write(f"kept-{number}")), "")
+
+    def test_a_linked_rule_is_left_out_by_its_link_or_by_its_target(self) -> None:
+        target = self._file("shared/refunds.md", self.first, self.second, self.loose)
+        link = self.home / ".claude/rules/refunds.md"
+        link.parent.mkdir(parents=True)
+        try:
+            link.symlink_to(target)
+        except OSError:
+            self.skipTest("this computer makes no links")
+        self.assertEqual(self._context(self._write("linked")), "")
+        for number, pattern in enumerate((str(link), str(target))):
+            with self.subTest(pattern=pattern):
+                (link.parents[1] / "settings.json").write_text(json.dumps({"claudeMdExcludes": [pattern]}), encoding="utf-8")
+                self.assertIn(str(link), self._context(self._write(f"linked-{number}")))
+
     def test_a_page_of_a_skill_is_not_read_by_opening_the_skill(self) -> None:
         self._skill()
         page = self._file(".claude/skills/refunds/references/ledger.md", self.first, self.second, self.loose)

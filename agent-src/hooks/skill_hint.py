@@ -161,7 +161,7 @@ def _prompt_lessons(prompt: str, data: dict[str, object], folder: str, agent: st
         sys.dont_write_bytecode = True
         from lesson_support import lesson_use_case, session_id
 
-        return lesson_use_case().lessons_for_prompt(prompt, folder, session_id(data), agent=agent, helper=bool(data.get("agent_id")))
+        return lesson_use_case().lessons_for_prompt(prompt, folder, session_id(data), agent=agent, helper=str(data.get("agent_id") or ""))
     except Exception:  # noqa: BLE001
         return ""
     finally:
