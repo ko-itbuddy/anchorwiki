@@ -8,6 +8,8 @@
 - In domain helpers that read row attributes (such as `attrs_of`), handle both missing `attrs_json` keys on normalized `sqldump-6` rows (`row.get("attrs_json")`) and in-memory `Mapping` values. <!-- lesson:15111f -->
 - When writing a reader for a new storage format, list everything the old reader refused, plant each case in the real shape of the new format, and verify that the refusal message and file stay the same. <!-- lesson:6c9323 -->
 - Never set `git merge=union` on files whose lines can be deleted or renamed; test a merge where one side deletes or renames a line while the other adds beside it. <!-- lesson:54b0a1 -->
+- A setting that changes what is read of a source belongs in the digest of the source state (`source_states` in `update_uc.py`). Test it: update, change the setting, update again. <!-- lesson:d927cf -->
+- A mark that decides the order of a queue has to outlive the pruning of the history. Run the real ordering over a span longer than the keep period. <!-- lesson:b71ce8 -->
 
 ## 팩, 검색, 캐시
 

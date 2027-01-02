@@ -12,6 +12,10 @@
 - Before editing a shared rule, list all symmetric adapters and callers in one table and fix them together; ask the reviewer for a delta check of the changed commit, leaving a full-branch sweep to once before release. <!-- lesson:9c165d -->
 - Ordinary feature/improvement/bug-fix releases run `tests/verify.py COMMIT --base PREV --record DIR` (changed-scope functional tests, no single-machine file sharding, version-only `pyproject.toml`/`uv.lock` bumps ignored); all-area performance, dependency, or major releases add `--all --load` and `tests/bench.py --area all --against PREV --json DIR/COMMIT/bench.json`. <!-- lesson:e72fb7 -->
 - Keep heavy `GitKBCase` or end-to-end test files split into small classes (or run by `-k`) so a runner slot timeout never cuts off the final test with exit `143` or `124`. <!-- lesson:968e70 -->
+- To show that a failure is older than your change, run the test in a clone of the base commit and compare the assertion message, not only the exit code. <!-- lesson:eddafc -->
+- Before you push a change to Python modules, run `uv run --with mypy pytest tests/test_mypy_errors.py` (without mypy it is skipped) and `tests/test_fewer_regular_expressions.py` beside the chosen test files. Before you import a new name into a module, search the module for that name. <!-- lesson:63492d --><!-- lesson:9dc80f -->
+- When a function that many call starts to call another method of a port, search `tests/` for stand-ins of that port (`SimpleNamespace`, `Mock`) and give them the method. <!-- lesson:d871a0 -->
+- `pytest-testmon` does not see code that runs only in a child process, so such a change selects no test. Choose tests that start a process by another rule. <!-- lesson:1310cc -->
 
 ## Maintainers
 

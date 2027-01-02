@@ -6,6 +6,11 @@
 - Import every module chain lazy-loaded by a hook under `python3 -S` (without `site-packages`) to verify zero third-party dependencies when Windows re-executes hooks under `sys._base_executable`. <!-- lesson:5ac8e6 -->
 - Edit files that mention trust commands with the editor tool rather than shell heredocs (which the guard scans as commands); if you run a helper script, check `git diff` before committing and use `.venv/bin/python` rather than macOS system `python3` when `tomllib` is needed. <!-- lesson:d4545b --><!-- lesson:840b66 -->
 - Read terminal answers from a person through `answered()` in `scripts/_terminal.py`, never raw `sys.stdin`, and test broken bytes and Hangul jamo from an input method. <!-- lesson:81c402 -->
+- In a hook that guards your own session, add the new function to the imported module first and its callers after it, so that the running hook never calls a name that is missing. <!-- lesson:156dcd -->
+- In notes and here-documents sent through the shell, describe the approval step for a wiki in plain words and leave out the name of its script: the guard reads the text as a command. <!-- lesson:9292d8 -->
+- Before you repair a finding about a guard, see in a run which function handles the refused line, and change that one. <!-- lesson:5b2f6e -->
+- A guard that normalises its input judges the text as written and the normalised text, so that a change can only refuse more. Compare the old and the new verdicts over the same commands. <!-- lesson:014486 -->
+- A guard leaves text out of its judgement only for one exact shape of the whole command. Test shapes that the shell reads differently from the guard, and confirm them in a real shell with a harmless marker. <!-- lesson:7c9a95 -->
 
 ## Maintainers
 
