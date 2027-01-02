@@ -92,7 +92,7 @@ class LauncherReplacedWhileRunningTest(unittest.TestCase):
         return gye._from_launcher(["--gye-cmd", *said])[1]
 
     def old_launcher(self) -> str:
-        """The file of 0.10.3: the same bytes up to the call, then two lines."""
+        """The launcher published before: the same bytes up to the call, then two lines."""
         head = self.new[: self.new.index(_ENDS + "\r\n", self.new.index("--gye-windows-shim"))]
         rest = self.new[self.new.index("\r\n\r\n:say_python") :]  # the labels the script calls
         return head + "\r\n" + _FALLBACK + rest
