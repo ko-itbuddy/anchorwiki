@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -247,7 +248,8 @@ class FreshReadTest(GitKBCase):
         git(self.user, "commit", "-qam", "not pushed")
         guide.write_text(DOC_V1.replace("thirty days", "seven days"), encoding="utf-8")
         git(self.user, "remote", "set-url", "origin", f"{HOST}gone.git")
-        with mock.patch.object(worktree_snapshot, "run_git", wraps=worktree_snapshot.run_git) as run:
+        with mock.patch.dict(os.environ, {in_program.OWN_PROCESS: "0"}), \
+                mock.patch.object(worktree_snapshot, "run_git", wraps=worktree_snapshot.run_git) as run:  # counted here
             cp = self.cli("answer", "refund window", "--sync", "manual")
         self.assertEqual(cp.returncode, 0, cp.stdout + cp.stderr)
         self.assertIn("thirty days", cp.stdout)

@@ -6,6 +6,7 @@ from unittest import mock
 
 from gungye_wiki.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
 from gungye_wiki.application import view_uc
+from tests.in_program import OWN_PROCESS
 from tests.test_fresh_read import GitKBCase, git
 
 
@@ -14,7 +15,8 @@ class ViewCloneCacheTest(GitKBCase):
         self.register()
         cfg = self.kb / "kb.toml"
         cfg.write_text(cfg.read_text(encoding="utf-8").replace('cache = "null"', 'cache = "sqlite-cache"'), encoding="utf-8")
-        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(self.tmp / "cache")}))
+        # the second question is watched from here: no command may start a process of its own
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(self.tmp / "cache"), OWN_PROCESS: "0"}))
         away = self.tmp / "away"
         self.user.rename(away)
         arguments = ("answer", "apply_refund", "--offline")
