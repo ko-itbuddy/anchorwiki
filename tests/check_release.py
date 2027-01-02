@@ -14,6 +14,7 @@ verify.py and not in scripts/, because it is no part of the program and starts g
 DIR lies outside the repository and holds a folder for each commit, named by its full id:
 - macos.json, linux.json and windows.json: `tests/verify.py COMMIT --record DIR` writes them when all has passed.
   Those of the other computers are copied here.
+  Load areas and bench.json are asked of Linux alone; macOS and Windows records stand for functional tests.
 - apple-git.json: `apple-git` writes it, on a Mac.
 - security-look.txt: written by whoever looked at the commit and did not make it. First line `PASS <who>`, then
   one line `OPEN <words>` for each finding that stays open, and the release text has to hold these words.
@@ -45,7 +46,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from gungye_wiki.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
-from perf_areas import bench_names_for_areas, perf_labels_from_github  # noqa: E402
+from perf_areas import LOAD_SYSTEM, bench_names_for_areas, perf_labels_from_github  # noqa: E402
 from scripts.release_notes import MAX_CHARS  # noqa: E402
 
 RUNS = "GUNGYE_WIKI_SCRIPT_RUNS"  # see docs/maintainers/scripts.md
@@ -209,17 +210,16 @@ def _branch(version: str) -> tuple[str, str]:
 
 def _performance(records: Path, commit: str, required: tuple[str, ...]) -> Iterator[str]:
     folder = records / commit
-    try:
-        mac = json.loads((folder / "macos.json").read_text(encoding="utf-8"))
-        areas = mac.get("perf_areas", []) if isinstance(mac, dict) else []
-    except (OSError, ValueError):
-        areas = []
+    record = record_file(records, commit, LOAD_SYSTEM.lower())
+    areas = json.loads(record.read_text(encoding="utf-8")).get("perf_areas", []) if _has_record(records, commit, LOAD_SYSTEM.lower()) else []
     if not isinstance(areas, list) or not set(required).issubset(a for a in areas if isinstance(a, str)):
-        yield f"macos.json: run verify.py with --perf {' '.join(required)}"
+        yield f"{record.name}: run verify.py with --perf {' '.join(required)} on {LOAD_SYSTEM}"
     try:
         bench = json.loads((folder / "bench.json").read_text(encoding="utf-8"))
         against = bench["against"]
         rows = bench["measured"]
+        if not str(bench["machine"]).startswith(f"{LOAD_SYSTEM} "):
+            yield f"bench.json: measure on {LOAD_SYSTEM}"
         if not isinstance(against, str) or not against.strip() or against.strip() == commit:
             yield "bench.json: compare against a different commit"
         if not isinstance(rows, list):
