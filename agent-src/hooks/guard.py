@@ -208,7 +208,7 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
         return None
 
     if tool_name in _SHELL_TOOLS:
-        return next((why for cmd in bounds.commands(tool_input) if (why := _run(tool_name, cmd))), None)
+        return next((why for cmd in bounds.commands(tool_input) if (why := _command_why(tool_name, cmd))), None)
 
     return None
 
@@ -225,9 +225,76 @@ def _plainly_named(words: list[str]) -> list[str]:
     return named
 
 
-def _run(tool_name: str, cmd: str, depth: int = 0) -> str | None:
-    """Why this command is refused: for itself, or for a command that runs inside of it."""
-    if why := _judged(tool_name, cmd):
+def _stands_alone(text: str, begin: int, end: int) -> bool:
+    return (not begin or text[begin - 1] in " \t") and (end == len(text) or text[end] in " \t\n;&|>")
+
+
+# What may stand beside a note: commands that write only where a `>` says so, and a message to another session.
+_BESIDE_A_NOTE = frozenset({"cat", "echo", "printf", "test", "[", "ls", "wc", "head", "tail", "grep", "true"})
+
+
+def _into_a_note(words: list[str]) -> bool:
+    """Whether the only redirect of this command goes to one file of notes."""
+    if words.count(_REDIRECT) != 1 or words.index(_REDIRECT) + 1 == len(words):
+        return False
+    target = words[words.index(_REDIRECT) + 1]
+    return "$" not in target and target.lower().endswith((".md", ".txt"))
+
+
+def _without_plain_texts(cmd: str) -> str | None:
+    """This command without the texts that only go into a note, or None where nothing is left out: every doubt."""
+    if "\r" in cmd or "$'" in cmd or _POWERSHELL_WRITE_RE.search(cmd):
+        return None
+    seen = _Seen()
+    try:
+        commands = list(_shell_commands(cmd, seen=seen))
+    except _TooDeep:
+        return None
+    if seen.doubt:
+        return None
+    cuts: list[tuple[int, int, str]] = []
+    for begin, end, words in seen.bodies:
+        # `cat`, its `<<`, and `>` with the file, in either order
+        if words[:1] != ["cat"] or len(words) != 4 or _GIVEN not in words or not _into_a_note(words):
+            return None
+        cuts.append((begin, end, ""))
+    plain: list[tuple[list[str], int]] = []
+    for begin, end, words, at in seen.texts:
+        raw = cmd[begin + 1:end - 1]
+        if (words[:1] in (["echo"], ["printf"]) and at and _GIVEN not in words and _into_a_note(words) and words[at - 1] != _REDIRECT
+                and " " in raw and "$" not in raw and "`" not in raw):
+            cuts.append((begin, end, "''"))
+            plain.append((words, at))
+    for words in commands:
+        if words[0] not in _BESIDE_A_NOTE and words[:2] != ["hc", "send"]:
+            return None
+        for at, word in enumerate(words):
+            if any(words is one and at == which for one, which in plain):
+                continue
+            for part in word.split():
+                name = bounds.program_name(_basename(part))
+                if name in _RUNS_A_TEXT or part.startswith("./"):
+                    return None
+    rest = cmd
+    for begin, end, left in sorted(cuts, reverse=True):
+        rest = rest[:begin] + left + rest[end:]
+    if not cuts or "`" in rest or "$(" in rest or rest.count("<<") != len(seen.bodies):
+        return None
+    return rest
+
+
+def _command_why(tool_name: str, cmd: str) -> str | None:
+    """Why this command is refused. The protected places are looked for without the texts that only go into a note."""
+    rest = None if tool_name == "PowerShell" else _without_plain_texts(cmd)
+    if rest is None:
+        return _run(tool_name, cmd)
+    return _run(tool_name, cmd, places=False) or _run(tool_name, rest)
+
+
+def _run(tool_name: str, cmd: str, depth: int = 0, places: bool = True) -> str | None:
+    """Why this command is refused: for itself, or for a command that runs inside of it. Without `places` the
+    protected places are not looked for."""
+    if why := _judged(tool_name, cmd, places):
         return why
     try:
         if depth > _DEEPEST:
@@ -238,10 +305,10 @@ def _run(tool_name: str, cmd: str, depth: int = 0) -> str | None:
             named = _plainly_named(words)
             for one in [words] if named == words else [words, named]:
                 plain = " ".join({_REDIRECT: ">", _GIVEN: "<<"}.get(word) or shlex.quote(word) for word in one)
-                if why := _judged(tool_name, plain):
+                if why := _judged(tool_name, plain, places):
                     return why
             for text in dict.fromkeys([*_inner_texts(words), *_inner_texts(named)]):
-                if why := _run(tool_name, text, depth + 1):
+                if why := _run(tool_name, text, depth + 1, places):
                     return why
     except _TooDeep:
         return _TOO_DEEP
@@ -268,7 +335,7 @@ def _inner_texts(words: list[str]) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-def _judged(tool_name: str, cmd: str) -> str | None:
+def _judged(tool_name: str, cmd: str, places: bool = True) -> str | None:
     """Why this command is refused, as it stands."""
     if _PERSON_VERDICT_RE.search(cmd.replace("\\\n", " ")):
         return "--by-person records a person's verdict, and import_items.py --with-reviews takes those of a file; ask the user to run it in their own terminal"
@@ -304,12 +371,12 @@ def _judged(tool_name: str, cmd: str) -> str | None:
                     return f"accessing secret file is blocked: {base}"
 
     backslashes = _WINDOWS or tool_name == "PowerShell" or _POWERSHELL_WRITE_RE.search(cmd)
-    if write_op and (place := _PROTECTED_WRITE_IN_CMD_RE.search(cmd) or backslashes and _PROTECTED_WRITE_IN_CMD_RE.search(cmd.replace("\\", "/"))):
+    if places and write_op and (place := _PROTECTED_WRITE_IN_CMD_RE.search(cmd) or backslashes and _PROTECTED_WRITE_IN_CMD_RE.search(cmd.replace("\\", "/"))):
         return (
             "shell write to KB dumps, store file, or applied migrations is blocked: "
             f"`{_word_at(cmd, write_op)}` counts as a write and `{_word_at(cmd, place)}` stands in the same command. "
             "Nothing of this command ran, its other parts neither: send those again by themselves. "
-            "A read alone, without that write, is allowed; to change the KB use the gateway scripts"
+            "A read alone, without that write, is allowed; to change the KB use the gateway scripts. A note can also be written with the Write tool"
         )
     return None
 
@@ -341,6 +408,7 @@ _REDIRECT, _GIVEN = "\0>", "\0<"  # no word of a command can be these; the secon
 _DEEPEST = 6  # texts inside of texts; nobody writes more, and reading them takes time
 _TALKERS = (_READERS - {"git"}) | {"echo", "printf", "man", "which"}
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "pwsh", "powershell"})
+_RUNS_A_TEXT = _SHELLS | {"python", "python3", "perl", "ruby", "node", "source", ".", "eval", "xargs"}
 _ONLY_DEFERRED_BY_A_PERSON = (
     "only a person says in kb.toml why nothing is confirmed ([check] defer_promotion) or which source opens files by such names "
     "([[open_by_name]]); ask the user to write, change or take out those lines themselves"
@@ -399,7 +467,16 @@ class _TooDeep(Exception):
 _TOO_DEEP = "this command holds commands inside of commands too deep to be checked; write it as a plain one"
 
 
-def _shell_commands(text: str, depth: int = 0) -> Iterator[list[str]]:
+class _Seen:
+    """What the reader saw of the outermost text besides the words, for `_without_plain_texts`."""
+
+    def __init__(self) -> None:
+        self.texts: list[tuple[int, int, list[str], int]] = []  # a quoted word of its own: where, whose, which one
+        self.bodies: list[tuple[int, int, list[str]]] = []  # a here-document that the shell fills nothing into
+        self.doubt = False
+
+
+def _shell_commands(text: str, depth: int = 0, seen: _Seen | None = None) -> Iterator[list[str]]:
     """The words of each command in a shell text. Quoted text stays one word, so talking about a command is
     not taken for one; what a shell runs inside of it (`$(...)`, `sh -c '...'`, `<<EOF` for a shell) is."""
     if depth > _DEEPEST:
@@ -407,7 +484,9 @@ def _shell_commands(text: str, depth: int = 0) -> Iterator[list[str]]:
     words: list[str] = []
     word: str | None = None
     inner: list[str] = []
-    ends: list[tuple[str, bool]] = []  # the here-documents that begin on the next line, and whether a shell reads them
+    # the here-documents that begin on the next line: end word, whether a shell reads them, the command, whether the
+    # shell takes the body as it is, and whether leading tabs are taken off
+    ends: list[tuple[str, bool, list[str], bool, bool]] = []
     i, size = 0, len(text)
     while i <= size:
         c = text[i] if i < size else "\n"
@@ -420,9 +499,12 @@ def _shell_commands(text: str, depth: int = 0) -> Iterator[list[str]]:
         if c == "'":
             end = text.find("'", i + 1)
             end = size if end < 0 else end
+            if seen and word is None and end < size and _stands_alone(text, i, end + 1):
+                seen.texts.append((i, end + 1, words, len(words)))
             word, i = (word or "") + text[i + 1:end], end + 1
             continue
         if c == '"':
+            begin_of_text = i if word is None else -1
             word, i = word or "", i + 1
             while i < size and text[i] != '"':
                 if text[i] == "\\" and i + 1 < size:
@@ -436,6 +518,8 @@ def _shell_commands(text: str, depth: int = 0) -> Iterator[list[str]]:
                     word, i = word + text[i:end + 1], end + 1
                 else:
                     word, i = word + text[i], i + 1
+            if seen and begin_of_text >= 0 and i < size and _stands_alone(text, begin_of_text, i + 1):
+                seen.texts.append((begin_of_text, i + 1, words, len(words)))
             i += 1
             continue
         if text.startswith("<<", i) and not text.startswith("<<<", i) and (
@@ -443,7 +527,9 @@ def _shell_commands(text: str, depth: int = 0) -> Iterator[list[str]]:
         ):
             if len(ends) == _DEEPEST:
                 raise _TooDeep
-            ends.append((found[2], any(_basename(w) in _SHELLS or bounds.program_name(_basename(w)) in _SHELLS for w in words)))
+            shells = any(_basename(w) in _SHELLS or bounds.program_name(_basename(w)) in _SHELLS for w in words)
+            as_it_is = bool(found[1]) and (found.end() == size or text[found.end()] in " \t\n;&|>")
+            ends.append((found[2], shells, words, as_it_is, text.startswith("-", i + 2)))
             if word is not None:
                 words.append(word)
                 word = None
@@ -464,15 +550,26 @@ def _shell_commands(text: str, depth: int = 0) -> Iterator[list[str]]:
                 while i < size and text[i] in ">&|":
                     i += 1
                 continue
+            if seen and c == "|" and not (text.startswith("|", i + 1) or i and text[i - 1] == "|"):
+                seen.doubt = True  # a pipe hands a text on
             if c in ";|&()`\n" and words:
                 yield words
                 words = []
             if c == "\n":
-                for name, for_a_shell in ends:
+                body = i + 1
+                for name, for_a_shell, owner, as_it_is, tabs in ends:
                     closed = re.compile(rf"^[ \t]*{re.escape(name)}[ \t]*$", re.MULTILINE).search(text, i + 1)
                     if for_a_shell:
                         inner.append(text[i + 1:closed.start() if closed else size])
                     i = closed.end() - 1 if closed else size
+                    if seen:
+                        # The shell ends at the exact word only; a line that merely looks like it leaves a doubt.
+                        line = closed[0].lstrip("\t") if closed and tabs else closed[0] if closed else ""
+                        if closed and as_it_is and line == name:
+                            seen.bodies.append((body, closed.start(), owner))
+                            body = closed.end() + 1
+                        else:
+                            seen.doubt = True
                 ends = []
             i += 1
             continue

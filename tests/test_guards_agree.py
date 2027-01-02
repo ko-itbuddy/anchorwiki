@@ -233,6 +233,59 @@ class AgreeTest(_Both):
                 if guard._evaluate("Bash", {"command": line}):
                     self.assertTrue(self.whole_clone_hook(line))
 
+    def test_a_note_that_only_mentions_a_protected_path(self) -> None:
+        for path in ("kb/dumps/a.sql", "packs/x/migrations/0001.sql", "kb.db"):
+            note = f"Note: `git log {path}` is fine.\n"
+            free = (
+                f"cat > notes/x.md <<'E'\n{note}E\n",
+                f'cat >> notes/x.txt <<"E"\n{note}E',
+                f"cat <<'E' > notes/x.md\n{note}E\n",
+                f"cat > notes/x.md <<-'E'\n\t{note}\tE\n",
+                f"cat > notes/x.md <<'E'\n{note}E\ntest -s notes/x.md && hc send t1 \"read notes/x.md\"",
+                f"cat <<'A' > notes/x.md; cat <<'B' > notes/y.md\n{note}A\n{note}B\n",
+                f"printf '%s\\n' 'see {path} for it' >> notes/x.md",
+                f'echo "see {path} for it" >> notes/x.md',
+            )
+            held = (
+                f"echo x > {path}",
+                f"echo 'a b' > '{path}'",
+                f"cat > {path} <<'E'\nhello\nE\n",
+                f"cat > notes/x.md <<'E'\n{note}E\nrm {path}",
+                f"cat <<'E' | sh\nrm {path}\nE\n",
+                f"sh <<'E'\nrm {path}\nE\n",
+                f"python3 - <<'E'\nopen('{path}', 'w') # >\nE\n",
+                f"cat > x.sh <<'E'\nrm {path}\nE\nsh x.sh",
+                f"cat > x.md <<'E'\nrm {path}\nE\nsh x.md",
+                f"cat > x.md <<'E'\nrm {path}\nE\n. ./x.md",
+                f"cat > x.md <<'E'\nrm {path}\nE\n./x.md",
+                f"cat > x.md <<'E'\nrm {path}\nE\nhc send t1 \"sh x.md\"",
+                f"cat > x.md <<'E'\nrm {path}\nE\nhc send t1 \"./x.md\"",
+                f"cat > notes/x.md <<E\n$(rm {path})\nE\n",
+                f"echo 'rm {path} ; true' | sh",
+                f'echo "a $(rm {path}) b" > notes/x.md',
+                f"echo 'rm {path} ; true' > >(sh)",
+                f"(echo 'rm {path} ; true') > x.md; bash x.md",
+                f"cat > notes/x.md <<'E'\nx\n E\nrm {path}\nE\n",
+                f"cat > notes/x.md <<'E'\n{note} E\n",
+                f"cat > notes/x.md <<'E'\n{note}",
+                f"cat > notes/x.md <<'E'x\n{note}E\nrm {path}\nEx\n",
+                f"cat > notes/x.md <<'E'\r\n{note}E\r\n",
+                f"cat > notes/x.sh <<'E'\n{note}E\n",
+                f"cat > notes/x.md <<'E'\n{note}E\ncat notes/x.md > {path}",
+                f"echo $'a\\' b' > x.md; rm {path} #'",
+                f"rm {path}",
+                f"bash -c 'rm {path}'",
+            )
+            for lines, wanted in ((free, False), (held, True)):
+                for line in lines:
+                    with self.subTest(line=line):
+                        self.assertEqual(self.whole_clone_hook(line), wanted)
+                        if not wanted:
+                            self.assertFalse(plugin_guard.judge("Bash", {"command": line}, str(self.kb)))
+        why = guard._evaluate("Bash", {"command": "rm kb.db"})
+        self.assertIn("Write tool", why or "")
+        self.assertTrue(guard._evaluate("PowerShell", {"command": "echo 'see kb.db here' > notes/x.md"}))
+
     def test_what_only_a_person_does_with_the_work_log(self) -> None:
         for verb, wanted in (("init", True), ("confirm k3f9", True), ("auto on", True), ("share k3f9 --to @team", False), ("repos add ../shop", False), ("files add ../shop/lessons.md --project shop", False), ("index", False)):
             given = {"command": f"uv run {OURS}/log.py {verb}"}
