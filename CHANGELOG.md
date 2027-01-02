@@ -9,11 +9,17 @@
 - 예전 작업 일지가 `~/anchorwiki/work`의 하위 폴더에 있어도 새 일지를 만들지 않고, 그 일지를 연결하는 명령을 알려 줍니다 ([#587](https://github.com/ko-itbuddy/gungye-wiki/issues/587)).
 - 함수 안에서 `require`를 쓰는 Luau 출처가 `gye update` 하나로 색인되고, 병합 전 검사가 더는 막히지 않습니다. 팩이 잇지 않는 두 유형 사이의 관계는 그 관계만 빼고 `NOTE map`으로 알리며, `gye extract`는 사실을 얻지 못한 출처의 이름과 까닭을 알려 줍니다 ([#592](https://github.com/ko-itbuddy/gungye-wiki/issues/592)).
 - 스킬이나 규칙에 이미 담긴 교훈은 전문 대신 한 줄로 들어오고, 저장소 훅과 플러그인 훅이 함께 있어도 같은 교훈이 두 번 들어오지 않습니다 ([#593](https://github.com/ko-itbuddy/gungye-wiki/issues/593)).
+- 병합 전 검사가 문서 출처에서 지운 문서도 알립니다. 확정된 사실이 없는 까닭을 `kb.toml`에 적으면 그 항목은 실패가 아니라 경고가 됩니다 ([#599](https://github.com/ko-itbuddy/gungye-wiki/issues/599), [#563](https://github.com/ko-itbuddy/gungye-wiki/issues/563)).
+- 이름에 `secret`이나 `credential`이 든 마크다운은 사람이 `kb.toml`에서 그 출처를 허락하면 읽습니다. 가드는 같은 파일을 가리키는 다른 표기도 똑같이 다루고, 보호된 경로를 글에서 언급만 한 메모는 막지 않습니다 ([#560](https://github.com/ko-itbuddy/gungye-wiki/issues/560)).
+- 교훈이 많이 쌓이면 AI가 몇 건씩 스킬로 옮깁니다. 대화가 압축된 뒤에도 교훈 파일 전체를 다시 읽게 하지 않고, 하는 일에 맞는 교훈만 다시 보여 줍니다. 보조 에이전트에게 보여 준 교훈은 더는 본 대화에서 빠지지 않습니다 ([#589](https://github.com/ko-itbuddy/gungye-wiki/issues/589), [#600](https://github.com/ko-itbuddy/gungye-wiki/issues/600)).
+- 내용이 다른 저장소에 있는 git-annex 문서를 인용한 사실을 지우지 않습니다. 문서의 git 기록으로 같은 원본인지 확인하고, 확인하지 못하면 병합 전 검사가 실패합니다 ([#614](https://github.com/ko-itbuddy/gungye-wiki/issues/614), [큰 파일 안내](docs/guide/large-files.md)).
+- "이 파일들 드라이브로 옮겨"처럼 말하면 새 스킬 `move-originals`가 인용과 내용을 잃지 않게 원본을 옮기는 순서를 안내합니다. 실제 AWS, NCP, Google Drive 계정으로는 시험하지 않았습니다 ([#615](https://github.com/ko-itbuddy/gungye-wiki/issues/615)).
 
 알려진 제한:
 
-- 문서 출처에서 문서를 삭제해 커밋한 것은 병합 전 검사가 아직 알리지 않습니다 ([#599](https://github.com/ko-itbuddy/gungye-wiki/issues/599)).
-- 보조 에이전트에게 보여 준 교훈은 본 대화에도 보여 준 것으로 셉니다. 0.10.2에도 있던 동작입니다 ([#600](https://github.com/ko-itbuddy/gungye-wiki/issues/600)).
+- 바뀐 git-annex 문서는 `gye ingest`가 종료코드 0으로 끝나고 `gye check`가 잡습니다.
+- 경로에 드라이브 글자가 있는 Windows 폴더에는 내용을 받아 오는 명령 대신 설명만 나옵니다.
+- Windows에서 이름 때문에 읽지 않는 git-annex 문서의 자리표시 파일이 없으면 그 문서는 수집하지 않습니다.
 
 ### 0.10.3 in English
 
@@ -22,11 +28,17 @@
 - An old work log in a folder below `~/anchorwiki/work` no longer gets replaced by a new empty log; the command now shows how to connect it ([#587](https://github.com/ko-itbuddy/gungye-wiki/issues/587)).
 - A Luau source with a `require` inside a function is now indexed by `gye update` alone, and no longer keeps the merge gate red. A relation between two types that the pack does not join is left out and named in a `NOTE map` line, and `gye extract` names a source it got no facts from, with the reason ([#592](https://github.com/ko-itbuddy/gungye-wiki/issues/592)).
 - A lesson that a skill or rule already holds now arrives as one line instead of its full text, and the clone's hook and the plugin's hook no longer both add it ([#593](https://github.com/ko-itbuddy/gungye-wiki/issues/593)).
+- The merge gate now also names documents that were deleted from a document source. When `kb.toml` says why nothing is confirmed, that point is a warning instead of a failure ([#599](https://github.com/ko-itbuddy/gungye-wiki/issues/599), [#563](https://github.com/ko-itbuddy/gungye-wiki/issues/563)).
+- Markdown with `secret` or `credential` in its name is read once a person allows that source in `kb.toml`. The guards treat other spellings of the same file name alike, and no longer stop a note that only mentions a protected path ([#560](https://github.com/ko-itbuddy/gungye-wiki/issues/560)).
+- When lessons pile up, the AI moves a few at a time into skills. After a conversation is compacted, it is no longer told to read all lesson files again; the lessons that fit the work are shown again. A lesson shown to a helper agent is no longer missing from the main conversation ([#589](https://github.com/ko-itbuddy/gungye-wiki/issues/589), [#600](https://github.com/ko-itbuddy/gungye-wiki/issues/600)).
+- Facts that cite a git-annex document whose content is in other storage are kept. The wiki uses the document's git history to confirm that it is the same original; if it cannot, the merge gate fails ([#614](https://github.com/ko-itbuddy/gungye-wiki/issues/614), [Large files](docs/guide/en/large-files.md)).
+- Say "move these files to S3" and the new skill `move-originals` walks you through moving originals without losing citations or content. It was not tried with real AWS, NCP or Google Drive accounts ([#615](https://github.com/ko-itbuddy/gungye-wiki/issues/615)).
 
 Known limits:
 
-- The merge gate does not yet name a document that was deleted from a document source ([#599](https://github.com/ko-itbuddy/gungye-wiki/issues/599)).
-- A lesson shown to a helper agent counts as shown to the main conversation, as it did in 0.10.2 ([#600](https://github.com/ko-itbuddy/gungye-wiki/issues/600)).
+- For a changed git-annex document, `gye ingest` ends with exit code 0; `gye check` finds the change.
+- For a Windows folder whose path has a drive letter, you get an explanation instead of the command that fetches the content.
+- On Windows, a git-annex document that is not read because of its name is not collected when its placeholder file is missing.
 
 ## 0.10.2
 
