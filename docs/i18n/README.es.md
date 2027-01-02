@@ -59,7 +59,7 @@ irm https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.ps1 | 
 
 ## Empieza en 60 segundos — Instalación automática, actualización y desinstalación limpia (Claude Code · Codex · Antigravity)
 
-Un solo comando instala `gye` y detecta automáticamente **Claude Code (`claude`), Codex CLI (`codex`) y Antigravity (`agy`)** ya inicializados en tu equipo, configurando las **20 skills, 5 hooks, subagentes e instrucciones** de una vez (aprueba `/hooks` una vez en Codex y reinicia cada herramienta de IA).
+Un solo comando instala `gye` y detecta automáticamente **Claude Code (`claude`), Codex CLI (`codex`) y Antigravity (`agy`)** ya inicializados en tu equipo, configurando las **21 skills, 5 hooks, subagentes e instrucciones** de una vez (aprueba `/hooks` una vez en Codex y reinicia cada herramienta de IA).
 
 ```sh
 # macOS y Linux (CLI + plugins, skills y hooks de Claude Code, Codex y Antigravity)

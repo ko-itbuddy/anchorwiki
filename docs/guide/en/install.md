@@ -58,7 +58,7 @@ If a corporate proxy causes a TLS certificate error during parser installation, 
 - Refer to a KB by its folder path or its local name from `gye peers list`.
 - Whenever an agent asks for `trust`, paste the printed command into your own terminal. Only a person approves trust.
 - Removing or reinstalling the plugin leaves your knowledge bases and `@work` log untouched.
-- For the 5 automatic hooks, 20 skills, and copy-paste prompts, see [How Hooks & Skills Work — Practical Prompt Guide](hooks-and-prompts.md).
+- For the 5 automatic hooks, 21 skills, and copy-paste prompts, see [How Hooks & Skills Work — Practical Prompt Guide](hooks-and-prompts.md).
 - To make and change wikis, you can [open an AI tool in the folder of Gungye Wiki](open-ai.md).
 
 ---

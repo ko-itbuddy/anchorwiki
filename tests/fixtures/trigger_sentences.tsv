@@ -130,3 +130,12 @@ Build an impact report with the diagram and screen change cards	impact-report
 다음 세션에서 이어서 할 수 있게 인계 자료 압축해 줘	context-pack
 배포 전에 이 저장소 위키 상태 점검을 해 줘	wiki-hygiene
 반복된 작업 기록에서 교훈 반영 후보를 찾아 줘	lesson-harvest
+이 파일들 드라이브로 옮겨	move-originals
+영상 원본은 S3로 옮겨 줘	move-originals
+대용량 파일을 구글 드라이브로 옮기고 싶어	move-originals
+이 원본들 NCP에 옮겨 놔	move-originals
+move these files to S3	move-originals
+can you move the videos to Google Drive?	move-originals
+please move those PDFs to Confluence	move-originals
+이 파일들 src 폴더로 옮겨	-
+move this function to another file	-

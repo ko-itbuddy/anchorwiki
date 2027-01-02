@@ -40,7 +40,7 @@ export AWS_SECRET_ACCESS_KEY="<시크릿 키>"
 
 git annex initremote s3-assets type=S3 \
   bucket=<버킷명> \
-  region=ap-northeast-2 \
+  datacenter=ap-northeast-2 \
   fileprefix=annex/ \
   chunk=50MiB \
   encryption=none
@@ -116,3 +116,27 @@ git annex drop assets/demo-video.mp4                 # 사본 확인 후 로컬 
 4. 안내된 한 줄을 `.git/hooks/pre-push` 상단에 덧붙이세요.
 
 `push_check`와 Git 호스트별 공개 범위 설정은 [회사 환경·Git 서비스별 보안 설정](company-security.md)을 함께 보세요.
+
+## 5. 원본을 옮겨 달라고 말하기 (스킬 `move-originals`)
+
+"이 파일들 드라이브로 옮겨", "이 파일들 S3로 옮겨"처럼 말하면 스킬이 처음부터 끝까지 안내합니다. 대상은 AWS S3, NCP Object Storage, 다른 S3 호환 저장소, rclone을 쓰는 Google Drive, Confluence입니다.
+
+1. 옮길 파일을 인용하는 행과 그 파일을 링크한 문서를 먼저 보여 줍니다.
+2. 저장소를 고릅니다.
+3. git-annex를 쓰면, 사람이 터미널에서 `gye trust --kb <KB경로>`로 한 번 승인하기 전까지 `gye`가 `exit 4`로 멈춘다고 먼저 알립니다.
+4. 작은 파일 하나를 올리고, 로컬을 비우고, 되가져와 내용이 같은지 확인합니다.
+5. 나머지를 올리고, 파일이 있던 자리에는 git-annex 링크를 남깁니다.
+6. 올라간 사본을 `git annex fsck --from <리모트>`로 검사하고 "네"를 받은 뒤에만 `git annex drop`을 합니다. `--force`와 `rm`은 쓰지 않습니다.
+7. `update`, `check`, 질문으로 인용이 그대로인지 확인합니다.
+
+알아 둘 것:
+
+- **위키가 원본으로 읽는 문서·코드는 git-annex 링크로 바꾸지 마세요.** `update`는 링크를 따라 읽지 않아 그 행을 확인할 수 없게 됩니다.
+- 이미 커밋한 파일은 옮겨도 git 이력에 남습니다.
+- 암호화를 끄면(`encryption=none`) git-annex는 S3 키를 그 복제본의 `.git/annex/creds/`에 읽을 수 있는 형태로 보관합니다.
+- Confluence는 우리 커넥터가 읽기 전용이라 페이지와 첨부를 사람이 올립니다. 올린 페이지를 `confluence-read`로 등록하고 근거를 새 위치로 다시 건 뒤에 로컬 파일을 치웁니다.
+- 저장소를 금융 등 규제 분야에서 써도 되는지는 스킬이 판단하지 않습니다. 회사 보안 규정을 따르세요.
+
+**내 저장소 양식:** 스킬 폴더의 빈 양식 `agent-src/skills/move-originals/form.md`를 `~/.config/gungye-wiki/storage/`(`GUNGYE_WIKI_CONFIG_DIR`을 쓰면 그 안의 `storage/`)에 복사해 채우면 기본 양식과 함께 제시됩니다. 키·비밀번호는 적지 않습니다. 업데이트는 이 폴더에 쓰지 않습니다. `gye self uninstall`을 `--config`나 `--all`로 실행하면 설정 폴더와 함께 지워집니다.
+
+로컬 S3 호환 시험 서버와 rclone 로컬 리모트로 시험했습니다. **실제 AWS, NCP, Google Drive, Confluence 계정에서는 시험하지 않았습니다.**

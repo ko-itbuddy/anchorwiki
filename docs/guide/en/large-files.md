@@ -40,7 +40,7 @@ export AWS_SECRET_ACCESS_KEY="<secret-key>"
 
 git annex initremote s3-assets type=S3 \
   bucket=<bucket-name> \
-  region=ap-northeast-2 \
+  datacenter=ap-northeast-2 \
   fileprefix=annex/ \
   chunk=50MiB \
   encryption=none
@@ -116,3 +116,27 @@ If you turn on `git-lfs` inside an Gungye Wiki KB repo later, both tools touch `
 4. Paste that line near the top of `.git/hooks/pre-push`.
 
 See [Company security settings by Git host](company-security.md) for Git host visibility and certificate setup.
+
+## 5. Ask for the move (skill `move-originals`)
+
+Say "move these files to S3" or "move these files to Drive" and the skill guides the whole move. Storage: AWS S3, NCP Object Storage, other S3-compatible storage, Google Drive through rclone, Confluence.
+
+1. It first shows the rows that cite the files and the documents that link to them.
+2. You choose the storage.
+3. With git-annex it says beforehand that `gye` stops with `exit 4` until a person accepts once with `gye trust --kb <KB path>` in a terminal.
+4. One small file goes up, is dropped, comes back, and its content is compared.
+5. The rest goes up; a git-annex link stays where each file stood.
+6. The uploaded copies are checked with `git annex fsck --from <remote>`, and only after your yes comes `git annex drop`. Never `--force` or `rm`.
+7. `update`, `check` and a question show that the citations still hold.
+
+Worth knowing:
+
+- **Do not turn a document or code that the wiki reads as an original into a git-annex link.** `update` does not read through the link, and its rows can no longer be checked.
+- A file that was committed before stays in the git history after the move.
+- Without encryption (`encryption=none`) git-annex keeps the S3 keys, readable, in `.git/annex/creds/` of that clone.
+- For Confluence our connector only reads, so a person uploads the page and attachments. Register the page with `confluence-read` and cite the new place before the local file goes.
+- The skill never says that a storage is allowed in finance or another regulated field. Your company's security rules decide.
+
+**Your own storage form:** copy the blank form `agent-src/skills/move-originals/form.md` into `~/.config/gungye-wiki/storage/` (with `GUNGYE_WIKI_CONFIG_DIR`, into `storage/` inside it) and fill it in; it is offered beside the shipped ones. Write no keys or passwords in it. An update never writes there. `gye self uninstall` with `--config` or `--all` removes it with the settings folder.
+
+Tried with a local S3-compatible test server and an rclone local remote. **Not tried on real AWS, NCP, Google Drive or Confluence accounts.**

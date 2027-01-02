@@ -59,7 +59,7 @@ irm https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.ps1 | 
 
 ## 60초 시작 — 자동 설치 · 업데이트 · 깔끔 삭제 (Claude Code · Codex · Antigravity)
 
-한 줄 설치를 실행하면 `gye` CLI 설치와 동시에 내 컴퓨터에 초기화된 **Claude Code(`claude`), Codex CLI(`codex`), Antigravity(`agy`)**를 자동 감지해 **20개 스킬 · 5개 훅 · 서브에이전트 · 지시문**을 한 번에 설정합니다(Codex는 첫 설치 후 `/hooks` 1회 허용, 각 AI 도구 재시작).
+한 줄 설치를 실행하면 `gye` CLI 설치와 동시에 내 컴퓨터에 초기화된 **Claude Code(`claude`), Codex CLI(`codex`), Antigravity(`agy`)**를 자동 감지해 **21개 스킬 · 5개 훅 · 서브에이전트 · 지시문**을 한 번에 설정합니다(Codex는 첫 설치 후 `/hooks` 1회 허용, 각 AI 도구 재시작).
 
 ```sh
 # macOS · Linux 자동 설치 (CLI + Claude Code · Codex · Antigravity 플러그인·스킬·훅 자동 설정)
