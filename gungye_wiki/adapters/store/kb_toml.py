@@ -68,6 +68,13 @@ class _Check(BaseModel):
     defer_promotion: str = ""  # only a person writes it: the guards refuse an AI's edit
 
 
+class _OpenByName(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    source: str
+    reason: str = ""  # only a person writes these: the guards refuse an AI's edit
+
+
 class _KbToml(BaseModel):
     """The keys above the first table, and the tables. Of several wrong values the first in this order is told."""
 
@@ -87,6 +94,7 @@ class _KbToml(BaseModel):
     grouper: Any = "none"
     values: _Values = Field(default_factory=_Values)
     check: _Check = Field(default_factory=_Check)
+    open_by_name: list[_OpenByName] = Field(default_factory=list)
     dumps: _Dumps = Field(default_factory=_Dumps)
     kb: Any = None  # a table with a mistake states nothing and does not stop a command: see `identity_of`
 
@@ -99,6 +107,7 @@ _WRONG = {
     "missed": 'missed is "on" or "off", not {!r}',
     "refresh": 'refresh is one line that says where the automatic refresh runs, like refresh = "office server, cron"',
     "team": "team is true or false, not {!r}",
+    "open_by_name": 'each [[open_by_name]] takes source = "<name>" and reason = "<why>"',
     "check": '[check] takes defer_promotion = "<why>"',
     "values": '[values] takes follow = ["<id of a column>", ...], as map.py --follow writes it',
     "pack": 'pack is one folder, or a list of folders like pack = ["packs/code-repo", "packs/jira-tickets"]',
@@ -135,6 +144,7 @@ def kb_config(data: Mapping[str, Any], path: Path) -> KBConfig:
         personal=said.personal_data,
         follow=tuple(dict.fromkeys(said.values.follow)),
         defer_promotion=said.check.defer_promotion.strip(),
+        open_by_name={one.source: one.reason.strip() for one in said.open_by_name if one.reason.strip()},
         unread=_unread(data),
         dump_compression=said.dumps.compression,
         store_doc_passages=said.dumps.store_doc_passages,
@@ -149,10 +159,10 @@ _ABOVE = "above the first table"
 _BELOW_KB = frozenset({*(field.name for field in fields(Identity)), "timezone"})
 _TOP = frozenset(_KbToml.model_fields)
 _BY_SOURCE = ("fallback_ok", "own_reader", "sources")  # tables whose keys are names of sources
-_SETTINGS = _TOP - {"kb", "personal_data", "values", "check", "dumps", *_BY_SOURCE}  # the keys above the first table that are no tables
+_SETTINGS = _TOP - {"kb", "personal_data", "values", "check", "open_by_name", "dumps", *_BY_SOURCE}  # the keys above the first table that are no tables
 
 
-_TABLES = ("kb", "personal_data", "values", "check", "dumps", *_BY_SOURCE)
+_TABLES = ("kb", "personal_data", "values", "check", "open_by_name", "dumps", *_BY_SOURCE)
 
 
 def _unknown_table(key: str) -> str:
@@ -171,6 +181,7 @@ def _unread(data: Mapping[str, Any]) -> tuple[str, ...]:
     tables += [("[values]", data.get("values"), frozenset(_Values.model_fields))]
     tables += [("[dumps]", data.get("dumps"), frozenset(_Dumps.model_fields))]
     tables += [("[check]", data.get("check"), frozenset(_Check.model_fields))]
+    tables += [("[[open_by_name]]", entry, frozenset(_OpenByName.model_fields)) for entry in data.get("open_by_name", [])]
     tables += [("[[personal_data.allowed]]", entry, frozenset({"source", "document", "reason"})) for entry in personal.get("allowed", [])]
     # Any name can be a source there; these three are no likely names of a repository.
     tables += [(f"[{name}]", data.get(name), frozenset(data.get(name, {})) - {"missed", "refresh", "team"}) for name in _BY_SOURCE]

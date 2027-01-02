@@ -60,29 +60,26 @@ def closed_because(part: str, held: str = "") -> str:
     return f"a file of this name is not opened: {part!r} looks like keys or passwords by its name alone"
 
 
-_PROSE_ENDINGS = frozenset({"md", "markdown"})  # opened by such a name and looked through: see `handed_on`
+_PROSE_ENDINGS = frozenset({"md", "markdown"})  # what a person can allow by such a name: see `handed_on`
 
 
-def closed_name(path: str) -> str:
-    """The part of a path that closes the file by its name alone to whoever reads, cites or stores its text; "" when it may be opened.
+def closed_name(path: str, opens: bool = False) -> str:
+    """The part of a path that closes the file by its name to whoever reads, cites or stores its text; "" when it may be opened.
 
-    A Markdown file is not closed by a word in its name. Whoever reads it hands its text on through `handed_on`."""
-    return named_beside_code(path, CODE_ENDINGS | _PROSE_ENDINGS)
-
-
-def closed_strictly(path: str) -> str:
-    """The same for a reader that does not look through what it reads: there the word closes a Markdown file too."""
-    return named_beside_code(path, CODE_ENDINGS)
+    `opens`: a person allowed, in `kb.toml`, Markdown files of this source that a word in their name would close. Whoever
+    reads one hands its text on through `handed_on`."""
+    return named_beside_code(path, CODE_ENDINGS | _PROSE_ENDINGS if opens else CODE_ENDINGS)
 
 
-def only_open(*paths: str) -> None:
+def only_open(*paths: str, opens: bool = False) -> None:
     """Asked by whatever reads the text of a file of a source, before it reads. ClosedByName when one of these names of the file is closed."""
-    if part := next(filter(None, map(closed_name, paths)), ""):
+    if part := next(filter(None, (closed_name(path, opens) for path in paths)), ""):
         raise ClosedByName(part)
 
 
 def handed_on(content: _Content, *paths: str) -> _Content:
-    """`content` as whoever read it hands it on. ClosedByName for a Markdown file with such a word in its name that may hold a value."""
+    """`content` as whoever read it hands it on. ClosedByName for a Markdown file with such a word in its name that may hold a value:
+    a second net behind the permission of a person."""
     for path in paths:
         if path.rpartition(".")[2].lower() in _PROSE_ENDINGS and (part := named(path)):
             if held := why_held(content if isinstance(content, str) else content.decode("utf-8", "replace")):
@@ -91,14 +88,17 @@ def handed_on(content: _Content, *paths: str) -> _Content:
     return content
 
 
-def closed_place(*places: Mapping[str, Any]) -> str:
+def closed_place(*places: Mapping[str, Any], opens: bool = False) -> str:
     """The closed name in a locator or an anchor; "" when the file that it names may be opened."""
-    return next((part for place in places for key in _NAMES_A_FILE if (part := closed_name(str(place.get(key) or "")))), "")
+    return next((part for place in places for key in _NAMES_A_FILE if (part := closed_name(str(place.get(key) or ""), opens))), "")
 
 
 def closed_passage(row: Mapping[str, Any]) -> str:
-    """The closed name of the file that a stored passage was read from; "" when it may be opened."""
-    return closed_place(json.loads(str(row["locator_json"] or "{}")), json.loads(str(row["anchor_json"] or "{}")))
+    """The closed name of the file that a stored passage was read from; "" when it may be opened.
+
+    A passage of a Markdown file is stored only for a source that a person allowed, and leaves at the next update when the
+    permission is taken back."""
+    return closed_place(json.loads(str(row["locator_json"] or "{}")), json.loads(str(row["anchor_json"] or "{}")), opens=True)
 
 
 SOURCES_SHOWN = 5  # in a sentence; JSON names each

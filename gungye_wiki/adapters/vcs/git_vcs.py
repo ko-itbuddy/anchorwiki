@@ -594,10 +594,10 @@ class GitVersionControl:
 
     def show(self, src: Source, sha: str, rel_path: str) -> str:
         """The text of a file at a commit. UnicodeDecodeError when it is not UTF-8, ClosedByName when its name says that nobody may read it."""
-        only_open(rel_path)
+        only_open(rel_path, opens=src.opens_by_name)
         repo_root, _ = self._repo_and_prefix(src)
         full_rel = self._path_at(src, sha, rel_path)
-        only_open(full_rel)
+        only_open(full_rel, opens=src.opens_by_name)
         cp = self._run(repo_root, ["cat-file", "blob", f"{self._at(src, sha)}:{full_rel}"])
         if cp.returncode != 0:
             raise FileNotFoundError(f"git cannot read {sha}:{full_rel}: {cp.stderr.strip()}")
@@ -606,10 +606,10 @@ class GitVersionControl:
 
     def show_limited(self, src: Source, sha: str, rel_path: str, most_bytes: int) -> str | None:
         """Read a blob at a commit only when its raw byte size stays within `most_bytes`; None otherwise."""
-        only_open(rel_path)
+        only_open(rel_path, opens=src.opens_by_name)
         repo_root, _ = self._repo_and_prefix(src)
         full_rel = self._path_at(src, sha, rel_path)
-        only_open(full_rel)
+        only_open(full_rel, opens=src.opens_by_name)
         target = f"{self._at(src, sha)}:{full_rel}"
         size_cp = self._run(repo_root, ["cat-file", "-s", target])
         if size_cp.returncode != 0:
@@ -620,10 +620,10 @@ class GitVersionControl:
 
     def show_bytes(self, src: Source, sha: str, rel_path: str) -> bytes:
         """The raw bytes of a file at a commit, with the same name guards as `show`."""
-        only_open(rel_path)
+        only_open(rel_path, opens=src.opens_by_name)
         repo_root, _ = self._repo_and_prefix(src)
         full_rel = self._path_at(src, sha, rel_path)
-        only_open(full_rel)
+        only_open(full_rel, opens=src.opens_by_name)
         target = f"{self._at(src, sha)}:{full_rel}"
         cp = git_facts.once(("answer_bytes", str(repo_root), target),
                             lambda: run_git(repo_root, ["cat-file", "blob", target], offline=self._offline))
@@ -724,7 +724,7 @@ class GitVersionControl:
         except RuntimeError:
             return []
         paths = (prefix,) if isfile(src.location) else self._readings(prefix, rel_path)
-        if any(map(closed_name, (rel_path, *paths))):
+        if any(closed_name(path, src.opens_by_name) for path in (rel_path, *paths)):
             return []
         log = self._run(repo_root, ["log", "-n30", "--format=%H", "--", *filter(None, paths)])
         shown = (
@@ -791,7 +791,7 @@ class GitVersionControl:
                       for sha, paths in files.items() for path in sorted(set(paths))]
             places = [
                 (sha, full, asset) for sha, full, asset in places
-                if "\n" not in full and "\n" not in sha and not closed_name(full)
+                if "\n" not in full and "\n" not in sha and not closed_name(full, src.opens_by_name)
                 and not all(git_facts.known(("answer", str(repo_root), *args))
                             for args in _asked_of(sha, full)[1 if asset else 0:])
             ]
@@ -872,7 +872,7 @@ class GitVersionControl:
             meta, tab, path = entry.partition(b"\t")
             if tab and meta.startswith(b"100"):  # regular files only
                 blobs[path.decode("utf-8", "replace")] = meta.split()[2]
-        wanted = [(p, blobs[full]) for p in paths if (full := self._path_at(src, sha, p)) in blobs and not closed_name(full)]
+        wanted = [(p, blobs[full]) for p in paths if (full := self._path_at(src, sha, p)) in blobs and not closed_name(full, src.opens_by_name)]
         ids = sorted({blob for _, blob in wanted})
         contents = (self._contents(repo_root, ids) if most_bytes is None else
                     self._limited_contents(repo_root, ids, most_bytes))
@@ -918,7 +918,7 @@ class GitVersionControl:
         ref = self._ref(repo_root, src, sha)
         by_full = {
             full: path for path in paths
-            if (full := self._path_at(src, sha, path)) and not closed_name(full)
+            if (full := self._path_at(src, sha, path)) and not closed_name(full, src.opens_by_name)
         }
         found = {}
         for entry in self._listing(repo_root, ref, prefix).split(b"\0"):

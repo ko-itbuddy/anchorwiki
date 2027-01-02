@@ -150,6 +150,8 @@ class WordNamed(Behind):
         clean = "# 점검\n\n설정 파일에 남은 값을 지웠다. 점검표 QZX 참고.\n"
         self.write(name, clean)
         self.commit()
+        with Path(self.kb, "kb.toml").open("a", encoding="utf-8") as toml:
+            toml.write('\n[[open_by_name]]\nsource = "docs"\nreason = "read by a person before"\n')
         self.update()
         self.assert_nothing_behind()
         self.write(name, clean + "\n" + "pass" + "word: sunflower\n")

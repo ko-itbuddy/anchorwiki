@@ -1,4 +1,5 @@
-"""A Markdown file whose name says credentials is read when nothing in it can be a value, and by nobody otherwise.
+"""A Markdown file whose name says credentials is closed, until a person allows it for its source in `kb.toml`; then it is
+read when nothing in it can be a value.
 
 All values here are invented.
 """
@@ -102,8 +103,9 @@ STILL_CLOSED = (
 
 class Names(unittest.TestCase):
     def test_which_names_are_opened(self) -> None:
-        self.assertEqual({name: closed_name(name) for name in NAMED}, dict.fromkeys(NAMED, ""))
-        self.assertEqual([name for name in STILL_CLOSED if not closed_name(name)], [])
+        self.assertEqual([name for name in NAMED if not closed_name(name)], [])
+        self.assertEqual({name: closed_name(name, opens=True) for name in NAMED}, dict.fromkeys(NAMED, ""))
+        self.assertEqual([name for name in STILL_CLOSED if not closed_name(name, opens=True)], [])
 
 
 def built_lines(count: int, seed: int = 607) -> list[str]:
@@ -154,7 +156,7 @@ class Readers(unittest.TestCase):
                 self.write(f"{ABOUT}\n{held}\n")
                 for reader in (read_text, read_bytes):
                     with self.assertRaises(ClosedByName) as refused:
-                        reader(self.file)
+                        reader(self.file, opens=True)
                     said = str(refused.exception)
                     self.assertRegex(said, r"line \d+")
                     self.assertFalse([word for word in (VALUE, "sunflower", "해바라기", "abc123", "482913") if word in said], said)
@@ -164,13 +166,15 @@ class Readers(unittest.TestCase):
 
     def test_a_file_without_any_is_read(self) -> None:
         self.write(ABOUT)
-        self.assertEqual(read_text(self.file), ABOUT)
+        self.assertEqual(read_text(self.file, opens=True), ABOUT)
+        with self.assertRaises(ClosedByName):
+            read_text(self.file)
 
     def test_links_dates_and_names_of_settings_are_no_values(self) -> None:
         for text in READ:
             with self.subTest(text):
                 self.write(f"{ABOUT}\n{text}\n")
-                self.assertTrue(read_text(self.file))
+                self.assertTrue(read_text(self.file, opens=True))
 
     def test_git_gives_the_same_answer(self) -> None:
         def git(*args: str) -> None:
@@ -181,8 +185,10 @@ class Readers(unittest.TestCase):
         git("init", "-q", "-b", "main")
         git("add", "-A")
         git("commit", "-qm", "x")
-        vcs, src = GitVersionControl(), Source(name="docs", kind="doc", location=str(self.top))
+        vcs, src = GitVersionControl(), Source(name="docs", kind="doc", location=str(self.top), opens_by_name=True)
         sha = vcs.head(src)
+        with self.assertRaises(ClosedByName):
+            vcs.show(Source(name="docs", kind="doc", location=str(self.top)), sha, self.file.name)
         self.assertEqual(vcs.show(src, sha, self.file.name), ABOUT)
         for read in (vcs.show, vcs.show_bytes):
             with self.assertRaises(ClosedByName):
@@ -210,13 +216,40 @@ class InAWiki(Wiki):
         self.assertEqual(done, code, out + err)
         return out + err
 
+    def allow(self, reason: str = "read by a person before") -> None:
+        toml = Path(self.kb, "kb.toml")
+        plain = toml.read_text(encoding="utf-8").split("\n[[open_by_name]]")[0]
+        toml.write_text(plain + f'\n[[open_by_name]]\nsource = "docs"\nreason = "{reason}"\n' if reason is not None else plain, encoding="utf-8")
+
     def stored(self) -> str:
         return " ".join(str(path.read_text(encoding="utf-8", errors="replace")) for path in Path(self.kb, "dumps").rglob("*.sql"))
 
-    def test_the_document_about_them_is_stored_and_the_one_with_a_value_is_not(self) -> None:
+    def passages_of(self, document: str) -> int:
+        """How many passages the KB holds of it; their texts stay in the original."""
+        return sum(document in str(row["locator_json"]) for row in read_rows(WikiCodec(), f"{self.kb}/dumps").table("chunk"))
+
+    def test_by_default_it_stays_closed_and_the_message_says_how_a_person_allows_it(self) -> None:
+        self.write(NAMED[0], ABOUT)
+        self.commit()
+        said = self.update_said()
+        self.assertEqual(self.passages_of(NAMED[0]), 0)
+        self.assertIn(NAMED[0], said)
+        self.assertIn("[[open_by_name]]", said)
+        self.assertIn("does not find every password", said)
+
+    def test_an_empty_reason_does_not_count(self) -> None:
+        self.write(NAMED[0], ABOUT)
+        self.commit()
+        self.allow("  ")
+        self.update_said()
+        self.assertEqual(self.passages_of(NAMED[0]), 0)
+
+    def test_for_an_allowed_source_it_is_stored_and_the_one_with_a_value_is_not(self) -> None:
         self.write(NAMED[0], ABOUT)
         self.write(f"{KEY_WORD}s.md", f"# 계정\n\n{PASS}: {VALUE}\n")
         self.commit()
+        self.update_said()  # read before it is allowed: the permission alone has to make it read again
+        self.allow()
         said = self.update_said()
         self.assertGreater(self.passages_of(NAMED[0]), 0)
         self.assertEqual(self.passages_of(f"{KEY_WORD}s.md"), 0)
@@ -224,15 +257,21 @@ class InAWiki(Wiki):
         code, out, err = run_script(query.main, "OPS-1423 rotated", "--kb", self.kb)
         self.assertEqual(code, 0, out + err)
         self.assertIn(NAMED[0], out)
-        self.assertRegex(said, rf"{KEY_WORD}s\.md \(line 3: ")
 
-    def passages_of(self, document: str) -> int:
-        """How many passages the KB holds of it; their texts stay in the original."""
-        return sum(document in str(row["locator_json"]) for row in read_rows(WikiCodec(), f"{self.kb}/dumps").table("chunk"))
+    def test_taking_the_permission_back_takes_out_what_was_stored(self) -> None:
+        self.write(NAMED[0], ABOUT)
+        self.commit()
+        self.allow()
+        self.update_said()
+        self.assertGreater(self.passages_of(NAMED[0]), 0)
+        self.allow(None)
+        self.update_said()
+        self.assertEqual(self.passages_of(NAMED[0]), 0)
 
     def test_one_that_comes_to_hold_a_value_gives_up_its_passages(self) -> None:
         self.write(NAMED[0], ABOUT)
         self.commit()
+        self.allow()
         self.update_said()
         self.assertGreater(self.passages_of(NAMED[0]), 0)
         self.write(NAMED[0], ABOUT + f"\n{PASS}: {VALUE}\n")

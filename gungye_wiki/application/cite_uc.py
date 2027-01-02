@@ -74,7 +74,7 @@ def evidence_at(
             if missing := {"source", "locator_json"} - item.keys():
                 raise ValueError(f"evidence missing column {min(missing)}")
             item = _one_spelling(item)
-            if part := closed_place(*(json.loads(v) if isinstance(v, str) else v for v in (item["locator_json"], item.get("anchor_json") or {}))):
+            if part := closed_place(*(json.loads(v) if isinstance(v, str) else v for v in (item["locator_json"], item.get("anchor_json") or {})), opens=True):
                 raise ValueError(f"cannot cite this place of {item['source']}: {closed_because(part)}; {INSTEAD}")
             found.append(item if {"kind", "anchor_json"} <= item.keys() else _anchored(item, rows, pack, fs, kb_dir, adapters))
     return found

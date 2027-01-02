@@ -111,7 +111,7 @@ class NoneVersionControl:
         target = base if isfile(base) else (base / rel_path).resolve()
         if not target.is_relative_to(base):
             raise ValueError(f"path leaves the source: {rel_path!r}")
-        return read_text(target)
+        return read_text(target, src.opens_by_name)
 
     def show_limited(self, src: Source, sha: str, rel_path: str, most_bytes: int) -> str | None:
         base = self._base(src)
@@ -129,7 +129,7 @@ class NoneVersionControl:
         return self._target(src, rel_path).stat().st_size
 
     def show_bytes(self, src: Source, sha: str, rel_path: str) -> bytes:
-        return read_bytes(self._target(src, rel_path))
+        return read_bytes(self._target(src, rel_path), src.opens_by_name)
 
     def _target(self, src: Source, rel_path: str) -> Path:
         base = self._base(src)

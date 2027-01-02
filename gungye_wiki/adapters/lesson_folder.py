@@ -20,7 +20,7 @@ from gungye_wiki.adapters.vcs.none_vcs import NoneVersionControl
 from gungye_wiki.adapters.vcs.trust import is_trusted, lesson_fact
 from gungye_wiki.domain.lesson_files import MOST_BYTES, NOT_PRIVATE, ONE_FILE, is_lesson_file
 from gungye_wiki.domain.model import Source, unsafe_relpath
-from gungye_wiki.domain.not_seen import ClosedByName, closed_strictly
+from gungye_wiki.domain.not_seen import only_open
 from gungye_wiki.domain.peers import PRIVATE
 from gungye_wiki.domain.source_state import REMOVED
 from gungye_wiki.ports.protocols import WorkspaceFS
@@ -92,8 +92,7 @@ class LessonFolder(NoneVersionControl):
     def read_at(file: Path) -> bytes:
         if is_link(file):
             raise LessonsNotRead(LINK)
-        if part := closed_strictly(str(file)) or closed_strictly(str(file.resolve())):
-            raise ClosedByName(part)
+        only_open(str(file), str(file.resolve()))
         try:  # a named pipe would wait for ever, and a link may take the place of the file meanwhile
             handle = os.open(file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
         except (FileNotFoundError, NotADirectoryError):

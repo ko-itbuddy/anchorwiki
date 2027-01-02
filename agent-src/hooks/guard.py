@@ -328,8 +328,8 @@ _DEEPEST = 6  # texts inside of texts; nobody writes more, and reading them take
 _TALKERS = (_READERS - {"git"}) | {"echo", "printf", "man", "which"}
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "pwsh", "powershell"})
 _ONLY_DEFERRED_BY_A_PERSON = (
-    "only a person says in kb.toml why nothing is confirmed ([check] defer_promotion), because it takes the failure of the check "
-    "C9 away; ask the user to write, change or take out that line themselves"
+    "only a person says in kb.toml why nothing is confirmed ([check] defer_promotion) or which source opens files by such names "
+    "([[open_by_name]]); ask the user to write, change or take out those lines themselves"
 )
 _ONLY_PUBLIC_BY_A_PERSON = (
     "only a person declares a knowledge base public, because it cannot be taken back; ask the user to run it themselves in a "
@@ -578,7 +578,7 @@ def _answered(command: str, depth: int) -> str | None:
         # What comes by a pipe or a here-document stands elsewhere in the text.
         if "kb.toml" in into:
             said = command if done == "tee" or of_powershell or _GIVEN in words else " ".join(words)
-            if _DEFERRAL in said:
+            if any(word in said for word in _PERSONS):
                 return _ONLY_DEFERRED_BY_A_PERSON
             if re.search(r"\bpublic\b", said):
                 return _ONLY_PUBLIC_BY_A_PERSON
@@ -645,18 +645,21 @@ def _declares(text: str) -> bool:
         return bool(_SAYS_PUBLIC_RE.search(text))
 
 
-_DEFERRAL = "defer_promotion"  # of [check] in a kb.toml: why nothing is confirmed there, which takes the failure of C9 away
+_PERSONS = ("defer_promotion", "open_by_name")  # of a kb.toml: the first takes a failure of C9 away, the second opens files
 
 
-def _deferral(text: str) -> object:
-    """What this kb.toml says of it, to compare what a write leaves with what stood there."""
+def _persons_say(text: str) -> object:
+    """What this kb.toml says that only a person may, to compare what a write leaves with what stood there."""
     try:
         import tomllib  # from Python 3.11 on
 
-        table = tomllib.loads(text).get("check")
+        table = tomllib.loads(text)
     except (ImportError, ValueError, RecursionError):
-        return [line.strip() for line in text.splitlines() if _DEFERRAL in line.partition("#")[0]] or None
-    return table.get(_DEFERRAL) if isinstance(table, dict) else None
+        lines = [line.strip() for line in text.splitlines() if line.partition("#")[0].strip()]
+        return lines if any(word in line for line in lines for word in _PERSONS) else None
+    check = table.get("check")
+    said = (check.get("defer_promotion") if isinstance(check, dict) else None, table.get("open_by_name"))
+    return None if said == (None, None) else said
 
 
 def _after_the_edit(before: str, tool_input: dict[str, Any]) -> str | None:
@@ -716,9 +719,10 @@ def _written_for_a_person(paths: list[str], tool_input: dict[str, Any], told: bo
             return _TOO_MUCH
         new = "\n".join(lines if patched else texts)
         touched = "\n".join([new, *taken.get(path, [])])
-        # Of a value on several lines a patch names no key, so there a patch that cannot be followed is not let through.
-        unsure = _DEFERRAL in touched or _deferral(before) is not None and ('"""' in before or "'''" in before)
-        if any(unsure if after is None else _deferral(after) != _deferral(before) for after in ways):
+        # Of an entry of [[open_by_name]], or a value on several lines, a patch names no key: such a patch is not let through there.
+        unsure = any(word in touched for word in _PERSONS) or _persons_say(before) is not None and (
+            "open_by_name" in before or '"""' in before or "'''" in before)
+        if any(unsure if after is None else _persons_say(after) != _persons_say(before) for after in ways):
             return _ONLY_DEFERRED_BY_A_PERSON
         if _declares(before):
             continue  # a person has said so already

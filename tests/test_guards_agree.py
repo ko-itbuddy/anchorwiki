@@ -120,6 +120,23 @@ class AgreeTest(_Both):
         patch = f"*** Begin Patch\n*** Update File: {self.toml}\n@@\n-the move\n+ever\n*** End Patch"
         self.assertEqual(self.both("apply_patch", {"input": patch}), [True, True])
 
+    def test_who_allows_a_source_to_open_files_by_such_names(self) -> None:
+        toml = str(self.toml)
+        allowed = '\n[[open_by_name]]\nsource = "docs"\nreason = "read before"\n'
+        patch = f"*** Begin Patch\n*** Update File: {toml}\n@@\n"
+        self.lines(True, f"printf '[[open_by_name]]\\n' >> {self.toml.as_posix()}")
+        for declared, wanted, tool, given in (
+            (False, True, "Edit", {"file_path": toml, "old_string": 'note = "a (b)"', "new_string": 'note = "a (b)"' + allowed}),
+            (False, True, "Write", {"file_path": toml, "content": PRIVATE + allowed}),
+            (False, True, "apply_patch", {"input": f"{patch}+[[open_by_name]]\n+source = \"docs\"\n*** End Patch"}),
+            (True, True, "Edit", {"file_path": toml, "old_string": '"docs"', "new_string": '"handbook"'}),
+            (True, True, "apply_patch", {"input": f'{patch}-source = "docs"\n+source = "handbook"\n*** End Patch'}),
+            (True, False, "Edit", {"file_path": toml, "old_string": "a (b)", "new_string": "c"}),
+        ):
+            with self.subTest(declared=declared, tool=tool, given=given):
+                self.toml.write_text(PRIVATE + (allowed if declared else ""), encoding="utf-8")
+                self.assertEqual(self.both(tool, given), [wanted, wanted])
+
     def test_what_only_a_person_does_with_the_work_log(self) -> None:
         for verb, wanted in (("init", True), ("confirm k3f9", True), ("auto on", True), ("share k3f9 --to @team", False), ("repos add ../shop", False), ("files add ../shop/lessons.md --project shop", False), ("index", False)):
             given = {"command": f"uv run {OURS}/log.py {verb}"}

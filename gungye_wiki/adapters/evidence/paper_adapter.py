@@ -21,7 +21,7 @@ from gungye_wiki.domain.model import (
     Source,
     unsafe_relpath,
 )
-from gungye_wiki.domain.not_seen import ClosedByName
+from gungye_wiki.domain.not_seen import closed_name
 from gungye_wiki.domain.paper_files import is_version, title_and_version
 from gungye_wiki.domain.signs import is_number
 from gungye_wiki.domain.source_date import NO_PAPER_DATE, SourceDate, unknown
@@ -66,14 +66,6 @@ class _Paper:
 
 def _paper_at(src: Source, file: str, path: Path) -> _Paper:
     return _Paper(file, *title_and_version(file, str(src.settings.get("version", "v1"))), path)
-
-
-def _holds(src: Source, loc: Locator, paper: _Paper, expected: str) -> bool:
-    """Whether the passage of the evidence stands at its place in this paper; never for one that is not opened."""
-    try:
-        return sha256_text(_paragraph(src, loc, read_text(paper.path))) == expected
-    except ClosedByName:
-        return False
 
 
 class PaperEvidenceAdapter:
@@ -135,7 +127,7 @@ class PaperEvidenceAdapter:
         if expected := str(gye.data.get("sha256", "")):
             same = with_text([paper.path for paper in papers], expected)
             fits = [paper for paper in papers if paper.path in same] or [
-                paper for paper in papers if _holds(src, loc, paper, expected)]
+                paper for paper in papers if not closed_name(paper.file) and sha256_text(_paragraph(src, loc, read_text(paper.path))) == expected]
             if not fits:
                 raise ValueError("no paper has the text that this evidence was taken from, and it does not name its file")
             return next((paper for paper in fits if paper.version == version), fits[0])  # all of them have the same text

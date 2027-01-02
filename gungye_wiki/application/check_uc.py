@@ -194,7 +194,7 @@ def _look_at(ev: dict[str, Any], found: _Looked, adapter_name: str, adapter: Evi
         if adapter_name not in ("code", "kb"):
             detail = _clean_detail(detail, stored_pieces.settings.patterns)
         drift, servable = Drift(status=DriftStatus.UNCHECKED, detail=detail), True
-    if drift.status == DriftStatus.UNCHECKED and (part := closed_place(loc.data, gye.data)):
+    if drift.status == DriftStatus.UNCHECKED and (part := closed_place(loc.data, gye.data, opens=True)):
         found.closed.append(f"{ev['row_key']}#{ev['seq']} ({part!r})")
         return
     if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED):

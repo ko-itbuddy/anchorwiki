@@ -23,7 +23,7 @@ from gungye_wiki.adapters.vcs.trust import only_mine
 from gungye_wiki.domain.lesson_files import Lesson, read_lessons
 from gungye_wiki.domain.lesson_list import ListedFiles
 from gungye_wiki.domain.lesson_page import Holding
-from gungye_wiki.domain.not_seen import ClosedByName, closed_strictly
+from gungye_wiki.domain.not_seen import only_open
 
 _CACHE_FORM = 1
 _LESSON_FIELDS = {field.name: field.type for field in fields(Lesson)}
@@ -57,8 +57,7 @@ def _original_files(
             for name in LessonFolder.names_at(place):
                 file = place / name if place.is_dir() else place
                 if not is_link(file) and file.is_file():
-                    if part := closed_strictly(str(file)) or closed_strictly(str(file.resolve())):
-                        raise ClosedByName(part)
+                    only_open(str(file), str(file.resolve()))
                     yield entry, file
         except (OSError, ValueError, TypeError):
             continue

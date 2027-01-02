@@ -27,18 +27,18 @@ def sha256_text(text: str) -> str:
     return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
 
 
-def read_text(path: Path) -> str:
+def read_text(path: Path, opens: bool = False) -> str:
     """The text of a file of a source on this disk. ClosedByName when its name, or that of the file a link leads to, says that nobody may read it."""
     names = str(path), str(path.resolve())
-    only_open(*names)
+    only_open(*names, opens=opens)
     names_here.refuse(path)
     return handed_on(once(("file", str(path)), lambda: path.read_text(encoding="utf-8")), *names)
 
 
-def read_text_limited(path: Path, most_bytes: int) -> str | None:
+def read_text_limited(path: Path, most_bytes: int, opens: bool = False) -> str | None:
     """Read at most `most_bytes` UTF-8 bytes from a file on disk; None when the file exceeds that limit."""
     names = str(path), str(path.resolve())
-    only_open(*names)
+    only_open(*names, opens=opens)
     names_here.refuse(path)
 
     def _load() -> str | None:
@@ -50,10 +50,10 @@ def read_text_limited(path: Path, most_bytes: int) -> str | None:
     return None if text is None else handed_on(text, *names)
 
 
-def read_bytes(path: Path) -> bytes:
+def read_bytes(path: Path, opens: bool = False) -> bytes:
     """The raw bytes of a file of a source on this disk with the same name and link guards as `read_text`."""
     names = str(path), str(path.resolve())
-    only_open(*names)
+    only_open(*names, opens=opens)
     names_here.refuse(path)
     return handed_on(once(("file_bytes", str(path)), lambda: path.read_bytes()), *names)
 

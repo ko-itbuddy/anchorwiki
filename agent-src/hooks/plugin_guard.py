@@ -72,8 +72,8 @@ _FILE_REVIEWS = "--with-reviews confirms rows on the word of a file: ask the use
 _PERSON = "--by-person records a person's verdict: ask the user to run this command in their own terminal window"
 _PUBLIC = "only a person declares a knowledge base public, because it cannot be taken back: ask the user to run the command in their own terminal window. For a private one write the word private itself"
 _DEFERRED = (
-    "only a person says in kb.toml why nothing is confirmed ([check] defer_promotion), because it takes the failure of the check "
-    "C9 away; ask the user to write, change or take out that line themselves"
+    "only a person says in kb.toml why nothing is confirmed ([check] defer_promotion) or which source opens files by such names "
+    "([[open_by_name]]); ask the user to write, change or take out those lines themselves"
 )
 _WRITE_IT_OUT = (
     "what a variable says cannot be told here, and it may declare a knowledge base public, which only a person does: write the arguments out "
@@ -774,9 +774,9 @@ class _Shell:
                 public = _is_public(before)
                 if not public and _SAYS_PUBLIC.search(text):
                     return _PUBLIC
-                if _DEFERRAL in text:
+                if any(word in text for word in _PERSONS):
                     return _DEFERRED
-                if public and _deferral(before) is None:
+                if public and _persons_say(before) is None:
                     continue  # nothing of it is left for a person to say
                 try:
                     after = _substituted(name, rest, text, before)
@@ -784,7 +784,7 @@ class _Shell:
                     return _TOO_MUCH
                 if not public and _is_public(after):
                     return _PUBLIC
-                if _deferral(after) != _deferral(before):
+                if _persons_say(after) != _persons_say(before):
                     return _DEFERRED
         opened = [*command.reads, *(self._read(name, rest) if name in _READERS else plain[:-1] if name in ("cp", "mv") else self._handed_on(name, rest))]
         return next((why for path in self.files(opened) if (why := _keys(path, self.cwd))), None)
@@ -1277,18 +1277,21 @@ def _declares(text: str) -> bool:
     return any(_SAYS_PUBLIC.search(line.partition("#")[0]) for line in text.splitlines())
 
 
-_DEFERRAL = "defer_promotion"  # of [check] in a kb.toml: why nothing is confirmed there, which takes the failure of C9 away
+_PERSONS = ("defer_promotion", "open_by_name")  # of a kb.toml: the first takes a failure of C9 away, the second opens files
 
 
-def _deferral(text: str) -> object:
-    """What this kb.toml says of it, to compare what a write leaves with what stood there."""
+def _persons_say(text: str) -> object:
+    """What this kb.toml says that only a person may, to compare what a write leaves with what stood there."""
     try:
         import tomllib  # from Python 3.11 on
 
-        table = tomllib.loads(text).get("check")
+        table = tomllib.loads(text)
     except (ImportError, ValueError, RecursionError):
-        return [line.strip() for line in text.splitlines() if _DEFERRAL in line.partition("#")[0]] or None
-    return table.get(_DEFERRAL) if isinstance(table, dict) else None
+        lines = [line.strip() for line in text.splitlines() if line.partition("#")[0].strip()]
+        return lines if any(word in line for line in lines for word in _PERSONS) else None
+    check = table.get("check")
+    said = (check.get("defer_promotion") if isinstance(check, dict) else None, table.get("open_by_name"))
+    return None if said == (None, None) else said
 
 
 def _is_public(text: str) -> bool:
@@ -1355,9 +1358,10 @@ def _written(path: str, cwd: str, added: str, given: dict[str, Any] | None = Non
             ways = [_edited(given, before), *bounds.readings(given, before)] if given else [None]
         except bounds.TooMuch:
             return _TOO_MUCH
-        # Of a value on several lines a patch names no key, so there a patch that cannot be followed is not let through.
-        unsure = _DEFERRAL in added + taken or _deferral(before) is not None and ('"""' in before or "'''" in before)
-        if any(unsure if after is None else _deferral(after) != _deferral(before) for after in ways):
+        # Of an entry of [[open_by_name]], or a value on several lines, a patch names no key: such a patch is not let through there.
+        unsure = any(word in added + taken for word in _PERSONS) or _persons_say(before) is not None and (
+            "open_by_name" in before or '"""' in before or "'''" in before)
+        if any(unsure if after is None else _persons_say(after) != _persons_say(before) for after in ways):
             return _DEFERRED
         if not _is_public(before) and any(_declares(added) if after is None else _is_public(after) for after in ways):  # one bad way is enough
             return _PUBLIC

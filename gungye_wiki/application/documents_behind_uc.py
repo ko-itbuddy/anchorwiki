@@ -128,7 +128,7 @@ def _behind(
     of = _OfSource(deleted=_deleted(was, listed, vcs.closed_folders(src), reviewed))
     other = [
         path for path in listed
-        if not unsafe_relpath(path) and not closed_name(path) and rule_of(path, rules)
+        if not unsafe_relpath(path) and not closed_name(path, src.opens_by_name) and rule_of(path, rules)
         and not _is_as_read(vcs, src, path, hashes.get(new_id(DOCUMENT, name, path)))
     ]
     # What is news for certain is read first: a new file, then one with another hash, then one that has no hash to compare.

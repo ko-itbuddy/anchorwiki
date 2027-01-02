@@ -31,7 +31,7 @@ from gungye_wiki.domain.documents import DOCUMENT, FILE_HASH
 from gungye_wiki.domain.left_out import CODE_ENDINGS
 from gungye_wiki.domain.lesson_files import LESSONS, read_lessons
 from gungye_wiki.domain.model import Anchor, Drift, DriftStatus, Locator, Rows, Source, canonical_json, unsafe_relpath
-from gungye_wiki.domain.not_seen import FILE_GONE, FOLDER_CLOSED, NAME_OF_ANOTHER_PLACE, SOURCES_SHOWN, ClosedByName, closed_name, closed_strictly, why_unreadable
+from gungye_wiki.domain.not_seen import FILE_GONE, FOLDER_CLOSED, NAME_OF_ANOTHER_PLACE, SOURCES_SHOWN, ClosedByName, closed_name, why_unreadable
 from gungye_wiki.domain.now_reading import one_by_one
 from gungye_wiki.domain.pack_schema import ChunkerRule, Pack
 from gungye_wiki.domain.paper_files import title_and_version
@@ -82,7 +82,7 @@ class Cutting:
             self.refused_sources.add(source)
         return kept
 
-    def tell_closed(self, source: str, files: Sequence[str], held: Sequence[str] = ()) -> None:
+    def tell_closed(self, source: str, files: Sequence[str], held: Sequence[str] = (), opens: bool = False) -> None:
         """`held`: files that were looked through and may hold a value, each with its line and the rule."""
         if held:
             more = f" and {len(held) - SOURCES_SHOWN} more" if len(held) > SOURCES_SHOWN else ""
@@ -92,6 +92,10 @@ class Cutting:
             more = f" and {len(files) - SOURCES_SHOWN} more" if len(files) > SOURCES_SHOWN else ""
             self.told.append(f"source {source!r}: {len(files)} file(s) not opened, their names alone look like keys or passwords: "
                              f"{', '.join(files[:SOURCES_SHOWN])}{more}")
+        if allowable := [] if opens else [file for file in files if not closed_name(file, opens=True)]:
+            self.told.append(f"source {source!r}: a person can allow its Markdown files, in kb.toml: [[open_by_name]] with source = \"{source}\" and "
+                             f"reason = \"<why>\". Look at these files first, because the check does not find every password written in prose: "
+                             f"{', '.join(allowable)}")
 
     def add(self, source: str, chunk: RawChunk, locator_json: str, anchor: Anchor) -> None:
         self.pieces.append({
@@ -269,14 +273,14 @@ def _read_snapshot_meta(
     cutting: Cutting, src_name: str, folder: str, meta_path: str, meta_rel: str, closed: list[str], fs: WorkspaceFS,
 ) -> dict[str, Any] | None:
     meta_name = f"snapshots/{meta_rel}"
-    if closed_strictly(meta_rel):
+    if closed_name(meta_rel):
         closed.append(meta_name)
         return None
     inside_meta = fs.resolved_inside(folder, meta_path)
     if inside_meta is None:
         cutting.unread[(src_name, meta_name)] = NAME_OF_ANOTHER_PLACE
         return None
-    if closed_strictly(inside_meta[1]):
+    if closed_name(inside_meta[1]):
         closed.append(meta_name)
         return None
     if not fs.is_file(meta_path):
@@ -329,7 +333,7 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
     for path in fs.list_files(folder, "*.txt") + fs.list_files(folder, "*.md"):
         page = fs.rel_posix(folder, path)
         name = f"snapshots/{page}"
-        if closed_strictly(page):
+        if closed_name(page):
             closed.append(name)
             continue
         inside_page = fs.resolved_inside(folder, path)
@@ -337,7 +341,7 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
             cutting.unread[(src.name, name)] = NAME_OF_ANOTHER_PLACE
             continue
         real_page_path, target_page = inside_page
-        if closed_strictly(target_page):
+        if closed_name(target_page):
             closed.append(name)
             continue
         if not fs.is_file(path):
@@ -476,7 +480,7 @@ def cut_files(
         if unsafe_relpath(file):
             cutting.unread[(src.name, file)] = NAME_OF_ANOTHER_PLACE
             continue
-        if closed_name(file):
+        if closed_name(file, src.opens_by_name):
             closed.append(file)
             continue
         cached = None
@@ -505,7 +509,7 @@ def cut_files(
             not_here[file] = annex_pointer_message(file)
             continue
         _cut_document(cutting, stored, at, file, rule.strategy, text, cached)
-    cutting.tell_closed(src.name, closed, held)
+    cutting.tell_closed(src.name, closed, held, src.opens_by_name)
     if kind == LESSONS:
         not_here |= dict.fromkeys(_lessons_away(cutting, stored, src.name, files), FILE_GONE)
     cutting.unread.update({(src.name, file): why for file, why in not_here.items()})

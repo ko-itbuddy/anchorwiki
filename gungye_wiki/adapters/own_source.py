@@ -20,7 +20,7 @@ from gungye_wiki.adapters.vcs.inside import is_inside
 from gungye_wiki.adapters.vcs.trust import may_read
 from gungye_wiki.domain.lesson_files import LESSONS
 from gungye_wiki.domain.model import Rows, SourceUnreachableError
-from gungye_wiki.domain.not_seen import closed_strictly
+from gungye_wiki.domain.not_seen import closed_name
 from gungye_wiki.domain.signs import is_hex
 from gungye_wiki.domain.telling import PLACES, addresses_as_written
 
@@ -140,7 +140,7 @@ class OwnSource:
         if cited not in self._files:
             source, file, commit = cited
             texts = []
-            if (folder := self._folders.get(source)) and "\0" not in file and not closed_strictly(file) and not closed_strictly(str((folder / file).resolve())):
+            if (folder := self._folders.get(source)) and "\0" not in file and not closed_name(file) and not closed_name(str((folder / file).resolve())):
                 try:
                     if is_inside(folder, folder / file):
                         texts.append((folder / file).read_text(encoding="utf-8", errors="replace"))
