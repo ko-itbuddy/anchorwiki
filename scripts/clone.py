@@ -17,6 +17,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("clone", packages=True)  # before an import that such a Python cannot do
 
+from gungye_wiki.adapters.system.home_place import user_home  # noqa: E402
 from gungye_wiki.adapters.vcs.git_env import run_git  # noqa: E402
 from gungye_wiki.adapters.vcs.trust import shown  # noqa: E402
 from gungye_wiki.adapters.which_kb import kb_of_folder  # noqa: E402
@@ -34,7 +35,7 @@ def _name_of(address: str) -> str:
 def _cloned(address: str, name: str) -> Path:
     if problem := problem_with("name", name):
         raise ValueError(f"{problem}; give one with --name")
-    home = Path.home() / "gungye-wiki"
+    home = user_home() / "gungye-wiki"
     target = home / name
     if target.exists() or target.is_symlink():
         raise ValueError(f"{target} is there already; give another --name")

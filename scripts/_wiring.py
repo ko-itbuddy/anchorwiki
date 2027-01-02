@@ -44,6 +44,7 @@ from gungye_wiki.adapters.store.living import NAME as LIVING_DB_NAME, NotLiving
 from gungye_wiki.adapters.store.living_codec import LivingCodec, LocalDocumentCodec
 from gungye_wiki.adapters.store.one_opening import let_go, one_opening
 from gungye_wiki.adapters.store.sqlite_store import SqliteStore, faults_of
+from gungye_wiki.adapters.system.home_place import expanded  # noqa: E402
 from gungye_wiki.adapters.system.names_here import one_name
 from gungye_wiki.adapters.vcs.cited_git import CitedGit
 from gungye_wiki.adapters.vcs.git_facts import command_scope, forget
@@ -509,7 +510,7 @@ def add_kb_option(
             return written
         if isinstance(written, _NotGiven):
             return kb_or_exit(command, None, may_default, reads) if required and not new else str(written)
-        return os.path.expanduser(written) if new else written if several else kb_or_exit(command, written, may_default, reads)
+        return expanded(written) if new else written if several else kb_or_exit(command, written, may_default, reads)
 
     folder.may_default = may_default  # type: ignore[attr-defined]
     global _told_readers_updated

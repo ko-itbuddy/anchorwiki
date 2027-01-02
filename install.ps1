@@ -97,12 +97,28 @@ def invalid_windows_component(component):
             or any(char in component for char in ':*?<>|"'))
 
 
+def in_home(root, path):
+    """The path written from root, also when root is reached by another name: through a link to it or above
+    it, or in other letter case. Links below root stay as written. None when the path is not in root."""
+    if path.is_relative_to(root):
+        return path
+    for above in (*reversed(path.parents), path):
+        try:
+            same = os.path.samefile(above, root)
+        except OSError:
+            continue
+        if same:
+            return root / path.relative_to(above)
+    return None
+
+
 def local_path(root, path, *, file=False):
     if not path.is_absolute():
         raise ValueError(f"{path} must be a full path under {root}")
-    path = Path(os.path.abspath(path))
-    if not path.is_relative_to(root):
-        raise ValueError(f"{path} is outside the user home {root}")
+    written = Path(os.path.abspath(path))
+    path = in_home(root, written)
+    if path is None:
+        raise ValueError(f"{written} is outside the user home {root}")
     current = root
     for component in path.relative_to(root).parts:
         if WINDOWS and invalid_windows_component(component):

@@ -15,6 +15,7 @@ from pathlib import Path
 from gungye_wiki.adapters.cache._paths import default_cache_dir
 from gungye_wiki.adapters.installation import SHIPPED
 from gungye_wiki.adapters.program import installed_plugins, legacy_installed_plugins
+from gungye_wiki.adapters.system.home_place import user_home
 from gungye_wiki.adapters.system.on_path import on_path
 from gungye_wiki.adapters.vcs.git_env import run_git
 from gungye_wiki.domain.model import UntrustedRepositoryError
@@ -165,7 +166,7 @@ def _has_plugin_manifests(source_root: Path) -> bool:
 
 def _tool_home_exists(tool: str, home: Path | None = None, env: Mapping[str, str] | None = None) -> bool:
     """True when the user has actually initialized this AI tool's config directory."""
-    h = Path.home() if home is None else home
+    h = user_home() if home is None else home
     e = (os.environ if home is None else {}) if env is None else env
     if tool == "Antigravity":
         return (h / ".gemini" / "config").is_dir() or (h / ".gemini" / "antigravity-cli").is_dir()

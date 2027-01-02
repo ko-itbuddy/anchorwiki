@@ -600,6 +600,24 @@ class TestInstall(_Case):
         self.assertEqual((done.returncode, done.stdout), (0, ""))
 
 
+class TestHomeBehindALink(_Case):
+    def test_install_and_update_when_a_parent_of_the_home_is_a_link(self) -> None:
+        (self.top / "link").symlink_to(self.top, target_is_directory=True)  # /home -> /var/home
+        self.env["HOME"] = str(self.top / "link" / "home")
+        self.releases.publish("1.0.0")
+        done = self.pipe()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.releases.publish("1.0.1")
+        done = self.run_anc("self", "update")
+        self.assertEqual((done.returncode, "to 1.0.1" in done.stdout), (0, True), done.stderr)
+        self.assert_version("1.0.1")
+
+    def test_a_home_elsewhere_stays_refused(self) -> None:
+        done = self.pipe(HOME=str(self.open_folder))
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("outside the user home", done.stderr)
+
+
 class TestUpdate(_Case):
     def due(self) -> None:
         """A day has gone by."""

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gungye_wiki.adapters.program import terminal_line
+from gungye_wiki.adapters.system.home_place import settings_folder, user_home
 from gungye_wiki.adapters.system.kind import windows_shells
 from gungye_wiki.adapters.system.owner import belongs_to_me, files_have_owners
 from gungye_wiki.domain import shell_words
@@ -26,8 +27,7 @@ shell_words.on_windows = windows_shells()
 
 
 def settings_dir(*, home: Path | None = None, env: Mapping[str, str] | None = None) -> Path:
-    base = (os.environ if env is None else env).get("GUNGYE_WIKI_CONFIG_DIR")
-    return Path(base) if base else (Path.home() if home is None else home) / ".config" / "gungye-wiki"
+    return settings_folder(env, home)
 
 
 def make_settings_dir() -> None:
@@ -213,7 +213,7 @@ def _without(wanted: Callable[[str], bool]) -> int:
 def _own_area(kb_dir: Path) -> list[Path]:
     """The repository of the KB and the folder that holds the KB: what one gets together with it."""
     repo = next((d for d in (kb_dir, *kb_dir.parents) if (d / ".git").exists()), kb_dir)
-    home = Path.home().resolve()
+    home = user_home().resolve()
     # A KB right in the home folder does not open all of it.
     return [d for d in (kb_dir, repo, kb_dir.parent) if d == kb_dir or not home.is_relative_to(d)]
 

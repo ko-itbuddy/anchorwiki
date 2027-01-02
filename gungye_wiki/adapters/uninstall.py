@@ -25,6 +25,7 @@ from gungye_wiki.adapters.plugin_sync import (
     run_plugin_steps,
 )
 from gungye_wiki.adapters.program import installed_plugins, is_legacy_shim, legacy_installed_plugins, legacy_shim
+from gungye_wiki.adapters.system.home_place import user_home
 from gungye_wiki.adapters.system.kind import windows_shells
 from gungye_wiki.adapters.system.on_path import on_path
 from gungye_wiki.adapters.vcs.push_hook import BESIDE, GitPushHook
@@ -261,7 +262,7 @@ def clean_codex_config(path: Path, *, dry_run: bool, legacy_only: bool = False) 
 
 def shared_settings_candidates(home_dir: Path | None = None) -> tuple[list[Path], list[Path]]:
     """Return `(json_settings_files, codex_toml_files)` for this user."""
-    home = Path.home() if home_dir is None else home_dir
+    home = user_home() if home_dir is None else home_dir
     json_files: list[Path] = [
         home / ".claude" / "settings.json",
         home / ".codex" / "hooks.json",
@@ -378,7 +379,7 @@ def remove_kb_hooks(root: Path, *, dry_run: bool) -> list[UninstallOutcome]:
 
 def remove_dir_safely(kind: str, path: Path, *, dry_run: bool, home_dir: Path | None = None) -> UninstallOutcome:
     """Remove a directory safely, refusing symlinks, home, or filesystem root."""
-    home = (Path.home() if home_dir is None else home_dir).resolve()
+    home = (user_home() if home_dir is None else home_dir).resolve()
     resolved = path.resolve()
     if path.is_symlink():
         return UninstallOutcome(kind, str(path), "failed", "refusing to delete symlink", (manual_rm(path),))

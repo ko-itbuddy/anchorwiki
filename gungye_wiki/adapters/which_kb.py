@@ -13,6 +13,7 @@ from pathlib import Path
 
 from gungye_wiki.adapters.peers import read_identity, read_list, replace_file
 from gungye_wiki.adapters.seen_kbs import seen_or_searched
+from gungye_wiki.adapters.system.home_place import expanded, user_home
 from gungye_wiki.adapters.vcs.trust import in_powershell, make_settings_dir, only_mine, quoted, settings_dir, shown
 from gungye_wiki.domain.peers import ListedKB, problem_with
 
@@ -133,7 +134,7 @@ def _named(written: str) -> ChosenKB:
     if written.startswith("@"):
         return _by_name(written[1:])
     if problem_with("name", written):  # it has a / or a \, begins with . or ~, or is no name for another reason
-        return ChosenKB(os.path.expanduser(written) if written.startswith("~") else written, written, "--kb")
+        return ChosenKB(expanded(written) if written.startswith("~") else written, written, "--kb")
     if (Path(written) / "kb.toml").exists():
         try:
             other = next((kb.path for kb in read_list() if kb.name == written), "")
@@ -156,7 +157,7 @@ def kb_of_folder(folder: Path) -> str:
     Outside a repository only the folder itself is looked at, and nothing above the home folder ever is:
     a KB further up may be anybody's.
     """
-    home, way = Path.home().resolve(), [folder, *folder.parents]
+    home, way = user_home().resolve(), [folder, *folder.parents]
     top = next((i for i, place in enumerate(way) if (place / ".git").exists()), 0)
     for place in way[: top + 1]:
         if found := next((kb for kb in (place / "kb", place) if (kb / "kb.toml").is_file()), None):

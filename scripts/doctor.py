@@ -39,6 +39,7 @@ from contextlib import nullcontext  # noqa: E402
 from importlib.util import find_spec  # noqa: E402
 
 from gungye_wiki import __version__  # noqa: E402
+from gungye_wiki.adapters.system.home_place import user_home  # noqa: E402
 from gungye_wiki.application.index_uc import INDEX, code_index_ids  # noqa: E402
 from gungye_wiki.application.missing_text_uc import missing_in  # noqa: E402
 from gungye_wiki.adapters.cache._paths import default_cache_dir  # noqa: E402
@@ -475,7 +476,7 @@ def _companion_version(program: str) -> str:
     try:
         done = subprocess.run([program, "--version"], capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=5, env={**os.environ, **_QUIET},
-                              cwd=Path.home(), stdin=subprocess.DEVNULL)
+                              cwd=user_home(), stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return _version_in(done.stdout) if done.returncode == 0 else ""

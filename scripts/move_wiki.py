@@ -29,6 +29,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("move_wiki", packages=True)  # before an import that such a Python cannot do
 
 from gungye_wiki.adapters.system.any_link import is_link  # noqa: E402
+from gungye_wiki.adapters.system.home_place import expanded, holds_home  # noqa: E402
 from gungye_wiki.adapters.system.kind import windows_paths  # noqa: E402
 from gungye_wiki.adapters.fs import LocalFS, with_packs  # noqa: E402
 from gungye_wiki.adapters.moved_mark import mark_of, put_mark, take_mark  # noqa: E402
@@ -149,7 +150,7 @@ def _plan(old: Path, to: str, with_pack: bool = False) -> Plan:
     copied_packs: list[tuple[Path, Path]] = []
     copied_dests: set[Path] = set()
     if with_pack:
-        pack_parent = new / "packs" if Path.home().resolve().is_relative_to(new.parent) else new.parent / "packs"
+        pack_parent = new / "packs" if holds_home(new.parent) else new.parent / "packs"
         for place in external:
             if may_read(new, place):
                 continue
@@ -324,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Move a knowledge base into another folder.")
     add_kb_option(parser, what="Folder of the knowledge base to move, or its name on your list", reads=True)
     what = parser.add_mutually_exclusive_group(required=True)
-    what.add_argument("--to", type=os.path.expanduser, metavar="DIR", help="Its new folder: empty or not there yet")
+    what.add_argument("--to", type=expanded, metavar="DIR", help="Its new folder: empty or not there yet")
     what.add_argument("--use-again", action="store_true", help="Take the mark away that a move has left in this old folder")
     parser.add_argument("--with-pack", action="store_true", help="Copy external custom packs beside the moved wiki and write relative pack paths")
     parser.add_argument("--apply", action="store_true", help="Copy it; without this only what would happen is shown")

@@ -45,6 +45,7 @@ from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from gungye_wiki.adapters.peers import PeersOfThisMachine, read_identity, read_list, write_identity, write_list  # noqa: E402
 from gungye_wiki.adapters.store.first import RowsFirst  # noqa: E402
 from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.system.home_place import expanded_path  # noqa: E402
 from gungye_wiki.adapters.system.open_files import rename_takes_empty_folder  # noqa: E402
 from gungye_wiki.adapters.vcs.new_repository import Started, start_repository  # noqa: E402
 from gungye_wiki.adapters.vcs.push_hook import shared_git_folder  # noqa: E402
@@ -174,7 +175,7 @@ def _in_a_wiki(place: Path) -> bool:
 
 
 def _place_for(out: str, kb_dir: Path) -> Path:
-    place = Path(out).expanduser().resolve()
+    place = expanded_path(out).resolve()
     if place.exists():
         raise ValueError(f"{place} is there already, maybe with corrections; give another name")
     if not place.parent.is_dir():
@@ -264,7 +265,7 @@ def _say_what_to_look_at(picked: Picked, wrong: Mapping[str, str], refuted: Coll
 def _folder_for(to: str, old: Path) -> Path:
     if is_link(Path(to)):
         raise ValueError(f"{to} is a link; name the folder itself")
-    new = Path(to).expanduser().resolve()
+    new = expanded_path(to).resolve()
     ours = shared_git_folder(old)
     if new.is_relative_to(old) or old.is_relative_to(new) or ours and shared_git_folder(new) == ours:
         raise ValueError(f"{new} lies in the repository of the old wiki, or in one of its worktrees; choose a folder outside, so that no push takes "
@@ -338,7 +339,7 @@ def _made_before(new: Path, chosen: Chosen) -> Identity | None:
 
 def _apply(args: argparse.Namespace) -> int:
     ctx = load_kb_context(args.kb, sources="skip")
-    file, new = Path(args.apply).expanduser(), _folder_for(args.to, ctx.kb_dir)
+    file, new = expanded_path(args.apply), _folder_for(args.to, ctx.kb_dir)
     given = read(file.read_text(encoding="utf-8"))
     if problems := problems_in(given, _open_packs(given.packs)[0], ctx.cfg.personal.patterns):
         raise ValueError(f"nothing was written; repair {file}: {'; '.join(problems[:20])}")

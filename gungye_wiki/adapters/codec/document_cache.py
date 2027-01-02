@@ -14,10 +14,11 @@ from pathlib import Path
 from time import perf_counter
 from typing import cast
 
-from gungye_wiki.adapters.cache._paths import private_folder
+from gungye_wiki.adapters.cache._paths import link_stops_cache, private_folder
 from gungye_wiki.adapters.cache.view_cache import _owned_views
 from gungye_wiki.adapters.system.any_link import is_link
 from gungye_wiki.adapters.system.change_time import changed_ns
+from gungye_wiki.adapters.system.home_place import under_home, user_home
 from gungye_wiki.adapters.system.kind import system_name, windows_paths
 from gungye_wiki.adapters.system.owner import belongs_to_me, files_have_owners
 from gungye_wiki.adapters.vcs.git_env import run_git
@@ -102,7 +103,7 @@ def _absolute_folder(folder: Path) -> Path:
     if system_name() == "Darwin" and path.anchor == "/" and path.parts[1:2] in {("var",), ("tmp",), ("etc",)}:
         if Path("/", path.parts[1]).lstat().st_uid == 0:
             path = Path("/private", *path.parts[1:])
-    return path
+    return under_home(path, user_home()) or path
 
 
 def _supports_dir_fd() -> bool:
@@ -120,6 +121,7 @@ def _open_pinned_dir(folder: Path, *, create: bool) -> Iterator[int | None]:
         try:
             parent = _walk_pinned_dir(folder, create, dirs)
         except OSError:
+            link_stops_cache(_absolute_folder(folder))
             parent = None
         yield parent
 
@@ -151,7 +153,7 @@ def _walk_pinned_dir(folder: Path, create: bool, dirs: ExitStack) -> int | None:
 
 def _ready_folder(folder: Path, *, create: bool = False) -> Path | None:
     path = _absolute_folder(folder)
-    if any(is_link(part) for part in (path, *path.parents)):
+    if link_stops_cache(path):
         return None
     rows = path.parent
     if rows.name == ".rows" and rows.exists() and not private_folder(rows):
