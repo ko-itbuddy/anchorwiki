@@ -17,7 +17,7 @@ Keep large assets in **external cloud storage** and commit only lightweight poin
 ## 2. Rules When Using Together with Gungye Wiki
 
 - **Never track `kb/dumps/*.sql` or `kb.db*` with `git-annex` or `Git LFS`.** Gungye Wiki rejects symlinks inside `dumps/` for integrity.
-- **Keep DDL and code sources as regular Git files.** Symlinks are skipped during DDL scanning; apply `git-annex` only to separate heavy asset directories such as `assets/`.
+- **Keep DDL and code sources as regular Git files.** Symlinks are skipped during DDL scanning. Use `git-annex` for heavy files such as video, images and raw data, and for documents you want to move away. Commit a document that the wiki reads as an original as a plain file before you move it.
 - Index lightweight summaries, purposes, paths, and links in Gungye Wiki instead of raw binaries. (See issue `#127` for external Drive/video URL citations and issue `#364` for `git-annex` pointer detection.)
 - **When a document the wiki reads as an original is a `git-annex` file:** if the content is on this computer, it is read and the evidence is checked again. If it is not, the row stays, and the git history of that document (up to the commit being checked, same path) decides what is told. History from before a rename is not followed.
 
@@ -45,7 +45,9 @@ Basic setup:
 
 ```sh
 git annex init "<machine-name>"
+git rm --cached assets/demo-video.mp4   # only for a file git tracks already
 git annex add assets/demo-video.mp4
+git annex lookupkey assets/demo-video.mp4   # stop when no key is printed
 git commit -m "chore: track demo-video.mp4 with git-annex"
 ```
 
@@ -57,7 +59,7 @@ export AWS_SECRET_ACCESS_KEY="<secret-key>"
 
 git annex initremote s3-assets type=S3 \
   bucket=<bucket-name> \
-  region=ap-northeast-2 \
+  datacenter=ap-northeast-2 \
   fileprefix=annex/ \
   chunk=50MiB \
   encryption=none
@@ -100,17 +102,19 @@ git annex initremote gdrive-assets type=rclone \
 ### Everyday Commands
 
 ```sh
+git annex lookupkey assets/demo-video.mp4            # must print a key and end 0: the file is in git-annex
 git annex copy --to <remote> assets/demo-video.mp4   # upload to cloud
-git annex get assets/demo-video.mp4                  # fetch only what you need
-git annex whereis assets/demo-video.mp4              # verify remote copies
-git annex drop assets/demo-video.mp4                 # free local disk after verifying
+git annex find --not --in <remote> assets/demo-video.mp4   # must print nothing: it was uploaded
+git annex fsck --from <remote> assets/demo-video.mp4 # check the content of the uploaded copy (must end 0)
+git annex drop assets/demo-video.mp4                 # free local disk, only after these checks
+git annex get assets/demo-video.mp4                  # fetch it again when needed
 ```
 
-Always check `git annex whereis` before running `git annex drop` so you never delete the last copy.
+`git annex drop` asks the remote only whether the file is there, not what it holds. Do not drop unless `git annex fsck --from <remote>` ends 0.
 
 ### Notes for Unity and Game Engines
 
-- **Do not run `git annex drop` on unlocked files inside `Assets/`:** Dropping replaces the asset with a ~100B pointer file, causing Unity import errors. Move unused assets outside `Assets/` (for example, into `ArchiveAssets/`) before running `git annex drop`.
+- **Do not run `git annex drop` on unlocked files inside `Assets/`:** Dropping replaces the asset with a ~100B pointer file, causing Unity import errors. Move unused assets outside `Assets/` (for example, into `ArchiveAssets/`) before running `git annex drop` with the checks under Everyday Commands.
 - **Pin text and engine metadata to plain Git:** Keep `.meta`, shader, and assembly definition files out of annex via `.gitattributes`:
 
 ```gitattributes
@@ -133,3 +137,27 @@ If you turn on `git-lfs` inside an Gungye Wiki KB repo later, both tools touch `
 4. Paste that line near the top of `.git/hooks/pre-push`.
 
 See [Company security settings by Git host](company-security.md) for Git host visibility and certificate setup.
+
+## 5. Ask for the move (skill `move-originals`)
+
+Say "move these files to S3" or "move these files to Drive" and the skill guides the whole move. Storage: AWS S3, NCP Object Storage, other S3-compatible storage, Google Drive through rclone, Confluence.
+
+1. It first shows the rows that cite the files and the documents that link to them.
+2. You choose the storage.
+3. With git-annex it says beforehand that `gye` stops with `exit 4` until a person accepts once with `gye trust --kb <KB path>` in a terminal.
+4. It first tries a small new copy made for this, never a file of yours: `annex add`, `annex lookupkey` (no key: stop), `copy --to`, `fsck --from` (not 0: stop, nothing is dropped), `drop`, `get --from`; the sha256 before and after must be the same. The copy is not deleted unasked.
+5. For each other file: `git rm --cached` when git tracks it already, then `annex add`, `annex lookupkey`, `copy --to`; then the links are committed. An interruption loses nothing: the content is still on this computer, go on with the same file.
+6. `git annex find --not --in <remote> <files>` must print nothing, and only a file for which `git annex fsck --from <remote>` ends 0 is dropped, after your yes. Never `--force` or `rm`.
+7. With an `origin`, after your yes the branch with the links is pushed (this reaches the wiki only when it is the branch the wiki reads; otherwise that branch has to get the links first, for example by a merged pull request), and after another yes the `git-annex` branch (it shows the names of storage and buckets). Before the first push the check still reads the files as they were. Then `update`, `check` and a question show that the citations still hold.
+
+Worth knowing:
+
+- **A document that the wiki reads as an original may move into a git-annex link.** First commit the plain file in git, then move it under the same path: after the local copy is dropped, only that history can prove that the document did not change. [The table in section 2](#2-rules-when-using-together-with-gungye-wiki) says what `update`, `check` and the merge gate answer when the content is here, dropped, changed, or the history is missing. `git annex get <file>` brings the content back. Keep code and DDL that the wiki reads as normal files.
+- A file that was committed before stays in the git history after the move.
+- Without encryption (`encryption=none`) git-annex keeps the S3 keys, readable, in `.git/annex/creds/` of that clone.
+- For Confluence our connector only reads, so a person uploads the page and attachments. Register the page with `confluence-read` and cite the new place before the local file goes.
+- The skill never says that a storage is allowed in finance or another regulated field. Your company's security rules decide.
+
+**Your own storage form:** copy the blank form `agent-src/skills/move-originals/form.md` into `~/.config/gungye-wiki/storage/` (with `GUNGYE_WIKI_CONFIG_DIR`, into `storage/` inside it) and fill it in; it is offered beside the shipped ones. Write no keys or passwords in it. An update never writes there. `gye self uninstall` with `--config` or `--all` removes it with the settings folder.
+
+Tried with a local S3-compatible test server and an rclone local remote. **Not tried on real AWS, NCP, Google Drive or Confluence accounts.**

@@ -59,7 +59,7 @@ irm https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.ps1 | 
 
 ## 60 秒で開始 — 自動インストール・アップデート・クリーン削除（Claude Code · Codex · Antigravity）
 
-1 行インストールを実行すると `gye` CLI の導入と同時に、この端末で初期化済みの **Claude Code (`claude`)、Codex CLI (`codex`)、Antigravity (`agy`)** を自動検出し、**20 個のスキル・5 個のフック・サブエージェント・指示文**を一括設定します（Codex は初回に `/hooks` で 1 回許可し、各 AI ツールを再起動してください）。
+1 行インストールを実行すると `gye` CLI の導入と同時に、この端末で初期化済みの **Claude Code (`claude`)、Codex CLI (`codex`)、Antigravity (`agy`)** を自動検出し、**21 個のスキル・5 個のフック・サブエージェント・指示文**を一括設定します（Codex は初回に `/hooks` で 1 回許可し、各 AI ツールを再起動してください）。
 
 ```sh
 # macOS / Linux 自動インストール（CLI + Claude Code・Codex・Antigravity プラグイン・スキル・フック自動設定）

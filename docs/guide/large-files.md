@@ -17,7 +17,7 @@ Git 저장소에 큰 바이너리·영상·디자인 원본·데이터셋을 직
 ## 2. 궁예위키와 함께 쓸 때 꼭 지킬 규칙
 
 - **`kb/dumps/*.sql`, `kb.db*`는 절대 `git-annex`나 `Git LFS`로 감싸지 마세요.** 궁예위키는 무결성을 위해 `dumps/` 안의 심볼릭 링크를 거부합니다.
-- **DDL·코드 소스**도 심볼릭 링크는 건너뛰므로 일반 Git 파일로 두고, 영상·이미지·원본 데이터 등 **대용량 자산 폴더(`assets/` 등)**에만 `git-annex`를 적용하세요.
+- **DDL·코드 소스**는 심볼릭 링크를 건너뛰므로 일반 Git 파일로 두세요. `git-annex`는 영상·이미지·원본 데이터 같은 **큰 파일**과, 옮기고 싶은 문서에 적용합니다. 위키가 원문으로 읽는 문서는 먼저 일반 파일로 커밋한 뒤에 옮기세요.
 - 궁예위키에는 대용량 파일 자체가 아니라 요약·목적·경로·원본 링크를 담은 문서만 등록해 검색하세요. (외부 드라이브/영상 주소 링크 근거는 이슈 `#127`, 로컬 미보유 `git-annex` 포인터 감지는 이슈 `#364`에서 다룹니다.)
 - **위키가 원문으로 읽는 문서가 `git-annex` 파일일 때:** 내용이 이 컴퓨터에 있으면 읽어서 근거를 다시 확인합니다. 내용이 없으면 행은 그대로 두고, 같은 문서의 git 기록(지금 확인하는 커밋까지, 같은 경로)을 보고 아래처럼 알립니다. 파일 이름을 바꾸기 전의 기록은 따라가지 않습니다.
 
@@ -45,7 +45,9 @@ Git 저장소에 큰 바이너리·영상·디자인 원본·데이터셋을 직
 
 ```sh
 git annex init "<이 머신 이름>"
+git rm --cached assets/demo-video.mp4   # git이 이미 추적하는 파일일 때만
 git annex add assets/demo-video.mp4
+git annex lookupkey assets/demo-video.mp4   # 키가 안 나오면 멈춤
 git commit -m "chore: track demo-video.mp4 with git-annex"
 ```
 
@@ -57,7 +59,7 @@ export AWS_SECRET_ACCESS_KEY="<시크릿 키>"
 
 git annex initremote s3-assets type=S3 \
   bucket=<버킷명> \
-  region=ap-northeast-2 \
+  datacenter=ap-northeast-2 \
   fileprefix=annex/ \
   chunk=50MiB \
   encryption=none
@@ -100,17 +102,19 @@ git annex initremote gdrive-assets type=rclone \
 ### 일상 명령
 
 ```sh
+git annex lookupkey assets/demo-video.mp4            # 키가 나오고 종료코드 0이어야 git-annex 파일
 git annex copy --to <리모트> assets/demo-video.mp4   # 클라우드에 업로드
-git annex get assets/demo-video.mp4                  # 필요한 파일만 받기
-git annex whereis assets/demo-video.mp4              # 원격 사본 확인
-git annex drop assets/demo-video.mp4                 # 사본 확인 후 로컬 비우기
+git annex find --not --in <리모트> assets/demo-video.mp4   # 아무것도 안 나와야 올라간 것
+git annex fsck --from <리모트> assets/demo-video.mp4 # 올라간 사본의 내용 검사 (0이어야 함)
+git annex drop assets/demo-video.mp4                 # 위 검사를 통과한 뒤에만 로컬 비우기
+git annex get assets/demo-video.mp4                  # 필요할 때 다시 받기
 ```
 
-`git annex drop`을 실행하기 전에 반드시 `git annex whereis`로 다른 원격에 사본이 남아 있는지 확인하세요.
+`git annex drop`은 원격에 파일이 있는지만 보고 내용은 보지 않습니다. `git annex fsck --from <리모트>`가 0으로 끝나지 않으면 비우지 마세요.
 
 ### Unity 등 게임 엔진 주의사항
 
-- **`unlocked` 모드에서 `Assets/` 내부 `git annex drop` 금지:** 파일을 비우면 약 100B 포인터 텍스트로 바뀌어 Unity 임포트 오류가 납니다. 쓰지 않는 에셋은 `Assets/` 바깥 아카이브 폴더(예: `ArchiveAssets/`)로 옮긴 뒤 `git annex drop`하세요.
+- **`unlocked` 모드에서 `Assets/` 내부 `git annex drop` 금지:** 파일을 비우면 약 100B 포인터 텍스트로 바뀌어 Unity 임포트 오류가 납니다. 쓰지 않는 에셋은 `Assets/` 바깥 아카이브 폴더(예: `ArchiveAssets/`)로 옮긴 뒤, 위 「일상 명령」의 확인을 거쳐 `git annex drop`하세요.
 - **텍스트·엔진 메타 파일 제외:** `.gitattributes`에 아래 확장자를 `annex.largefiles=nothing`으로 고정해 일반 Git 추적을 유지하세요.
 
 ```gitattributes
@@ -133,3 +137,27 @@ git annex drop assets/demo-video.mp4                 # 사본 확인 후 로컬 
 4. 안내된 한 줄을 `.git/hooks/pre-push` 상단에 덧붙이세요.
 
 `push_check`와 Git 호스트별 공개 범위 설정은 [회사 환경·Git 서비스별 보안 설정](company-security.md)을 함께 보세요.
+
+## 5. 원본을 옮겨 달라고 말하기 (스킬 `move-originals`)
+
+"이 파일들 드라이브로 옮겨", "이 파일들 S3로 옮겨"처럼 말하면 스킬이 처음부터 끝까지 안내합니다. 대상은 AWS S3, NCP Object Storage, 다른 S3 호환 저장소, rclone을 쓰는 Google Drive, Confluence입니다.
+
+1. 옮길 파일을 인용하는 행과 그 파일을 링크한 문서를 먼저 보여 줍니다.
+2. 저장소를 고릅니다.
+3. git-annex를 쓰면, 사람이 터미널에서 `gye trust --kb <KB경로>`로 한 번 승인하기 전까지 `gye`가 `exit 4`로 멈춘다고 먼저 알립니다.
+4. 사용자의 파일은 쓰지 않고 새로 만든 작은 사본 하나로 먼저 해 봅니다. `annex add`, `annex lookupkey`(키가 안 나오면 멈춤), `copy --to`, `fsck --from`(0이 아니면 아무것도 비우지 않고 멈춤), `drop`, `get --from` 순서이고, 전후의 sha256이 같아야 합니다. 사본은 묻지 않고 지우지 않습니다.
+5. 나머지 파일은 git이 이미 추적하면 `git rm --cached`, 그다음 `annex add`, `annex lookupkey`, `copy --to` 순서로 올리고 링크를 커밋합니다. 중간에 끊겨도 내용은 이 컴퓨터에 남아 있으니 같은 파일부터 이어 합니다.
+6. `git annex find --not --in <리모트> <파일>`이 아무것도 안 보여야 하고, `git annex fsck --from <리모트>`가 0으로 끝난 파일만, "네"를 받은 뒤에 `git annex drop`을 합니다. `--force`와 `rm`은 쓰지 않습니다.
+7. 저장소에 `origin`이 있으면 "네"를 받고 링크가 든 브랜치를 push하고(이 브랜치가 위키가 읽는 브랜치일 때만 위키에 반영됩니다. 아니면 예를 들어 pull request를 합쳐 그 브랜치에 링크가 먼저 들어가야 합니다), 다시 "네"를 받고 `git-annex` 브랜치(저장소와 버킷 이름이 보입니다)를 push합니다. 첫 push 전에는 검사가 옮기기 전 파일을 읽습니다. 그다음 `update`, `check`, 질문으로 인용이 그대로인지 확인합니다.
+
+알아 둘 것:
+
+- **위키가 원본으로 읽는 문서도 git-annex 링크로 옮길 수 있습니다.** 먼저 일반 파일 그대로 git에 커밋한 뒤, 같은 경로에서 옮기세요. 로컬 사본을 비운 뒤에는 그 기록으로만 문서가 바뀌지 않았음을 확인할 수 있습니다. 내용이 있을 때, 비웠을 때, 바뀌었을 때, 기록이 없을 때 `update`·`check`·병합 검사가 어떻게 답하는지는 [2장의 표](#2-궁예위키와-함께-쓸-때-꼭-지킬-규칙)에 있습니다. 내용은 `git annex get <파일>`로 되가져옵니다. 위키가 읽는 코드와 DDL은 일반 파일로 두세요.
+- 이미 커밋한 파일은 옮겨도 git 이력에 남습니다.
+- 암호화를 끄면(`encryption=none`) git-annex는 S3 키를 그 복제본의 `.git/annex/creds/`에 읽을 수 있는 형태로 보관합니다.
+- Confluence는 우리 커넥터가 읽기 전용이라 페이지와 첨부를 사람이 올립니다. 올린 페이지를 `confluence-read`로 등록하고 근거를 새 위치로 다시 건 뒤에 로컬 파일을 치웁니다.
+- 저장소를 금융 등 규제 분야에서 써도 되는지는 스킬이 판단하지 않습니다. 회사 보안 규정을 따르세요.
+
+**내 저장소 양식:** 스킬 폴더의 빈 양식 `agent-src/skills/move-originals/form.md`를 `~/.config/gungye-wiki/storage/`(`GUNGYE_WIKI_CONFIG_DIR`을 쓰면 그 안의 `storage/`)에 복사해 채우면 기본 양식과 함께 제시됩니다. 키·비밀번호는 적지 않습니다. 업데이트는 이 폴더에 쓰지 않습니다. `gye self uninstall`을 `--config`나 `--all`로 실행하면 설정 폴더와 함께 지워집니다.
+
+로컬 S3 호환 시험 서버와 rclone 로컬 리모트로 시험했습니다. **실제 AWS, NCP, Google Drive, Confluence 계정에서는 시험하지 않았습니다.**

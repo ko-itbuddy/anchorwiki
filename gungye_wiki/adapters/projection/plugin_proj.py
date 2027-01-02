@@ -53,6 +53,10 @@ CLONE_ONLY = {
     "skills/ask/skill.src.md": (("   To try it: `examples/shop/kb`, `examples/town-library/kb`.\n", ""),),
     "skills/map/skill.src.md": (("the command needs `--extra map`", "`gye install parsers` shows what it would fetch; add `--yes` once the user agrees"),),
     # Without --dest a pack lands in the folder of the plugin, which the next update of the plugin takes away.
+    "skills/move-originals/skill.src.md": (
+        ("stand in `docs/guide/large-files.md`.", "stand in `<folder of this SKILL.md>/../../docs/guide/large-files.md`."),
+        ("| Storage | Page in `agent-src/skills/move-originals/` |", "| Storage | Page in `<folder of this SKILL.md>/../../agent-src/skills/move-originals/` |"),
+    ),
     "skills/new-pack/skill.src.md": (
         ("scripts/pack.py new <name>`", "scripts/pack.py new <name> --dest <folder of the user>/<name>`"),
         ("scripts/pack.py lint packs/<name>`", "scripts/pack.py lint <folder of the user>/<name>`"),

@@ -20,7 +20,7 @@
 | Antigravity (`agy`) | clone: `.agents/` · 플러그인 `.antigravity-plugin/plugin.json` |
 | Gemini CLI | clone: `GEMINI.md` · `.gemini/` · 플러그인 `gemini-extension.json` |
 
-clone 한 폴더에서는 `uv run scripts/project.py`를 한 번 실행하면 공용 스킬 20개와 `contribute`가 로컬에 설치되어 플러그인 없이도 보입니다(관리자 스킬 6개까지 설치하려면 `--maintainer`, 로컬 스킬 사본은 Git이 추적하지 않습니다).
+clone 한 폴더에서는 `uv run scripts/project.py`를 한 번 실행하면 공용 스킬 21개와 `contribute`가 로컬에 설치되어 플러그인 없이도 보입니다(관리자 스킬 6개까지 설치하려면 `--maintainer`, 로컬 스킬 사본은 Git이 추적하지 않습니다).
 
 ### 스킬 출처와 설치 상태 확인
 
@@ -35,7 +35,7 @@ clone 한 폴더에서는 `uv run scripts/project.py`를 한 번 실행하면 �
 
 플러그인에는 프로그램, 스킬, 보호 장치가 모두 들어 있어서 저장소를 따로 clone 하지 않아도 됩니다. 설치하면 어느 폴더에서나 평소 말로 물어볼 수 있습니다. Git과 uv는 있어야 합니다. uv가 없으면 Python 3.11 이상으로 실행합니다. 필요한 패키지가 없으면 멈추고 설치하는 명령(`gye install parsers --yes`)을 알려 줍니다.
 
-가장 빠른 방법은 OS별 한 줄 자동 설치입니다. `gye` CLI 설치와 동시에 감지된 **Claude Code(`claude`), Codex CLI(`codex`), Antigravity(`agy`), 기존 로컬 Gemini CLI 확장**의 플러그인·스킬 20개·훅 5개·서브에이전트·지시문을 한 번에 설정합니다.
+가장 빠른 방법은 OS별 한 줄 자동 설치입니다. `gye` CLI 설치와 동시에 감지된 **Claude Code(`claude`), Codex CLI(`codex`), Antigravity(`agy`), 기존 로컬 Gemini CLI 확장**의 플러그인·스킬 21개·훅 5개·서브에이전트·지시문을 한 번에 설정합니다.
 
 ```bash
 # macOS · Linux 자동 설치
@@ -86,7 +86,7 @@ gemini extensions install <폴더>
 - 에이전트가 `trust`를 직접 실행하라고 하면, 에이전트가 보여 준 명령을 터미널 창에 붙여 넣으세요. 허락은 사람만 합니다.
 - 처음 쓸 때 필요한 패키지(약 5 MB)를 한 번 내려받습니다. 에이전트가 먼저 물어봅니다.
 - 플러그인을 지우거나 `gye self uninstall`로 깔끔하게 제거해도 위키(KB)·작업 일지(`@work`)·GitHub 저장소 자료는 절대 지워지지 않습니다.
-- Claude Code, Codex CLI, Antigravity, Gemini CLI 네 도구 모두 플러그인 설치·동기화(`gye self plugins`)와 20개 스킬·5개 훅(`SessionStart` 연결 배너, `activity.py` 작업·소요 시간 표시, 스킬·교훈 힌트, 가드, `pre-push` 검사), 그리고 `gye self uninstall` 정리를 검증했습니다. Codex·Gemini CLI는 번들 스테이징 실패 시 fail-closed로 중단하고, 로컬 Gemini 확장은 디렉터리 원자적 교체로 갱신합니다.
+- Claude Code, Codex CLI, Antigravity, Gemini CLI 네 도구 모두 플러그인 설치·동기화(`gye self plugins`)와 21개 스킬·5개 훅(`SessionStart` 연결 배너, `activity.py` 작업·소요 시간 표시, 스킬·교훈 힌트, 가드, `pre-push` 검사), 그리고 `gye self uninstall` 정리를 검증했습니다. Codex·Gemini CLI는 번들 스테이징 실패 시 fail-closed로 중단하고, 로컬 Gemini 확장은 디렉터리 원자적 교체로 갱신합니다.
 
 ## 다른 도구 연결하기
 

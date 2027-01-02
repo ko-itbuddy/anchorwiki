@@ -4,7 +4,7 @@
 
 사용자는 `main`에서 `git pull`을 받고, 플러그인도 `main`에서 설치됩니다. 작업은 버전마다 하나씩 있는 `release/X.Y.Z`에 모으고 **`main`은 버전을 낼 때만 옮깁니다.** 그래서 사용자는 전체 검사를 통과한 버전만 받습니다. 어느 운영체제에서 통과해야 하는지는 [3단계](#3-같은-커밋을-linux와-windows에서도-검사하기)에 있습니다.
 
-새 클론에서 `uv run scripts/project.py`를 실행하면 공용 스킬 20개와 `contribute`를 로컬에 설치합니다. 관리자 스킬 6개도 쓰려면 `uv run scripts/project.py --maintainer`를 실행하세요. 기본 명령을 다시 실행하면 수정하지 않은 관리자 스킬 사본을 지웁니다. Git은 로컬 스킬을 추적하지 않습니다.
+새 클론에서 `uv run scripts/project.py`를 실행하면 공용 스킬 21개와 `contribute`를 로컬에 설치합니다. 관리자 스킬 6개도 쓰려면 `uv run scripts/project.py --maintainer`를 실행하세요. 기본 명령을 다시 실행하면 수정하지 않은 관리자 스킬 사본을 지웁니다. Git은 로컬 스킬을 추적하지 않습니다.
 
 ## 누가 하나
 
