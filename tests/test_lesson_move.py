@@ -16,11 +16,13 @@ import tests  # noqa: F401
 from tests import test_lesson_hooks as base
 
 from gungye_wiki.adapters.lesson_move_store import LocalLessonMoveStore
+from gungye_wiki.adapters.program import SHIM_MARK, log_command, starter
+from gungye_wiki.adapters.system.kind import windows_shells
 from gungye_wiki.application.lesson_move_uc import LessonMoves
 from gungye_wiki.domain.lesson_files import new_lesson, read_lessons
 from gungye_wiki.domain.lesson_move import MOVE_AT_ONCE, MOVE_PAST, MOVE_TELLINGS
 
-COMMAND = "gye log lessons --to-move"
+COMMAND = "lessons --to-move"  # behind the program that the next test names
 FILLER = "The same kind of reason is repeated so that a few dozen lessons weigh as much as hundreds of short ones. " * 2
 
 
@@ -54,6 +56,30 @@ class TestMovingLessons(unittest.TestCase):
 
     def _batch(self) -> list[str]:
         return [one.id for one, _ in self.moves.to_move(str(self.project), date.today())[0]]
+
+    def test_the_program_that_is_named_is_one_that_knows_the_command(self) -> None:
+        def copy(relative: str, version: str, clone: bool = False) -> Path:
+            root = self.home / relative
+            for file, text in (("gungye_wiki/__init__.py", f'__version__ = "{version}"\n'), ("scripts/gye.py", "")):
+                (root / file).parent.mkdir(parents=True, exist_ok=True)
+                (root / file).write_text(text, encoding="utf-8")
+            if clone:
+                (root / ".git").mkdir()
+            return root
+
+        with mock.patch.object(Path, "home", return_value=self.home):
+            clone = copy("clone", "0.10.3", clone=True)
+            self.assertEqual(log_command(clone, str(clone)), "uv run scripts/log.py")
+            self.assertEqual(log_command(clone, str(self.project)), f"{starter(clone)} log")
+            plugin = copy(".claude/plugins/cache/market/gungye-wiki/0.10.3", "0.10.3")
+            self.assertEqual(log_command(plugin, str(self.project), self.home), "gye log")
+            shim = self.home / ".local" / "bin" / ("gye.cmd" if windows_shells() else "gye")
+            shim.parent.mkdir(parents=True)
+            for installed, expected in (("0.10.2", f"{starter(plugin)} log"), ("0.9.9", f"{starter(plugin)} log"),
+                                        ("0.10.3", "gye log"), ("0.11.0", "gye log")):
+                with self.subTest(gye=installed):
+                    shim.write_text(f'# {SHIM_MARK}\nexec uv run --project "{copy("gye-" + installed, installed)}" gye.py "$@"\n', encoding="utf-8")
+                    self.assertEqual(log_command(plugin, str(self.project), self.home), expected)
 
     def test_nothing_is_said_below_the_limit(self) -> None:
         few = self._write_lessons(20)

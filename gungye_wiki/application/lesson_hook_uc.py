@@ -34,6 +34,7 @@ class LessonHookStore(Protocol):
     def claim(self, ids: Sequence[str], today: date, session_id: str, helper: str) -> set[str]: ...
     def held(self, lessons: Sequence[Lesson], agent: str, cwd: str) -> Mapping[str, Sequence[Holding]]: ...
     def told(self, mark: str, today: date) -> int: ...
+    def log_command(self, cwd: str) -> str: ...
     def clear(self, session_id: str) -> None: ...
     def shell_paths(self, text: str) -> Iterator[str]: ...
 
@@ -111,11 +112,11 @@ class LessonHooks:
             return ""
         lessons = self.store.read(cwd)
         block = self._shown_block(lessons, prompt, (), REQUEST, cwd, session_id, agent, helper)
-        return "\n\n".join(filter(None, (block, "" if helper else self._move_notice(lessons, session_id))))
+        return "\n\n".join(filter(None, (block, "" if helper else self._move_notice(lessons, cwd, session_id))))
 
-    def _move_notice(self, lessons: Sequence[Lesson], session_id: str) -> str:
+    def _move_notice(self, lessons: Sequence[Lesson], cwd: str, session_id: str) -> str:
         """Once in a conversation, and in none after `MOVE_TELLINGS` of them were told with not one more lesson marked."""
-        line = move_line(lessons)
+        line = move_line(lessons, lambda: self.store.log_command(cwd))
         conversation = self._conversation(session_id) if line else ""
         if not conversation:
             return ""

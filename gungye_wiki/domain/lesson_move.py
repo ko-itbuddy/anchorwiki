@@ -6,7 +6,7 @@ skill has the lesson. A hook loads this module: it needs the standard library an
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from gungye_wiki.domain.lesson_files import Lesson, lesson_id
 from gungye_wiki.domain.lesson_page import as_it_stands, many, original
@@ -22,14 +22,14 @@ def waiting(lessons: Sequence[Lesson]) -> list[Lesson]:
     return list({one.id: one for one in lessons if not (one.held_by or one.overruled_by or one.proposes)}.values())
 
 
-def move_line(lessons: Sequence[Lesson]) -> str:
-    """"" while they are few enough."""
+def move_line(lessons: Sequence[Lesson], log: Callable[[], str]) -> str:
+    """"" while they are few enough. `log`: how the work log is called where this is read; asked only when there is something to say."""
     rest = waiting(lessons)
     letters = sum(len(one.raw) for one in rest)
     if letters <= MOVE_PAST:
         return ""
     return (f"Gungye Wiki: {len(rest)} lessons ({letters} letters) are in no skill. After the user's present request is done, move a batch: "
-            "gye log lessons --to-move")
+            f"{log()} lessons --to-move")
 
 
 def told_mark(lessons: Sequence[Lesson]) -> str:
@@ -42,17 +42,17 @@ _STEPS = """For each of them:
 1. Choose the skill or rule that it belongs to and open its source, not an installed plugin, a cache or a generated copy. Where there is only such a copy, leave the lesson.
 2. Write there what still holds, as a rule, with <!-- lesson:ID --> behind it. Never copy the `because` line, and no name, path or data of a project.
 3. Take out an instruction that the lesson made outdated only in a file that git keeps and that has no change of its own; elsewhere say so and leave it.
-4. Then: gye log lessons --moved ID[,ID] SKILL
+4. Then: {log} lessons --moved ID[,ID] SKILL
 Do not commit or push: the changes stay in the work folder for the user."""
 _PRIVATE = "  private: git does not keep this file. Into a skill that git keeps goes only a rule that says nothing of the project."
 
 
-def move_page(batch: Sequence[tuple[Lesson, bool]], in_all: int) -> str:
-    """The lessons of one batch, each with whether its file is private, and what to do with them."""
+def move_page(batch: Sequence[tuple[Lesson, bool]], in_all: int, log: str) -> str:
+    """The lessons of one batch, each with whether its file is private, and what to do with them. `log`: how the work log is called."""
     if not batch:
         return "no lesson waits to be moved into a skill"
     blocks = [f"{one.raw}\n{original(f'{one.place}:{one.line}', one.id)}" + (f"\n{_PRIVATE}" if private else "") for one, private in batch]
-    head = f"{len(batch)} of {many(in_all, 'lesson')} in no skill, those that were listed longest ago first. {_STEPS}"
+    head = f"{len(batch)} of {many(in_all, 'lesson')} in no skill, those that were listed longest ago first. {_STEPS.format(log=log)}"
     return as_it_stands("\n\n".join((head, *blocks)))
 
 

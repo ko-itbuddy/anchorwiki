@@ -223,6 +223,24 @@ def program_line(root: Path) -> str:
     return f"Gungye Wiki {__version__} ({f'copy at {root.resolve()}' if kind == 'copy' else kind})"
 
 
+def log_command(root: Path, folder: str, home: Path | None = None) -> str:
+    """How the work log is called in `folder` so that a copy no older than the one at `root` answers: a text of this copy may name what an older
+    one does not know. Read from files alone, for a hook.
+    """
+    if kind_of(root) == "clone":
+        return "uv run scripts/log.py" if Path(folder).resolve() == root.resolve() else f"{starter(root)} log"
+    other = shim_target((home or Path.home()) / ".local" / "bin" / ("gye.cmd" if windows_shells() else "gye"))
+    if other and _numbers(version_in(Path(other))) < _numbers(version_in(root)):
+        return f"{starter(root)} log"
+    return "gye log"
+
+
+def _numbers(version: str) -> tuple[int, ...]:
+    """`0.10.3` as (0, 10, 3); nothing for a version that cannot be read, which counts as the oldest."""
+    parts = version.split(".")
+    return tuple(map(int, parts)) if all(part.isdecimal() for part in parts) else ()
+
+
 def version_in(root: Path) -> str:
     """The version of the Gungye Wiki in a folder, read and not run; "" when there is none."""
     return _version_in(root, "gungye_wiki", "gye.py")

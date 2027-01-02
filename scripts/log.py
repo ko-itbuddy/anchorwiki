@@ -53,7 +53,7 @@ from gungye_wiki.adapters.lesson_move_store import LocalLessonMoveStore  # noqa:
 from gungye_wiki.adapters.log_rows import LogRows, keep_seen, lessons_read, not_seen, states  # noqa: E402
 from gungye_wiki.adapters.own_log import ApartLog, OwnRepo, Remotes, is_below, read_own_log, remotes_around, write_own_log  # noqa: E402
 from gungye_wiki.adapters.peers import read_identity, read_list  # noqa: E402
-from gungye_wiki.adapters.program import as_commands_for  # noqa: E402
+from gungye_wiki.adapters.program import as_commands_for, log_command  # noqa: E402
 from gungye_wiki.adapters.system.kind import windows_paths  # noqa: E402
 from gungye_wiki.adapters.system.owner import files_have_owners  # noqa: E402
 from gungye_wiki.adapters.vcs.git_facts import forget  # noqa: E402
@@ -1404,7 +1404,7 @@ def _add_files(ctx: KBContext, sources: list[dict[str, Any]], args: argparse.Nam
 def _move_lessons(args: argparse.Namespace, now: date) -> int:
     moves = LessonMoves(LocalLessonMoveStore())
     if args.to_move:
-        print(move_page(*moves.to_move(os.getcwd(), now)))
+        print(move_page(*moves.to_move(os.getcwd(), now), log_command(ROOT, os.getcwd())))
         return 0
     ids, skill = _comma(args.moved[0]), args.moved[1]
     results = moves.moved(ids, skill, os.getcwd())
