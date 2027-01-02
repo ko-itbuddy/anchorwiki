@@ -36,13 +36,13 @@ if not defined python if defined uv "%uv%" python install 3.13 >nul 2>nul && cal
 popd
 if not defined python goto :missing_python
 if defined GUNGYE_WIKI_SAY_PYTHON goto :say_python
-"%python%" %version% -I -X utf8 "%~dp0gye.py" %*
+"%python%" %version% -I -X utf8 "%~dp0gye.py" --gye-cmd %* & call exit /b %%errorlevel%%
+rem One line, because an update replaces this file while it runs and cmd.exe reads on at the same byte of the new one; the spare line below runs only when an odd quote in the arguments handed the rest of this line to Python.
 exit /b %errorlevel%
 
 :say_python
 rem For gye.ps1, which passes the user's arguments itself: the Python found and the PATH kept, said by that Python.
-"%python%" %version% -I -X utf8 -c "import os, sys; print(sys.executable); print(os.environ['PATH'])"
-exit /b %errorlevel%
+"%python%" %version% -I -X utf8 -c "import os, sys; print(sys.executable); print(os.environ['PATH'])" & call exit /b %%errorlevel%%
 
 :find_uv_python
 rem Let the child expand the executable path once. No user arguments enter this command.

@@ -40,12 +40,37 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
+_MARKS = ("--gye-cmd", "--gye-windows-shim")  # the first argument of the call line in gye.cmd and in the installed file
+_TAIL = ("&", "call", "exit", "/b", "%errorlevel%")
+
+
+def _from_launcher(args: list[str]) -> tuple[str, list[str]]:
+    """The mark of gye.cmd and the user's arguments. An odd quote in them makes cmd.exe hand the rest of the call line
+    to Python too: as words of their own, or as the end of the last argument."""
+    if not args or args[0] not in _MARKS:
+        return "", args
+    mark, args = args[0], args[1:]
+    joined = " " + " ".join(_TAIL)
+    if args[-len(_TAIL) :] == list(_TAIL):
+        args = args[: -len(_TAIL)]
+    elif args and args[-1].endswith(joined):
+        args = [*args[:-1], args[-1].removesuffix(joined)]
+    return mark, args
+
+
 def _set_bytecode_cache() -> None:
     if sys.argv[1:2] == ["setup"]:
         sys.dont_write_bytecode = True  # setup checks the home before it writes there
         return
     cache = os.environ.get("GUNGYE_WIKI_CACHE_DIR") or Path.home() / ".cache" / "gungye-wiki"
     sys.pycache_prefix = os.path.join(cache, "pycache")
+
+
+if __name__ == "__main__" and os.name == "nt":
+    # Before anything looks at the command. The installed file's mark stays for the start below, as it was.
+    _mark, _rest = _from_launcher(sys.argv[1:])
+    if _mark:
+        sys.argv[1:] = _rest if _mark == "--gye-cmd" else [_mark, *_rest]
 
 
 if __name__ == "__main__":
@@ -103,7 +128,7 @@ def _shim_text(windows: bool) -> str:
         # Use the same bootstrap as the archive, with one batch-to-native argv handoff.
         launcher = (ROOT / "scripts" / "gye.cmd").read_text(encoding="utf-8")
         target = str(script).replace("%", "%%")
-        launcher = launcher.replace('"%~dp0gye.py"', f'"{target}" --gye-windows-shim')
+        launcher = launcher.replace('"%~dp0gye.py" --gye-cmd', f'"{target}" --gye-windows-shim')
         # The project marker is also read by shim_target.
         header = f'@rem {first} --project "{ROOT}"'
         return "\n".join((header, launcher)).replace("\n", "\r\n")
