@@ -31,9 +31,9 @@ class LocalLessonMoveStore(LocalLessonHookStore):
         file = Path(place).resolve()
         return bool(ask_clone(str(file.parent), "ls-files", "-z", "--", file.name))
 
-    def source_texts(self, name: str, cwd: str) -> list[str]:
+    def sources(self, name: str, cwd: str) -> list[tuple[str, str]]:
         """Without the copies that git ignores: a program made them, and the next time it writes over them."""
-        return [text for file, text in source_files(name, Path(cwd)) if not _ignored(file)]
+        return [(str(file), text) for file, text in source_files(name, Path(cwd)) if not _ignored(file)]
 
     def change(self, place: str, change: Callable[[bytes], bytes]) -> None:
         file = Path(place)

@@ -127,6 +127,82 @@ class TestMovingLessons(unittest.TestCase):
         self.assertEqual(len(changed), 1, changed)
         self.assertNotIn(one, self._batch())
 
+    def _refused(self, one: str) -> bool:
+        before = self.source.read_bytes()
+        why = self.moves.moved([one], "refunds", str(self.project))[0][1]
+        kept = self.source.read_bytes() == before
+        self.source.write_bytes(before)
+        return bool(why) and kept
+
+    def test_no_place_where_an_ai_program_installs_copies_is_a_source(self) -> None:
+        one = self.lessons[0].id
+        homes = {"CLAUDE_CONFIG_DIR": str(self.home / "claude-home"), "CODEX_HOME": str(self.home / "codex-home"),
+                 "GEMINI_CLI_HOME": str(self.home / "gemini-home")}
+        places = (
+            ".claude/plugins/cache/market/money/1.0.0", ".claude/plugins/marketplaces/market", ".claude/plugins/synced/money",
+            ".claude/skills/synced", ".claude/skills/.trash", ".codex/plugins/cache/market/money/1.0.0", ".codex/skills/.system",
+            ".codex/.tmp/marketplaces/market", ".codex/vendor_imports/skills", ".gemini/extensions/shop/skills",
+            ".gemini/config/plugins/shop/skills", ".gemini/antigravity-cli/builtin/skills", ".gemini/antigravity/builtin/skills",
+            ".gemini/antigravity-cli/plugins/shop/skills", "cache/plugin-bundle/gungye-wiki-plugin/skills",
+            "project/.gemini/extensions/shop/skills", "claude-home/plugins/cache/market/money/1.0.0", "codex-home/skills/.system",
+            "gemini-home/.gemini/extensions/shop/skills",
+        )
+        link = self.home / ".claude" / "skills" / "refunds"
+        with mock.patch.dict(os.environ, homes):
+            for place in places:
+                with self.subTest(place=place):
+                    copy = self._skill([one], f"{place}/refunds/SKILL.md")
+                    self.assertTrue(self._refused(one))
+                    link.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        link.symlink_to(copy.parent, target_is_directory=True)
+                    except OSError:
+                        pass  # a computer that makes no links: the place itself was tried
+                    else:
+                        self.assertTrue(self._refused(one), "by a link into it")
+                        link.unlink()
+                    copy.unlink()
+
+    def test_a_linked_plugins_folder_stays_installed_and_a_linked_extension_counts_as_its_source(self) -> None:
+        one = self.lessons[0].id
+        elsewhere = self._skill([one], "disk/cache/market/money/1.0.0/skills/refunds/SKILL.md")
+        plugins = self.home / ".claude" / "plugins"
+        plugins.parent.mkdir(parents=True)
+        try:
+            plugins.symlink_to(self.home / "disk", target_is_directory=True)
+        except OSError:
+            self.skipTest("this computer makes no links")
+        self.assertTrue(self._refused(one))
+        elsewhere.unlink()
+        developed = self._skill([one], "work/shop-extension/skills/refunds/SKILL.md")
+        extension = self.home / ".gemini" / "extensions" / "shop"
+        extension.parent.mkdir(parents=True)
+        extension.symlink_to(developed.parents[2], target_is_directory=True)
+        self.assertEqual(self.moves.moved([one], "refunds", str(self.project)), [(one, "")])
+
+    def test_what_a_person_writes_beside_the_installed_places_is_a_source(self) -> None:
+        for number, place in enumerate((".gemini/config/skills", ".gemini/antigravity-cli/skills", ".codex/skills", ".agents/skills")):
+            with self.subTest(place=place):
+                one = self.lessons[number].id
+                written = self._skill([one], f"{place}/refunds/SKILL.md")
+                self.assertEqual(self.moves.moved([one], "refunds", str(self.project)), [(one, "")])
+                written.unlink()
+
+    def test_a_skill_built_from_a_source_in_the_project_is_marked_only_there(self) -> None:
+        one = self.lessons[0].id
+        self._skill([], "project/agent-src/skills/refunds/skill.src.md")
+        built = self._skill([one], "project/skills/refunds/SKILL.md")
+        self.assertTrue(self._refused(one))
+        built.unlink()
+        self._skill([one], "project/agent-src/skills/refunds/skill.src.md")
+        self.assertEqual(self.moves.moved([one], "refunds", str(self.project)), [(one, "")])
+
+    def test_a_mark_that_is_not_found_names_the_files_that_were_looked_in(self) -> None:
+        shared = self._skill([])
+        self._skill([self.lessons[0].id], "project/.claude/skills/refunds/SKILL.md")
+        why = self.moves.moved([self.lessons[0].id], "refunds", str(self.project))[0][1]
+        self.assertIn(str(shared), why)
+
     def test_a_mark_in_a_rule_that_is_linked_counts_at_its_source(self) -> None:
         one = self.lessons[0].id
         source = self._skill([one], "shared/rules/refunds.md")
