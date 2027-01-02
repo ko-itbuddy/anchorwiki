@@ -96,7 +96,7 @@ class _Reading:
     def cut_code(self, contents: Mapping[str, bytes], absent: str) -> None:
         """The lines of each passage from the content that it was cut from. No parser is asked: the lines are in the row."""
         for file, of_file in self.by_file("path").items():
-            if part := closed_name(file):
+            if part := closed_name(file, self.at.src.opens_by_name):
                 self.missed(of_file, closed_because(part))
                 continue
             for blob in dict.fromkeys(map(_blob, of_file)):
@@ -112,7 +112,7 @@ class _Reading:
         """Each document as it is now, cut as at the first reading. For what is not in it any more, the versions that git has of it."""
         strategies: dict[str, str] = {}
         for file, rows in self.by_file(FILE_IN[self.at.kind]).items():
-            if part := closed_name(file):
+            if part := closed_name(file, self.at.src.opens_by_name):
                 self.missed(rows, closed_because(part))
                 continue
             if (strategy := self.strategy(file)) is None:

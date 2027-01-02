@@ -71,6 +71,10 @@ _TRUST = "what a knowledge base may read on this computer is accepted by a perso
 _FILE_REVIEWS = "--with-reviews confirms rows on the word of a file: ask the user to run this command in their own terminal window"
 _PERSON = "--by-person records a person's verdict: ask the user to run this command in their own terminal window"
 _PUBLIC = "only a person declares a knowledge base public, because it cannot be taken back: ask the user to run the command in their own terminal window. For a private one write the word private itself"
+_DEFERRED = (
+    "only a person says in kb.toml why nothing is confirmed ([check] defer_promotion) or which source opens files by such names "
+    "([[open_by_name]]); ask the user to write, change or take out those lines themselves"
+)
 _WRITE_IT_OUT = (
     "what a variable says cannot be told here, and it may declare a knowledge base public, which only a person does: write the arguments out "
     "in the command itself, without $"
@@ -166,7 +170,7 @@ def _by_hand(path: str, cwd: str, whole: bool = False) -> str | None:
                 return _LOG_BY_HAND.format(place)
         if whole and _is_ours(place):
             return _BY_HAND.format(place, place) + "; to take a whole knowledge base away, let the user do it"
-        name = place.name.lower()
+        name = bounds.plain_name(place.name)
         if name in _OUR_NAMES or name in _LISTS and any("gungye-wiki" in part.lower() for part in place.parts[-3:-1]):
             return _CHOSEN.format(place)
         for own in _both_ways(str(_settings_dir()), cwd):
@@ -222,7 +226,8 @@ def _text(path: Path) -> str:
 
 def _is_push_hook(path: str, cwd: str) -> bool:
     place = _both_ways(path, cwd)[0]
-    return place.name in ("pre-push", "gungye-wiki-pre-push") and _PUSH_CHECK in _text(place)
+    name = bounds.plain_name(place.name)
+    return name in ("pre-push", "gungye-wiki-pre-push") and _PUSH_CHECK in _text(place.with_name(name))
 
 
 def _push_is_checked(cwd: str) -> bool:
@@ -587,6 +592,14 @@ _PLACES = ("path", "literalpath", "lp", "pspath", "filepath", "outfile")
 _OF_FILES = re.compile(r"\[(?:System\.)?IO\.(?:File|Directory)\]::(\w+)", re.IGNORECASE)
 
 
+def _same_place(folder: Path, expected: Path) -> bool:
+    """Whether the disk takes both for one folder; by the text where one of them is not there."""
+    try:
+        return os.path.samefile(folder, expected)
+    except OSError:
+        return folder.name == expected.name
+
+
 class _Shell:
     """Follows a shell text as far as it can be told: the folder it is in, and variables that it sets.
 
@@ -766,12 +779,23 @@ class _Shell:
             if _is_push_hook(path, self.cwd):
                 return _PUSH
             place = _both_ways(path, self.cwd)[-1]
-            if place.name == "kb.toml" and _is_ours(place.parent) and not _is_public(before := _text(place)):
+            if bounds.is_kb_toml(place.name) and _is_ours(place.parent):
+                before = _text(place.with_name("kb.toml"))
+                public = _is_public(before)
+                if not public and _SAYS_PUBLIC.search(text):
+                    return _PUBLIC
+                if any(word in text for word in _PERSONS):
+                    return _DEFERRED
+                if public and _persons_say(before) is None:
+                    continue  # nothing of it is left for a person to say
                 try:
-                    if _SAYS_PUBLIC.search(text) or _is_public(_substituted(name, rest, text, before)):
-                        return _PUBLIC
+                    after = substituted(name, rest, text, before)
                 except bounds.TooMuch:
                     return _TOO_MUCH
+                if not public and _is_public(after):
+                    return _PUBLIC
+                if _persons_say(after) != _persons_say(before):
+                    return _DEFERRED
         opened = [*command.reads, *(self._read(name, rest) if name in _READERS else plain[:-1] if name in ("cp", "mv") else self._handed_on(name, rest))]
         return next((why for path in self.files(opened) if (why := _keys(path, self.cwd))), None)
 
@@ -1090,9 +1114,10 @@ class _Shell:
 
     @staticmethod
     def _named(script: Path, given: list[str]) -> tuple[str, list[str]] | None:
-        if script.parent.name != "scripts" or not (script.parent.parent / "gungye_wiki" / "__init__.py").is_file():
+        root = script.parent.parent
+        if not (root / "gungye_wiki" / "__init__.py").is_file() or not _same_place(script.parent, root / "scripts"):
             return None
-        stem = script.stem.lower() if _WINDOWS else script.stem  # Windows starts `GYE.PS1` as well
+        stem = Path(bounds.plain_name(script.name)).stem
         if stem == "gye":  # gye.py, and the files beside it that start it
             return (given[0], given[1:]) if given else None
         return stem, given
@@ -1184,7 +1209,7 @@ def _parameters(words: list[str]) -> tuple[dict[str, list[str]], list[str]]:
 
 
 def _name(word: str) -> str:
-    return re.sub(r"\.(?:exe|cmd)$", "", word.replace("\\", "/").rsplit("/", 1)[-1])
+    return re.sub(r"\.cmd$", "", bounds.program_name(word.replace("\\", "/").rsplit("/", 1)[-1]))
 
 
 def _option(given: list[str], option: str, shortest: int) -> list[str]:
@@ -1268,6 +1293,23 @@ def _declares(text: str) -> bool:
     return any(_SAYS_PUBLIC.search(line.partition("#")[0]) for line in text.splitlines())
 
 
+_PERSONS = ("defer_promotion", "open_by_name")  # of a kb.toml: the first takes a failure of C9 away, the second opens files
+
+
+def _persons_say(text: str) -> object:
+    """What this kb.toml says that only a person may, to compare what a write leaves with what stood there."""
+    try:
+        import tomllib  # from Python 3.11 on
+
+        table = tomllib.loads(text)
+    except (ImportError, ValueError, RecursionError):
+        lines = [line.strip() for line in text.splitlines() if line.partition("#")[0].strip()]
+        return lines if any(word in line for line in lines for word in _PERSONS) else None
+    check = table.get("check")
+    said = (check.get("defer_promotion") if isinstance(check, dict) else None, table.get("open_by_name"))
+    return None if said == (None, None) else said
+
+
 def _is_public(text: str) -> bool:
     """Whether a kb.toml with this text declares its knowledge base public."""
     try:
@@ -1286,7 +1328,7 @@ _REPLACE = re.compile(r"""(-[ic]?replace|\.Replace)\s*\(?\s*(['"])(.*?)\2\s*,\s*
 _MOST_READ = 10_000  # signs of a command that changes a kb.toml
 
 
-def _substituted(name: str, words: list[str], text: str, before: str) -> str:
+def substituted(name: str, words: list[str], text: str, before: str) -> str:
     """The file after every `s/old/new/` of sed or perl and every `-replace 'old', 'new'` of PowerShell, whatever lines they are for."""
     if sum(map(len, words)) > _MOST_READ or len(text) > _MOST_READ and re.search(r"replace", text, re.IGNORECASE):
         raise bounds.TooMuch
@@ -1318,19 +1360,26 @@ def _edited(given: dict[str, Any], before: str) -> str | None:
     return before
 
 
-def _written(path: str, cwd: str, added: str, given: dict[str, Any] | None = None) -> str | None:
-    """`added`: the text that comes into the file; `given`: what the tool was told, when the whole file can be told from it."""
+def _written(path: str, cwd: str, added: str, given: dict[str, Any] | None = None, taken: str = "") -> str | None:
+    """`added`: the text that comes into the file; `given`: what the tool was told, when the whole file can be told from it;
+    `taken`: the text that a patch takes out."""
     if why := _by_hand(path, cwd):
         return why
     if _is_push_hook(path, cwd):
         return _PUSH
     place = _both_ways(path, cwd)[-1]
-    if place.name == "kb.toml" and not _is_public(before := _text(place)):
+    if bounds.is_kb_toml(place.name):
+        before = _text(place.with_name("kb.toml"))
         try:
             ways = [_edited(given, before), *bounds.readings(given, before)] if given else [None]
         except bounds.TooMuch:
             return _TOO_MUCH
-        if any(_declares(added) if after is None else _is_public(after) for after in ways):  # one bad way is enough
+        # Of an entry of [[open_by_name]], or a value on several lines, a patch names no key: such a patch is not let through there.
+        unsure = any(word in added + taken for word in _PERSONS) or _persons_say(before) is not None and (
+            "open_by_name" in before or '"""' in before or "'''" in before)
+        if any(unsure if after is None else _persons_say(after) != _persons_say(before) for after in ways):
+            return _DEFERRED
+        if not _is_public(before) and any(_declares(added) if after is None else _is_public(after) for after in ways):  # one bad way is enough
             return _PUBLIC
     return None
 
@@ -1339,8 +1388,8 @@ def _patched(patch: str, cwd: str) -> str | None:
     files = list(_PATCHED.finditer(patch))
     for found, after in zip(files, [*files[1:], None]):
         body = patch[found.end() : after.start() if after else len(patch)]
-        added = "\n".join(line[1:] for line in body.splitlines() if line.startswith("+"))
-        if why := _written(found[3], cwd, added):
+        added, taken = ("\n".join(line[1:] for line in body.splitlines() if line.startswith(sign)) for sign in "+-")
+        if why := _written(found[3], cwd, added, taken=taken):
             return why
     return None
 

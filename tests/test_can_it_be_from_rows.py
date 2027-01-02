@@ -75,7 +75,7 @@ def gather(*, said: Sequence[Writer] = (fill(),), read: dict[str, dict[str, str]
     view = SimpleNamespace(full=store, current=store, stale=Known(stale or {}), refuted=Known({}), refuted_at=Known(refuted_at or {}),
                            downgraded=Known(downgraded or {}), links=[SimpleNamespace(kb=kb) for kb in wikis])
     sources = [{"name": name, "kind": "code", "location": name, "main_branch": "main", "settings_json": "{}"} for name in ("shop", "web")]
-    fs, tree = SimpleNamespace(resolve_path=lambda base, path: f"{base}/{path}"), Tree(statements, text)
+    fs, tree = SimpleNamespace(resolve_path=lambda base, path: f"{base}/{path}", join_path=lambda *parts: "/".join(parts), exists=lambda path: False), Tree(statements, text)
     given = (view, PACK, column, sources, None if away else git or Git(), fs, "kb")
     how: dict[str, Any] = {"sql": SqlReading(lambda pinned: tree, lambda: tree, lambda path, text: None) if sql else None, "decided": lambda view, column, functions: said}
     return facts_of(*given, **how) if facts else can_column_be(*given, **how)

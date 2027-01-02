@@ -56,7 +56,7 @@ def unstored_docs(
             label = safe_label(path, settings)
             kinds: list[str] = []
             try:
-                if part := closed_name(path):
+                if part := closed_name(path, src.opens_by_name):
                     raise ClosedByName(part)
                 if not (rule := rule_of(path, rules)):
                     continue

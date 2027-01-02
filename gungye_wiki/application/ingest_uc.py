@@ -76,7 +76,7 @@ class _AcceptedCutting(Cutting):
 def _cut(
     fs: WorkspaceFS, pack: Pack, vcs_by_kind: dict[str, VersionControl], evidence_adapters: dict[str, EvidenceAdapter],
     sources: list[dict[str, Any]], stored: StoredPieces, kb_dir: str,
-    accepted_lines: Collection[str], comment_spans: CommentSpans | None,
+    accepted_lines: Collection[str], comment_spans: CommentSpans | None, only: Collection[str] | None,
 ) -> tuple[Cutting, set[str]]:
     """(what the originals of these sources give, the sources that give text; code in most languages gives rows and no pieces)."""
     cutting, of_text = _AcceptedCutting(accepted_lines=accepted_lines, comment_spans=comment_spans), set()
@@ -96,7 +96,7 @@ def _cut(
             cut_snapshots(cutting, stored, src, fs, kb_dir)
         else:
             cut_files(cutting, stored, src, kind, rules, vcs, evidence_adapters,
-                      location=str(raw["location"]), on_disk=vcs is vcs_by_kind.get("none"))
+                      location=str(raw["location"]), on_disk=vcs is vcs_by_kind.get("none"), only=only)
     return cutting, of_text
 
 
@@ -159,6 +159,7 @@ def chunk_rows(
     document_cache: PieceCache | None = None,
     accepted_lines: Collection[str] = (),
     comment_spans: CommentSpans | None = None,
+    only: Collection[str] | None = None,
 ) -> tuple[Rows, IngestOutcome]:
     """Chunk sources in memory. `only_if_changed` leaves rows alone unless the text moved.
 
@@ -176,6 +177,9 @@ def chunk_rows(
 
     `as_empty`: sources of which a person says that they were emptied. One whose folder is gone or holds nothing loses its chunks then; one
     whose folder is there and cannot be opened keeps them.
+
+    `only`: with `only_if_changed` and one source, these files of it are read and no others. The rows made then hold nothing
+    that can be said about the other files.
     """
     sources = [source for source in chosen_sources(rows, source_filter) if is_read(source)]
     if not sources:
@@ -189,7 +193,7 @@ def chunk_rows(
     away = {name: sum(c["source"] == name for c in stored) for name in nothing_there if name not in emptied}
     there = [s for s in sources if s["name"] not in nothing_there]
     known = StoredPieces(rows, fs.read_kb_config(kb_dir).personal if has_config else Settings(), settled, document_cache)
-    cutting, of_text = _cut(fs, pack, vcs_by_kind, evidence_adapters, there, known, kb_dir, accepted_lines, comment_spans)
+    cutting, of_text = _cut(fs, pack, vcs_by_kind, evidence_adapters, there, known, kb_dir, accepted_lines, comment_spans, only)
     refused, unread, personal = tuple(cutting.refused), cutting.unread, cutting.personal
     if cutting.errors:
         return rows, IngestOutcome(ok=False, chunks_written=0, errors=cutting.errors, refused=refused, personal=personal)
