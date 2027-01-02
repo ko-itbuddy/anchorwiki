@@ -23,7 +23,7 @@ stop_if_too_old("ingest", packages=True)  # before an import that such a Python 
 
 from gungye_wiki.adapters.lsp.pool import LocalServers  # noqa: E402
 from gungye_wiki.adapters.slow_files import telling_slow_files  # noqa: E402
-from gungye_wiki.application.ingest_uc import ingest_sources  # noqa: E402
+from gungye_wiki.application.ingest_uc import ingest_sources, with_changed_elsewhere  # noqa: E402
 from gungye_wiki.domain.not_seen import FOLDER_CLOSED  # noqa: E402
 from gungye_wiki.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
@@ -70,6 +70,8 @@ def main(argv: list[str] | None = None) -> int:
             accepted_lines=read_accepted(ctx.kb_dir),
             comment_spans=comment_spans,
         )
+    unread = with_changed_elsewhere(
+        ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), unread=res.unread)
     for command in advice(res.refused, str(ctx.kb_dir)):
         print(command, file=sys.stderr)
     for line in res.told:
@@ -87,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     for name, had in res.away.items():
         print(f"FAIL ingest source {name!r} was not read: {unseen.get(name, FOLDER_CLOSED)}. The {had} piece(s) read before stay", file=sys.stderr)
     failed = False
-    for (name, place), why in res.unread.items():
+    for (name, place), why in unread.items():
         if isinstance(why, KeptElsewhere):
             print(f"note ingest: source {name!r}: {one_line(place)} was not read: {why}. What was read from it before stays")
             continue

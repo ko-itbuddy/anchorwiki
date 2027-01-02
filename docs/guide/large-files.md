@@ -112,6 +112,29 @@ git annex get assets/demo-video.mp4                  # 필요할 때 다시 받�
 
 `git annex drop`은 원격에 파일이 있는지만 보고 내용은 보지 않습니다. `git annex fsck --from <리모트>`가 0으로 끝나지 않으면 비우지 마세요.
 
+### 옮긴 컴퓨터에서 올리고, 새로 받은 저장소에서 가져오기
+
+옮긴 컴퓨터에서는 파일을 원격에 올리고 커밋한 뒤, 링크가 든 브랜치와 `git-annex` 브랜치를 함께 push 합니다. 새 클론은 `git-annex` 브랜치를 보고 원격과 파일 위치를 압니다.
+
+```sh
+git push origin HEAD git-annex
+```
+
+새로 받은 저장소에서는 원격을 켜고, 설정을 눈으로 확인해 승인한 뒤에 파일을 가져옵니다.
+
+```sh
+git annex init
+git annex enableremote <리모트>                 # type=directory 는 directory=<폴더> 를 함께 줍니다
+git annex verifyremote <리모트>                 # 원격 설정을 보여 주고 `--safe <번호>` 를 알려 줍니다
+git annex verifyremote <리모트> --safe <번호>   # 설정이 내가 아는 저장소일 때만
+git annex get --from <리모트> assets/demo-video.mp4
+```
+
+- `verifyremote` 전에는 `get` 이 실패합니다(git-annex 10.20261221 에서 확인). 공식 설명은 [git-annex verifyremote](https://git-annex.branchable.com/git-annex-verifyremote/) 에 있습니다.
+- 번호는 `verifyremote` 를 부를 때마다 새로 나옵니다. 방금 본 설정의 번호를 쓰세요.
+- `autoenable=true` 로 만든 원격은 `enableremote` 없이 켜지지만, 올리기(`copy --to`)와 push 는 확인하기 전까지 막힙니다.
+- 궁예위키가 읽는 저장소라면 `git annex init` 뒤의 첫 `gye update` 는 종료코드 4 로 멈춥니다. 새 설정을 확인한 사람이 터미널에서 `gye trust --kb <KB경로>` 를 한 번 실행한 뒤 `gye update --kb <KB경로>` 와 `gye check --kb <KB경로>` 를 실행합니다.
+
 ### Unity 등 게임 엔진 주의사항
 
 - **`unlocked` 모드에서 `Assets/` 내부 `git annex drop` 금지:** 파일을 비우면 약 100B 포인터 텍스트로 바뀌어 Unity 임포트 오류가 납니다. 쓰지 않는 에셋은 `Assets/` 바깥 아카이브 폴더(예: `ArchiveAssets/`)로 옮긴 뒤, 위 「일상 명령」의 확인을 거쳐 `git annex drop`하세요.
