@@ -674,7 +674,12 @@ def _behind_a_starter(words: list[str]) -> list[str]:
 def _is_settings_folder(path: str) -> bool:
     place = path.strip().strip("'\"").replace("\\", "/").rstrip("/")
     own = os.environ.get("GUNGYE_WIKI_CONFIG_DIR") or "~/.config/gungye-wiki"
-    return place.endswith("/.config/gungye-wiki") or bool(place) and _whole(place) == _whole(own)
+    return place.endswith("/.config/gungye-wiki") or bool(place) and bool(_spellings(place) & _spellings(own))
+
+
+def _spellings(path: str) -> set[str]:
+    """A folder as it is written and by its real path: a link above it gives it a second name."""
+    return {_whole(path), os.path.normcase(os.path.realpath(_whole(path)))}
 
 
 def _whole(path: str) -> str:

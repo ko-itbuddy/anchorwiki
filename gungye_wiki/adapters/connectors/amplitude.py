@@ -13,6 +13,7 @@ from typing import Any
 from gungye_wiki.adapters.connectors._http import JsonGetter, NotSetUp, default_get_json
 from gungye_wiki.adapters.connectors._unit import refuse, written
 from gungye_wiki.adapters.system.any_link import is_link
+from gungye_wiki.adapters.system.home_place import under_home
 from gungye_wiki.domain.code_files import CODE_ENDINGS, SKIPPED_FOLDERS
 from gungye_wiki.domain.design_unit import MAX_UNIT_DIMENSION_PX, DesignUnitSpec, sanitize_unit_slug
 from gungye_wiki.domain.key_files import named
@@ -31,6 +32,7 @@ _CODE_LINKS = 64
 def _code_files(sources: CodeSources) -> Iterator[tuple[Path, str]]:
     remaining = _CODE_ENTRIES
     for root, url in islice(sources, _CODE_FILES):
+        root = under_home(root, Path.home()) or root
         if any(is_link(folder) for folder in (root, *root.parents)) or named(root.as_posix()):
             continue
         folders = [root]

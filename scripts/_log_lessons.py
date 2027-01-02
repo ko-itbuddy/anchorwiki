@@ -26,6 +26,7 @@ from gungye_wiki.adapters.lessons_shown import note_shown, shown_lately
 from gungye_wiki.adapters.own_log import ApartLog, OwnLog, OwnRepo, read_own_log
 from gungye_wiki.adapters.peers import read_identity, read_list
 from gungye_wiki.adapters.store.first import RowsFirst
+from gungye_wiki.adapters.system.home_place import under_home
 from gungye_wiki.adapters.system.processes import sync_skillshare
 from gungye_wiki.adapters.vcs.own_clone import changed_since, top_of
 from gungye_wiki.adapters.vcs.push_hook import checkout_of
@@ -113,7 +114,8 @@ def _mark(fact: Mapping[str, Any]) -> str:
 
 def from_home(place: Path) -> str:
     home = Path.home()
-    return shown(f"~/{place.relative_to(home).as_posix()}" if place.is_relative_to(home) else place, 1000)
+    found = under_home(place, home)
+    return shown(f"~/{found.relative_to(home.resolve()).as_posix()}" if found else place, 1000)
 
 
 # ---- what there is ------------------------------------------------------------------------------

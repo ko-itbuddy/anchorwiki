@@ -1,0 +1,189 @@
+"""The home folder by another name: one table of cases for everything that asks where a path lies (#632).
+
+The program asks `under_home`. `install.sh` and `install.ps1` run alone and carry their own few lines, so the
+same table runs against them, and the guard hook, which also stands alone, has its own case here."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tests  # noqa: E402, F401
+from gungye_wiki.adapters.cache import roblox_asset_cache  # noqa: E402
+from gungye_wiki.adapters.codec import document_cache  # noqa: E402
+from gungye_wiki.adapters.connectors import amplitude  # noqa: E402
+from gungye_wiki.adapters.system.home_place import under_home  # noqa: E402
+from scripts import gye  # noqa: E402
+from scripts._log_lessons import from_home  # noqa: E402
+from tests.test_guard import guard  # noqa: E402
+
+_OUTSIDE = None
+# what is written (below the top of the tree) -> where it lies below the home; None: not in the home
+_CASES: tuple[tuple[str, str, str | None], ...] = (
+    ("the plain home", "real/users/ab/x", "x"),
+    ("the home is a link", "homelink/x", "x"),
+    ("a parent of the home is a link", "link/users/ab/x", "x"),
+    ("the home itself, through a linked parent", "link/users/ab", "."),
+    ("a folder not there yet", "link/users/ab/new/deeper", "new/deeper"),
+    ("a link below the home stays as written", "link/users/ab/inlink/x", "inlink/x"),
+    ("a neighbour that begins the same", "real/users/abc/x", _OUTSIDE),
+    ("that neighbour through the link", "link/users/abc", _OUTSIDE),
+    ("another existing place", "other", _OUTSIDE),
+    ("a link from outside into a folder below the home", "into/x", _OUTSIDE),
+)
+
+
+def _installer(name: str) -> dict:
+    """The functions of the Python an installer carries, without running it."""
+    begin, end = (("<<'GUNGYE_INSTALLER'\n", "\nGUNGYE_INSTALLER") if name.endswith(".sh")
+                  else ("$source = @'\n", "\n'@"))
+    source = (ROOT / name).read_text(encoding="utf-8").split(begin, 1)[1].split(end, 1)[0]
+    found: dict = {"__name__": "installer"}
+    exec(compile(source.split('\nfor name in ("SIGHUP"', 1)[0], name, "exec"), found)
+    return found
+
+
+class _Tree(unittest.TestCase):
+    def setUp(self) -> None:
+        self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.home = self.top / "real" / "users" / "ab"
+        for folder in ("real/users/ab/real_dir", "real/users/abc", "other"):
+            (self.top / folder).mkdir(parents=True)
+        for link, target in (("link", "real"), ("homelink", "real/users/ab"), ("into", "real/users/ab/real_dir"),
+                             ("real/users/ab/inlink", "real/users/ab/real_dir")):
+            try:
+                (self.top / link).symlink_to(self.top / target, target_is_directory=True)
+            except OSError as exc:  # Windows without the right to make links
+                self.skipTest(f"not run: no link can be made here ({exc})")
+
+    def with_home(self, home: Path | str) -> None:
+        self.enterContext(mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}))
+
+
+class TestTheOneDecision(_Tree):
+    def test_the_table(self) -> None:
+        for name, written, below in _CASES:
+            with self.subTest(name):
+                expected = None if below is None else self.home / below
+                self.assertEqual(under_home(self.top / written, self.home), expected)
+
+    def test_the_home_may_be_given_by_its_other_name(self) -> None:
+        self.assertEqual(under_home(self.home / "x", self.top / "link" / "users" / "ab"), self.home / "x")
+
+    def test_a_home_that_is_not_there(self) -> None:
+        missing = self.top / "nobody"
+        self.assertEqual(under_home(missing / "x", missing), missing / "x")
+        self.assertIsNone(under_home(self.top / "other", missing))
+
+
+class TestTheInstallers(_Tree):
+    def test_the_table(self) -> None:
+        for file in ("install.sh", "install.ps1"):
+            local_path = _installer(file)["local_path"]
+            for name, written, below in _CASES:
+                with self.subTest(f"{file}: {name}"):
+                    if below is None:
+                        with self.assertRaisesRegex(ValueError, "outside the user home"):
+                            local_path(self.home, self.top / written)
+                    elif below.startswith("inlink"):
+                        with self.assertRaisesRegex(ValueError, "linked path"):
+                            local_path(self.home, self.top / written)
+                    else:
+                        self.assertEqual(local_path(self.home, self.top / written), self.home / below)
+
+
+class TestTheShimHome(_Tree):
+    def shim_home(self, home: Path | str) -> Path:
+        self.with_home(home)
+        with mock.patch.object(gye, "_account_home", return_value=self.home):
+            return gye._shim_home()
+
+    def test_the_home_by_its_other_names(self) -> None:
+        for written in ("real/users/ab", "homelink", "link/users/ab"):
+            with self.subTest(written):
+                self.assertEqual(self.shim_home(self.top / written), self.home)
+
+    def test_what_stays_refused(self) -> None:
+        for written, said in (("other", "outside"), ("real/users/abc", "outside"), ("into", "outside"),
+                              ("link/users/ab/inlink", "linked")):
+            with self.subTest(written), self.assertRaisesRegex(ValueError, said):
+                self.shim_home(self.top / written)
+        with self.assertRaises(ValueError):
+            self.shim_home("")
+
+
+class TestWhatUsesTheHome(_Tree):
+    def setUp(self) -> None:
+        super().setUp()
+        self.linked = self.top / "link" / "users" / "ab"
+        self.with_home(self.linked)
+
+    def caches(self, root: Path) -> tuple[bool, bool, str]:
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            with document_cache._document_folder(root / "documents", create=True) as opened:
+                documents = opened is not None
+            assets = roblox_asset_cache.RobloxAssetCache(root)._ready(create=True)
+        return documents, assets, said.getvalue()
+
+    def test_caches_work_behind_a_linked_home(self) -> None:
+        self.assertEqual(self.caches(self.linked / "cache"), (True, True, ""))
+
+    def test_a_cache_that_stays_off_says_so(self) -> None:
+        for root in (self.linked / "inlink" / "cache", self.top / "link" / "users" / "abc" / "cache"):
+            with self.subTest(root.parent.name):
+                documents, assets, said = self.caches(root)
+                self.assertEqual((documents, assets), (False, False))
+                self.assertIn("a link leads", said)
+
+    def test_code_under_the_linked_home_is_read(self) -> None:
+        (self.linked / "code").mkdir()
+        (self.linked / "code" / "one.py").write_text("x = 1\n", encoding="utf-8")
+        self.assertTrue(list(amplitude._code_files([(self.linked / "code", "https://example.invalid/r")])))
+
+    def test_a_path_is_shown_from_the_home(self) -> None:
+        self.assertEqual(from_home(self.home / "notes.md"), "~/notes.md")
+
+
+class TestTheGuard(_Tree):
+    def test_the_settings_folder_in_both_spellings(self) -> None:
+        plain, linked = self.home / "settings", self.top / "link" / "users" / "ab" / "settings"
+        plain.mkdir()
+        for own, asked in ((plain, linked), (linked, plain), (plain, plain)):
+            with self.subTest(own=str(own), asked=str(asked)), \
+                    mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(own)}):
+                self.assertTrue(guard._is_settings_folder(asked.as_posix()))
+        with mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(plain)}):
+            self.assertFalse(guard._is_settings_folder((self.home / "settings-old").as_posix()))
+
+
+@unittest.skipUnless(os.name == "nt", "not run: Windows names only")
+class TestWindowsNames(unittest.TestCase):
+    def test_upper_and_lower_case_and_the_short_name(self) -> None:
+        import ctypes
+
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve() / "a long home name"
+            (home / "x").mkdir(parents=True)
+            short = ctypes.create_unicode_buffer(260)
+            ctypes.windll.kernel32.GetShortPathNameW(str(home), short, 260)  # type: ignore[attr-defined]
+            for written in (str(home).upper(), str(home).lower(), short.value):
+                with self.subTest(written):
+                    found = under_home(Path(written) / "x", home)
+                    assert found is not None
+                    self.assertTrue(os.path.samefile(found, home / "x"))
+                    self.assertTrue(found.is_relative_to(home))
+
+
+if __name__ == "__main__":
+    unittest.main()

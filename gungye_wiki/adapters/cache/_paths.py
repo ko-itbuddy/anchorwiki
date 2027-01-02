@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import errno
+import functools
 import hashlib
 import os
 import shutil
 import stat
+import sys
 import unicodedata
 from pathlib import Path
 
@@ -77,3 +79,16 @@ def is_same(path: Path, folder: Path) -> bool:
         return path.samefile(folder)
     except OSError:
         return False
+
+
+@functools.cache
+def _say_unused(folder: str) -> None:
+    print(f"note: {folder} is not used as a cache: a link leads to it or above it", file=sys.stderr)
+
+
+def link_stops_cache(folder: Path) -> bool:
+    """Whether a link leads to the folder or above it. Then it is no cache, and that is said once."""
+    if not any(is_link(part) for part in (folder, *folder.parents)):
+        return False
+    _say_unused(str(folder))
+    return True

@@ -58,6 +58,7 @@ if __name__ == "__main__" and sys.argv[1:] and sys.argv[1] not in ("-h", "--help
     stop_if_too_old()  # before an import that such a Python cannot do; `doctor` tells it by itself
 
 from gungye_wiki.adapters import installation, parser_packages  # noqa: E402
+from gungye_wiki.adapters.system.home_place import under_home  # noqa: E402
 from gungye_wiki.adapters.system.kind import windows_shells  # noqa: E402
 from gungye_wiki.adapters.system.on_path import FULL_FOLDERS, entries, on_path  # noqa: E402
 from gungye_wiki.adapters.program import SHIM_IS_SAFE  # noqa: E402
@@ -158,12 +159,12 @@ def _linked(info: os.stat_result) -> bool:
 
 def _shim_home() -> Path:
     account = _account_home().resolve(strict=True)
-    home = Path.home()
-    if not home.is_absolute():
-        raise ValueError(f"{home} must be a full path under {account}")
-    home = Path(os.path.abspath(home))
-    if not home.is_relative_to(account):
-        raise ValueError(f"{home} is outside the user home {account}")
+    written = Path.home()
+    if not written.is_absolute():
+        raise ValueError(f"{written} must be a full path under {account}")
+    home = under_home(written, account)
+    if home is None:
+        raise ValueError(f"{written} is outside the user home {account}")
     path = account
     for component in (home / ".local" / "bin").relative_to(account).parts:
         if isinstance(path, PureWindowsPath) and (
