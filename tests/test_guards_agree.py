@@ -132,6 +132,8 @@ class AgreeTest(_Both):
         for flag in ("/File", "/f", "-fil"):  # PowerShell takes these for -File as well
             other = start.replace("-File", flag)
             self.lines(True, f"{other} peers add {kb} --trust", f"{other} trust --kb {kb}")
+        for dash in ("\u2013", "\u2014", "\u2015"):  # and these dashes for `-`
+            self.lines(True, f"{start.replace('-File', dash + 'File')} trust --kb {kb}", f"{start.replace(' -', ' ' + dash)} trust --kb {kb}")
         slashes = start.replace(" -", " /")
         self.lines(True, f"{slashes} trust --kb {kb}")
         if os.name == "nt":  # the same file in capitals

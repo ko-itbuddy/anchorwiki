@@ -149,6 +149,19 @@ class TestMovingLessons(unittest.TestCase):
         self.assertEqual(third, [*ids[2 * MOVE_AT_ONCE:], *first[:MOVE_AT_ONCE - 3]])
         self.assertEqual(fourth[:3], first[MOVE_AT_ONCE - 3:])
 
+    def test_what_was_listed_still_counts_as_listed_months_later(self) -> None:
+        self._write_lessons(3 * MOVE_AT_ONCE)
+        ids = [one.id for one in read_lessons(self.source.read_bytes()).lessons]
+        listed: list[str] = []
+        for day in (date(2026, 1, 1), date(2026, 3, 2), date(2026, 5, 1)):  # 60 days apart, the last one 120 days after the first
+            for conversation in ("a", "b"):
+                note_shown(ids[:10], day, session_id=conversation)
+            listed += [one.id for one, _ in self.moves.to_move(str(self.project), day)[0]]
+        self.assertEqual(len(set(listed)), 3 * MOVE_AT_ONCE)
+        self.moves.to_move(str(self.project), date(2026, 5, 2))
+        marks = [one.id for one in LocalLessonMoveStore().history(date(2026, 5, 2)) if one.id.startswith("listed:")]
+        self.assertEqual(len(marks), len(set(marks)), "one line for each lesson")
+
     def test_of_those_never_listed_the_ones_that_came_up_in_the_most_conversations_go_first(self) -> None:
         self._write_lessons(2 * MOVE_AT_ONCE + 3)
         ids = [one.id for one in read_lessons(self.source.read_bytes()).lessons]

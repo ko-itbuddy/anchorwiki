@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from gungye_wiki.domain.signs import is_date
 
 KEPT_DAYS = 90
+LISTED = "listed:"  # before the id of a lesson that a batch for moving has listed: kept for good, one line for each
 _LONGEST = 200  # letters. A conversation is named by the program that runs it
 
 
@@ -41,3 +42,8 @@ def read_shown(text: str) -> list[Shown]:
 def first_day(today: date) -> str:
     """The oldest day that is still kept."""
     return (today - timedelta(days=KEPT_DAYS)).isoformat()
+
+
+def still_kept(row: Shown, today: date) -> bool:
+    """Whether a row stays. What was listed stays however old it is, or a lesson would count as never listed again."""
+    return row.day >= first_day(today) or row.id.startswith(LISTED)

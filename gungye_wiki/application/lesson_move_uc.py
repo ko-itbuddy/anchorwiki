@@ -7,9 +7,9 @@ from datetime import date
 from typing import Protocol
 
 from gungye_wiki.domain.lesson_files import Lesson, with_held
-from gungye_wiki.domain.lesson_move import LISTED, next_batch, waiting
+from gungye_wiki.domain.lesson_move import next_batch, waiting
 from gungye_wiki.domain.lesson_page import on_one_line
-from gungye_wiki.domain.lessons_shown import Shown
+from gungye_wiki.domain.lessons_shown import LISTED, Shown
 
 
 class LessonMoveStore(Protocol):

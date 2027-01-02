@@ -11,7 +11,7 @@ from gungye_wiki.adapters.cache._paths import default_cache_dir
 from gungye_wiki.adapters.fs import LocalFS
 from gungye_wiki.adapters.system.any_link import is_link
 from gungye_wiki.domain.lesson_move import TOLD
-from gungye_wiki.domain.lessons_shown import Shown, first_day, history_cell, read_shown, written
+from gungye_wiki.domain.lessons_shown import LISTED, Shown, history_cell, read_shown, still_kept, written
 
 
 def shown_file() -> Path:
@@ -39,7 +39,7 @@ def _all_shown() -> list[Shown]:
 
 
 def shown_lately(today: date) -> list[Shown]:
-    return [one for one in _all_shown() if one.day >= first_day(today)]
+    return [one for one in _all_shown() if still_kept(one, today)]
 
 
 def note_shown(ids: Collection[str], today: date, *, session_id: str | None = None) -> None:
@@ -53,8 +53,8 @@ def note_shown(ids: Collection[str], today: date, *, session_id: str | None = No
     new = [Shown(today.isoformat(), conversation, "", one) for one in dict.fromkeys(ids)]
 
     def keep(before: str) -> str:
-        kept = [one for one in read_shown(before) if one.day >= first_day(today)]
-        return written([*kept, *new])
+        again = {one.id for one in new if one.id.startswith(LISTED)}
+        return written([*(one for one in read_shown(before) if still_kept(one, today) and one.id not in again), *new])
 
     LocalFS().change_private(str(file), keep)
 
@@ -69,7 +69,7 @@ def claim_shown(ids: Collection[str], today: date, session_id: str, helper: str 
     who = (history_cell(session_id), history_cell(helper))
 
     def keep(before: str) -> str:
-        kept = [one for one in read_shown(before) if one.day >= first_day(today)]
+        kept = [one for one in read_shown(before) if still_kept(one, today)]
         claimed.update(set(ids) - {one.id for one in kept if (one.conversation, one.agent) == who})
         return written([*kept, *(Shown(today.isoformat(), *who, one) for one in dict.fromkeys(ids) if one in claimed)])
 

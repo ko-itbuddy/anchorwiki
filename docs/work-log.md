@@ -187,7 +187,7 @@ gye log lessons "날짜 계산" --project shop
 - 다른 교훈이 대신한 교훈은 개수만 나옵니다. `gye log lessons --id l2x6`은 그것까지 포함해 하나를 다 보여 주고, 무엇이 대신했는지 적습니다.
 - 맞는 것이 없으면 `0 of 5 lessons`처럼 나옵니다. 낱말과 파일 이름으로 찾은 결과일 뿐 교훈이 없다는 증거는 아닙니다. 「책 반납」처럼 한 글자 낱말이 섞여 있으면 나머지 낱말로 찾습니다. 물은 낱말 가운데 하나만으로는 몇 개가 나오는지도 함께 보여 줍니다.
 - `NOT read`로 시작하는 줄은 읽지 못한 교훈 파일이나 그 안의 줄입니다. 그 교훈은 답에 없습니다.
-- `gye log lessons --all`은 모두, `gye log lessons --never-shown`은 이 컴퓨터에서 한 번도 보여 준 적이 없는 교훈을 보여 줍니다. 보여 준 교훈은 날짜와 id만 `~/.cache/gungye-wiki/lessons/shown.tsv`에 90일 동안 적어 둡니다. 교훈의 글은 적지 않습니다.
+- `gye log lessons --all`은 모두, `gye log lessons --never-shown`은 이 컴퓨터에서 한 번도 보여 준 적이 없는 교훈을 보여 줍니다. 보여 준 교훈은 날짜와 id만 `~/.cache/gungye-wiki/lessons/shown.tsv`에 90일 동안 적어 둡니다. 옮길 목록에 올렸던 교훈은 날짜와 상관없이 교훈마다 한 줄이 남습니다. 교훈의 글은 적지 않습니다.
 - 파일이나 프로젝트별로 교훈이 3개 이상 쌓인 졸업(규칙·스킬 승격) 후보는 `gye log lessons --clusters`로 확인합니다.
 
 ### 훅이 교훈을 다시 읽는 때

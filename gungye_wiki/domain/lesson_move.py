@@ -11,12 +11,12 @@ from collections.abc import Sequence
 
 from gungye_wiki.domain.lesson_files import Lesson, lesson_id
 from gungye_wiki.domain.lesson_page import as_it_stands, many, original
-from gungye_wiki.domain.lessons_shown import Shown
+from gungye_wiki.domain.lessons_shown import LISTED, Shown
 
 MOVE_PAST = 24_000  # letters of the lessons in no skill; past it an AI is told to move some
 MOVE_AT_ONCE = 10
 MOVE_TELLINGS = 3  # conversations that were told with not one more lesson marked; after them nobody is told
-TOLD, LISTED = "move:", "listed:"  # before the marks in the history of what was shown
+TOLD = "move:"  # before the mark in the history of what was shown that the user was told
 
 
 def waiting(lessons: Sequence[Lesson]) -> list[Lesson]:

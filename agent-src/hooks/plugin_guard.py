@@ -234,6 +234,7 @@ def _push_is_checked(cwd: str) -> bool:
 
 _LITERAL = "\x01"  # a `$` that the shell does not look into
 _DEEPEST = 5
+_DASHES = ("\u2013", "\u2014", "\u2015")  # Windows PowerShell takes each of them for `-`
 _MOST_NAMES = 2000  # of one folder, for a star
 
 
@@ -864,7 +865,7 @@ class _Shell:
     def _shell_of_windows(self, rest: list[str], given: str, depth: int, shell: str) -> str | None:
         """`powershell -Command ...` and `cmd /c ...`, from any shell."""
         while rest:
-            if shell != "cmd" and rest[0][:1] == "/" and rest[0][1:].isalpha() and rest[0].isascii():  # Windows PowerShell takes `/File` for `-File`
+            if shell != "cmd" and rest[0].startswith(("/", *_DASHES)) and rest[0][1:].isalpha() and rest[0][1:].isascii():  # PowerShell: `-File` too
                 rest = ["-" + rest[0][1:], *rest[1:]]
             if not (rest[0].startswith("-") or re.fullmatch(r"//?[A-Za-z](?::\w+)?", rest[0])):
                 break

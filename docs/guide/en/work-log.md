@@ -112,7 +112,7 @@ gye log lessons --clusters
 - The first line reports how many lessons match, how many are shown, and how many a newer lesson overruled. Each page shows up to 50 lessons or 24,000 letters. It keeps each lesson whole and gives the `--limit` for seeing the rest.
 - `0 of 5 lessons` is the result of a search by words and names of files, no proof that there is none. It also says what each of your words finds alone.
 - A line that begins with `NOT read` names a file of lessons, or lines in it, that could not be read: those lessons are not in the answer.
-- Which lessons were shown is noted for 90 days in `~/.cache/gungye-wiki/lessons/shown.tsv`, with the day and the id and none of their words.
+- Which lessons were shown is noted for 90 days in `~/.cache/gungye-wiki/lessons/shown.tsv`, with the day and the id and none of their words. For a lesson that was listed for moving, one line stays however old it is.
 - `--clusters` lists files and projects with 3 or more active lessons as candidates to graduate into a rule or skill.
 
 - `learn` indexes immediately, deduplicates near-identical entries in the same project, and refuses lines containing obvious passwords, tokens, emails, or phone numbers.
