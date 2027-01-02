@@ -8,6 +8,7 @@ from typing import Protocol
 
 from gungye_wiki.domain.lesson_files import Lesson
 from gungye_wiki.domain.lesson_fit import REQUEST, TOOL, By, fitting
+from gungye_wiki.domain.lesson_move import MOVE_TELLINGS, TOLD, move_line, told_mark
 from gungye_wiki.domain.lesson_page import Holding, as_it_stands, held_lines, on_one_line, original, overflow_index, with_room
 from gungye_wiki.domain.lessons_shown import history_cell
 
@@ -32,6 +33,7 @@ class LessonHookStore(Protocol):
     def shown(self, today: date, session_id: str, helper: str) -> set[str]: ...
     def claim(self, ids: Sequence[str], today: date, session_id: str, helper: str) -> set[str]: ...
     def held(self, lessons: Sequence[Lesson], agent: str, cwd: str) -> Mapping[str, Sequence[Holding]]: ...
+    def told(self, mark: str, today: date) -> int: ...
     def clear(self, session_id: str) -> None: ...
     def shell_paths(self, text: str) -> Iterator[str]: ...
 
@@ -105,7 +107,25 @@ class LessonHooks:
             return set(ids)
 
     def lessons_for_prompt(self, prompt: str, cwd: str, session_id: str = "", *, agent: str = "", helper: str = "") -> str:
-        return self._shown_block(self.store.read(cwd), prompt, (), REQUEST, cwd, session_id, agent, helper) if prompt.strip() else ""
+        if not prompt.strip():
+            return ""
+        lessons = self.store.read(cwd)
+        block = self._shown_block(lessons, prompt, (), REQUEST, cwd, session_id, agent, helper)
+        return "\n\n".join(filter(None, (block, "" if helper else self._move_notice(lessons, session_id))))
+
+    def _move_notice(self, lessons: Sequence[Lesson], session_id: str) -> str:
+        """Once in a conversation, and in none after `MOVE_TELLINGS` of them were told with not one more lesson marked."""
+        line = move_line(lessons)
+        conversation = self._conversation(session_id) if line else ""
+        if not conversation:
+            return ""
+        today, mark = date.today(), told_mark(lessons)
+        try:
+            if any(one.startswith(TOLD) for one in self.store.shown(today, conversation, "")) or self.store.told(mark, today) >= MOVE_TELLINGS:
+                return ""
+            return line if self.store.claim([mark], today, conversation, "") else ""
+        except (OSError, ValueError):
+            return ""
 
     def lessons_for_tool(
         self, tool_name: str, tool_input: Mapping[str, object], cwd: str, session_id: str = "", *, agent: str = "", helper: str = "",

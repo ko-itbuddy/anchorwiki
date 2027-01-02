@@ -49,6 +49,7 @@ stop_if_too_old("log", packages=True)  # before an import that such a Python can
 from gungye_wiki.adapters.ai_session import NAMES, session_here  # noqa: E402
 from gungye_wiki.adapters.lasting_places import not_lasting  # noqa: E402
 from gungye_wiki.adapters.lesson_folder import LessonFolder  # noqa: E402
+from gungye_wiki.adapters.lesson_move_store import LocalLessonMoveStore  # noqa: E402
 from gungye_wiki.adapters.log_rows import LogRows, keep_seen, lessons_read, not_seen, states  # noqa: E402
 from gungye_wiki.adapters.own_log import ApartLog, OwnRepo, Remotes, is_below, read_own_log, remotes_around, write_own_log  # noqa: E402
 from gungye_wiki.adapters.peers import read_identity, read_list  # noqa: E402
@@ -73,6 +74,7 @@ from gungye_wiki.adapters.vcs.trust import (  # noqa: E402
 from gungye_wiki.application.build_uc import build_kb  # noqa: E402
 from gungye_wiki.application.gateway import record_row  # noqa: E402
 from gungye_wiki.application.lesson_doubles_uc import ALL, OF_A_FILE  # noqa: E402
+from gungye_wiki.application.lesson_move_uc import LessonMoves  # noqa: E402
 from gungye_wiki.application.log_commits_uc import collect, look_up  # noqa: E402
 from gungye_wiki.application.log_index_uc import CannotIndex, Indexed, NeedsIdWrite, index_log, log_folder, not_indexed, source_of  # noqa: E402
 from gungye_wiki.application.sources import own_sources, resolve_source, source_place  # noqa: E402
@@ -81,6 +83,7 @@ from gungye_wiki.domain.answer_schema import validate_ai_response_against_packet
 from gungye_wiki.domain.asked_dates import is_lookback  # noqa: E402
 from gungye_wiki.domain.derived import compute_fingerprint  # noqa: E402
 from gungye_wiki.domain.lesson_files import LESSONS, Lesson, is_lesson_file, read_lessons  # noqa: E402
+from gungye_wiki.domain.lesson_move import MOVE_AT_ONCE, move_page  # noqa: E402
 from gungye_wiki.domain.lesson_page import MOST_LETTERS, MOST_SHOWN, many, open_doubles_line  # noqa: E402
 from gungye_wiki.domain.lessons_shown import KEPT_DAYS  # noqa: E402
 from gungye_wiki.domain.log_lessons import names_a_place  # noqa: E402
@@ -1398,8 +1401,22 @@ def _add_files(ctx: KBContext, sources: list[dict[str, Any]], args: argparse.Nam
 # ---- lessons ------------------------------------------------------------------------------------
 
 
+def _move_lessons(args: argparse.Namespace, now: date) -> int:
+    moves = LessonMoves(LocalLessonMoveStore())
+    if args.to_move:
+        print(move_page(*moves.to_move(os.getcwd(), now)))
+        return 0
+    ids, skill = _comma(args.moved[0]), args.moved[1]
+    results = moves.moved(ids, skill, os.getcwd())
+    for one, why in results:
+        print(f"NOT moved {shown(one)}: {why}" if why else f"ok log lessons: {one} is marked as held by {shown(skill)}")
+    return 1 if any(why for _, why in results) else 0
+
+
 def _lessons(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     project, folder, now = unicodedata.normalize("NFC", args.project or ""), _folder(ctx), _today(ctx)
+    if args.to_move or args.moved:
+        return _move_lessons(args, now)
     if args.audit_skills or args.promote:
         from scripts._log_lessons import skill_review
 
@@ -1699,6 +1716,8 @@ def _parser() -> argparse.ArgumentParser:
     other.add_argument("--never-shown", action="store_true", help=f"those that this computer has not shown for {KEPT_DAYS} days")
     other.add_argument("--clusters", action="store_true", help="show files or projects with >=3 active lessons (graduation candidates)")
     other.add_argument("--audit-skills", action="store_true")
+    other.add_argument("--to-move", action="store_true", help=f"the next {MOVE_AT_ONCE} lessons that no skill holds, and how to move them into one")
+    other.add_argument("--moved", nargs=2, metavar=("ID[,ID]", "SKILL"), help="mark lessons as held by a skill whose source has them")
     other.add_argument("--promote", nargs=2, metavar=("LESSON", "SKILL"))
     lessons.add_argument("--apply", action="store_true")
     lessons.add_argument("--yes", action="store_true")

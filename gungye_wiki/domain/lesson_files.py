@@ -331,6 +331,24 @@ def _with_words(reason: str, words: str) -> str:
     return f"{why}{between}{name} {words}{'' if rest[:1] in ('', ' ', '.') else ' '}{rest}"
 
 
+def with_held(data: bytes, one: str, name: str) -> bytes:
+    """The file with the mark `held by:` of a skill or rule behind the reason of the lesson `one`, where it has none."""
+    lines, before = data.split(b"\n"), _named(data, one)
+    for lesson in before:
+        if lesson.held_by:
+            continue
+        said, used, count = lines[lesson.line].decode("utf-8").rpartition(_USED)
+        reason, dot, day = said.rpartition(" · ")
+        mark = "반영:" if any("가" <= c <= "힣" for c in reason) else "held by:"
+        between = " " if reason[-1] in _BEFORE_A_MARK else ". "
+        lines[lesson.line] = f"{reason}{between}{mark} {name}{dot}{day}{used}{count}".encode()
+    after = b"\n".join(lines)
+    kept = [(x.why, x.files, x.when, x.said, x.overruled_by, x.held_by or name, x.used) for x in before]
+    if kept != [(x.why, x.files, x.when, x.said, x.overruled_by, x.held_by, x.used) for x in read_lessons(after).lessons if x.id == one]:
+        raise WrongLesson("the name of the skill would be read as something else")
+    return after
+
+
 def with_one_more_use(data: bytes, one: str) -> bytes:
     """The file after the same lesson was learned once more: the first place that says it counts one up."""
     lesson = _named(data, one)[0]

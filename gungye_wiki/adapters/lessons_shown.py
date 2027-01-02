@@ -10,6 +10,7 @@ from gungye_wiki.adapters.ai_session import session_here
 from gungye_wiki.adapters.cache._paths import default_cache_dir
 from gungye_wiki.adapters.fs import LocalFS
 from gungye_wiki.adapters.system.any_link import is_link
+from gungye_wiki.domain.lesson_move import TOLD
 from gungye_wiki.domain.lessons_shown import Shown, first_day, history_cell, read_shown, written
 
 
@@ -77,7 +78,7 @@ def claim_shown(ids: Collection[str], today: date, session_id: str, helper: str 
 
 
 def clear_session_shown(session_id: str = "") -> None:
-    """Clear only the given conversation, or the current one if the hook did not name it."""
+    """Clear only the given conversation, or the current one if the hook did not name it. That it was told to move lessons stays: once is enough."""
     conversation = history_cell(session_id or session_here())
     file = _safe_shown_file()
     if not conversation or file is None or not file.is_file():
@@ -85,7 +86,7 @@ def clear_session_shown(session_id: str = "") -> None:
 
     def keep(before: str) -> str:
         return "".join(line for line in before.splitlines(keepends=True)
-                       if line.split("\t", 2)[1:2] != [conversation])
+                       if line.split("\t", 2)[1:2] != [conversation] or line.rpartition("\t")[2].startswith(TOLD))
 
     LocalFS().change_private(str(file), keep)
 
