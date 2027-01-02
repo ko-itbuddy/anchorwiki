@@ -32,6 +32,7 @@ from gungye_wiki.adapters.vcs import all_settings, annex_fill  # noqa: E402
 from gungye_wiki.application.build_uc import build_kb  # noqa: E402
 from gungye_wiki.application.gateway import init_kb, record_row  # noqa: E402
 from gungye_wiki.domain import stand_in  # noqa: E402
+from gungye_wiki.domain.doc_formats import MOST_BYTES  # noqa: E402
 from gungye_wiki.domain.stand_in import annex_pointer_message  # noqa: E402
 from scripts import add_source, ask, build, check, eval as eval_cli, fetch, ingest, init, record, update  # noqa: E402
 from test_untrusted_folders import Case, lines_of  # noqa: E402
@@ -76,7 +77,7 @@ class TestAnnexPointer(unittest.TestCase):
         ):
             with self.subTest(plain=plain):
                 self.assertFalse(stand_in.is_annex_pointer(plain))
-        self.assertIn("git annex get assets/guide.md", stand_in.annex_pointer_message("assets/guide.md", f"/annex/objects/SHA256E-s10--{'a' * 64}"))
+        self.assertIn('git annex get -- "assets/guide.md"', stand_in.annex_pointer_message("assets/guide.md", f"/annex/objects/SHA256E-s10--{'a' * 64}"))
 
     def test_ingest_reports_annex_symlink_and_unlocked_pointer_without_dropping_prior_text(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -102,8 +103,8 @@ class TestAnnexPointer(unittest.TestCase):
 
                 code, out, err = _run(ingest.main, "--kb", str(kb))
                 combined = out + err
-                self.assertIn("git annex get guide.md", combined)
-                self.assertIn("git annex get notes.md", combined)
+                self.assertIn('annex get -- "guide.md"', combined)
+                self.assertIn('annex get -- "notes.md"', combined)
                 self.assertNotIn("d" * 64, combined)
 
                 # Confirm dumps/ and ddl/ symlink defenses stay intact.
@@ -174,10 +175,10 @@ class TestContentKeptElsewhere(_RecordedFact):
     def assert_kept(self) -> None:
         # kept elsewhere is no fault, and the source is not saved: the second update reads it again and says so
         for command in (update.main, update.main, ingest.main):
-            self.assertIn("git annex get guide.md", self.told(command))
+            self.assertIn('annex get -- "guide.md"', self.told(command))
         for command, args in ((check.main, ()), (ask.main, ("refund rule",))):
             said = self.told(command, *args)
-            self.assertIn("git annex get guide.md", said)
+            self.assertIn('annex get -- "guide.md"', said)
             self.assertNotIn("cited document(s) are not there", said)
         self.assertIn("module.refund", said)
 
@@ -245,7 +246,7 @@ class TestContentKeptElsewhere(_RecordedFact):
         self.assertEqual(code, 1, out + err)
         self.assertIn("the content here is not what git committed", out + err)
         _, out, err = _run(check.main, "--kb", self.wiki)
-        self.assertNotIn("git annex get", out + err)
+        self.assertNotIn("annex get", out + err)
 
     @unittest.skipUnless(shutil.which("git-annex"), "git-annex is not installed")
     def test_a_repository_of_git_annex_after_approval(self) -> None:
@@ -264,7 +265,7 @@ class TestContentKeptElsewhere(_RecordedFact):
                 _git(self.repo, "commit", "-qm", "added")
                 _git(self.repo, "annex", "unlock", "-q", "docs")
                 self.read()
-                self.assertNotIn("git annex get", self.told(check.main))  # the content is here: as before
+                self.assertNotIn("annex get", self.told(check.main))  # the content is here: as before
                 if name == "locked":
                     _git(self.repo, "annex", "lock", "-q", "docs")
                     _git(self.repo, "commit", "-qm", "locked again")
@@ -417,12 +418,84 @@ class TestAnnexContentPutIntoSnapshot(Case):
         self.assertEqual(self.said, ["guide.md: the content here is not what git committed; it is not read"])
         self.assertEqual(sorted(p.name for p in self.snapshot.iterdir()), ["guide.md"])
 
+    def test_a_name_as_long_as_the_disk_allows_is_filled(self) -> None:
+        name = "a" * 243 + ".md"
+        file = self.pointer(name, self.keep(b"# Long\n"))
+        self.fill()
+        self.assertEqual((file.read_bytes(), self.said), (b"# Long\n", []))
+
+    def test_a_committed_file_beside_it_is_left_alone(self) -> None:
+        file = self.pointer("guide.md", self.keep(b"# Guide\n"))
+        beside = self.snapshot / "guide.md.annex-part"
+        beside.write_text("committed", encoding="utf-8")
+        self.fill()
+        self.assertEqual((file.read_bytes(), beside.read_text(encoding="utf-8"), self.said), (b"# Guide\n", "committed", []))
+
+    @unittest.skipIf(os.name == "nt" or not hasattr(os, "geteuid") or os.geteuid() == 0, "a file no one may read")
+    def test_a_copy_that_fails_is_not_called_other_content(self) -> None:
+        key = self.keep(b"# Closed\n")
+        (self.git_folder / "annex" / "objects" / "aa" / "bb" / key / key).chmod(0)
+        file = self.pointer("guide.md", key)
+        self.fill()
+        self.assertEqual(self.said, ["guide.md: could not copy the content (Permission denied); it is not read"])
+        self.assertEqual(sorted(p.name for p in self.snapshot.iterdir()), ["guide.md"])
+
+    def test_content_under_two_names_is_copied_once(self) -> None:
+        key = self.keep(b"# Both\n")
+        first, second = self.pointer("one.md", key), self.pointer("two.md", key)
+        self.fill()
+        self.assertEqual((first.read_bytes(), second.read_bytes()), (b"# Both\n", b"# Both\n"))
+        self.assertEqual(first.stat().st_ino, second.stat().st_ino)
+
+    def test_why_a_stand_in_was_left_is_kept(self) -> None:
+        big = self.pointer("big.md", self.keep(b"x" * (MOST_BYTES + 1)))
+        weak = self.pointer("weak.md", self.keep(b"weak", backend="WORM"))
+        away = self.pointer("away.md", f"SHA256E-s3--{'a' * 64}.md")
+        self.fill()
+        self.assertEqual(
+            [annex_fill.why_left(f) for f in (big, weak, away)],
+            ["the content is here but larger than 20 MB, so it is not read", "the key of git-annex has no SHA256, so the content is not read", ""],
+        )
+
     def test_only_documents_with_a_proving_key_are_copied(self) -> None:
         film, weak = self.keep(b"film"), self.keep(b"weak", backend="WORM")
         files = self.pointer("film.mp4", film), self.pointer("weak.md", weak)
         self.fill()
         self.assertTrue(all(f.read_text(encoding="utf-8").startswith("/annex/objects/") for f in files))
         self.assertIn("the content is not read here", annex_pointer_message("weak.md", files[1].read_text(encoding="utf-8")))
+
+    def test_content_of_a_file_closed_by_its_name_is_read_under_no_other_name(self) -> None:
+        self.own_setting("user.name", "Test")
+        self.own_setting("user.email", "test@example.org")
+        repo, wiki = self.tmp / "repo", str(self.tmp / "wiki")
+        docs = repo / "docs"
+        docs.mkdir(parents=True)
+        _git(repo, "init", "-q", "-b", "main")
+        marker = "Marker-Qzv-"
+        for closed, opened in (("credentials.md", "notes.md"), (".env", "setup.md")):
+            key = self.keep(f"# Refund\n\n{marker}{opened} is paid within seven days.\n".encode())
+            for name in (closed, opened):
+                (docs / name).symlink_to(f"../.git/annex/objects/aa/bb/{key}/{key}")
+        (docs / "plain.md").write_text("# Refund\n\nSeven days.\n", encoding="utf-8")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "docs")
+        _git(self.tmp, "clone", "-q", "--bare", str(repo), str(self.tmp / "origin.git"))
+        _git(repo, "remote", "add", "origin", str(self.tmp / "origin.git"))
+        _git(repo, "fetch", "-q", "origin")
+        said = []
+        for command, args in ((init.main, ("--pack", str(ROOT / "packs" / "code-repo"))), (add_source.main, ("docs", str(docs), "--kind", "doc")),
+                              (update.main, ()), (ask.main, ("refund",))):
+            code, out, err = _run(command, *args, "--kb", wiki)
+            if code == 4:
+                with self.list.open("a", encoding="utf-8") as written:
+                    written.writelines(line + "\n" for line in lines_of(out + err))
+                self.list.chmod(0o600)
+                code, out, err = _run(command, *args, "--kb", wiki)
+            said.append(out + err)
+        kept = [f.relative_to(wiki).as_posix() for f in Path(wiki).rglob("*") if f.is_file() and marker.encode() in f.read_bytes()]
+        self.assertEqual((kept, marker in said[3]), ([], False), said[2])
+        for opened in ("notes.md", "setup.md"):
+            self.assertIn(f"{opened}: names the content of a file that is closed by its name; it is not read", said[2])
 
     def test_a_value_that_is_refused_in_a_document_is_refused_in_an_annexed_one(self) -> None:
         self.own_setting("user.name", "Test")

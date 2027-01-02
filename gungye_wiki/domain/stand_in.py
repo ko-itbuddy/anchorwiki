@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Collection, Iterable
 
 from gungye_wiki.domain.doc_formats import READ_FROM_A_FILE, extension_of
@@ -91,13 +92,26 @@ class KeptElsewhere(str):
     """Why a file was not read: its content is kept elsewhere, which is a state and no fault."""
 
 
-def annex_pointer_message(path: str, stand_in: str, from_a_file: bool = True) -> KeptElsewhere:
-    """The command is named only where the content is read once it is here. Code is read from what git committed."""
+def annex_pointer_message(path: str, stand_in: str, from_a_file: bool = True, why: str = "", folder: str = "") -> KeptElsewhere:
+    """The command is named only where the content is read once it is here. Code is read from what git committed.
+
+    `why`: what kept the content out, when it is not only that it is absent. `folder`: the source folder of the user."""
+    if why:
+        return KeptElsewhere(why)
     said = "only a git-annex pointer is here, not the content"
     read = from_a_file and extension_of(path) in READ_FROM_A_FILE
     if not (read and annex_key(stand_in) and _of_this_repository(stand_in.strip().replace("\\", "/"))):
         return KeptElsewhere(f"{said}; the content is not read here")
-    return KeptElsewhere(f"{said}; get it with git annex get {path}")
+    if not (_plain_to_a_shell(path) and _plain_to_a_shell(folder)):
+        return KeptElsewhere(f"{said}; the name holds characters that a shell reads, so no command is given; "
+                             f"get it with git annex get in {folder or 'the source folder'}")
+    at = f'-C "{folder}" ' if folder else ""
+    return KeptElsewhere(f'{said}; get it with git {at}annex get -- "{path}"')
+
+
+def _plain_to_a_shell(name: str) -> bool:
+    """Letters and digits of any script, blanks and `_ . - /`: nothing that a shell reads between double quotes."""
+    return all(char in " _.-/" or unicodedata.category(char)[0] in "LMN" for char in name)
 
 
 def is_pointer(text: str) -> bool:

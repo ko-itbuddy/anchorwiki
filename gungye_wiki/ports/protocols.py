@@ -473,8 +473,8 @@ class VersionControl(Protocol):
         """Like `is_ancestor`, with None when that cannot be decided."""
         ...
 
-    def annex_may_keep(self, src: Source, stand_in: str) -> bool:
-        """Whether `stand_in` may be what git-annex left in place of a file of this source."""
+    def annex_message(self, src: Source, rel_path: str, stand_in: str, from_a_file: bool) -> str:
+        """What is told of `stand_in` in place of this file: a `KeptElsewhere` when git-annex may have left it there."""
         ...
 
     def show(self, src: Source, sha: str, rel_path: str) -> str: ...

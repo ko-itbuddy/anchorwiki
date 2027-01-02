@@ -94,6 +94,7 @@ class GitWorktreeSnapshotter:
         self._trees: dict[tuple[Path, str], tuple[Path, str, str]] = {}
         self._default_branches: dict[Path, str] = {}
         self._created: list[tuple[Path, Path]] = []
+        self._annex_copied: dict[Path, dict[str, tuple[Path, str]]] = {}  # snapshot -> see `annex_fill.fill`
         self._pinned: dict[Path, str] = {}
         self._kb_repo: Path | None = None
         self._kb_notes: dict[str, str | None] = {}
@@ -176,7 +177,9 @@ class GitWorktreeSnapshotter:
         if path is not None:
             for repo, tree in self._created:
                 if Path(path).is_relative_to(tree):
-                    annex_fill.fill(Path(path), Path(self._common_dir(repo)), self._warn)
+                    annex_fill.read_instead(Path(path), Path(location))
+                    annex_fill.fill(Path(path), Path(self._common_dir(repo)), self._warn, tree,
+                                    self._annex_copied.setdefault(tree, {}))
         return path
 
     def _wanted_state(

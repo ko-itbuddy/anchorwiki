@@ -41,7 +41,7 @@ from gungye_wiki.domain.pieces import Piece, cut_elsewhere, new_personal_data, r
 from gungye_wiki.domain.read_from import with_branch
 from gungye_wiki.domain.redaction import Refusal, find_values, is_code_path
 from gungye_wiki.domain.roblox_project import ROBLOX_KINDS, vendor_script, wally_roots
-from gungye_wiki.domain.stand_in import IN_THE_CLOUD, LFS_POINTER, annex_pointer_message, in_the_cloud, is_annex_pointer, is_lfs_pointer, is_pointer
+from gungye_wiki.domain.stand_in import IN_THE_CLOUD, LFS_POINTER, in_the_cloud, is_annex_pointer, is_lfs_pointer, is_pointer
 from gungye_wiki.ports.protocols import CodeEvidence, DocumentReader, EvidenceAdapter, RealPathReader, VersionControl, WorkspaceFS, of_code
 
 # Which part of a chunk's locator names its file; the chunks of other kinds name an act or a page.
@@ -506,8 +506,7 @@ def cut_files(
             not_here[file] = LFS_POINTER
             continue
         if is_annex_pointer(text):
-            said = annex_pointer_message(file, text, kind in LOCAL_DOCUMENTS)
-            not_here[file] = said if at.vcs.annex_may_keep(src, text) else str(said)  # else it is merely a file that cannot be read
+            not_here[file] = at.vcs.annex_message(src, file, text, kind in LOCAL_DOCUMENTS)
             continue
         _cut_document(cutting, stored, at, file, rule.strategy, text, cached)
     cutting.tell_closed(src.name, closed, held, src.opens_by_name)

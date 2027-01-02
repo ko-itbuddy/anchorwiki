@@ -12,11 +12,12 @@ from gungye_wiki.adapters.fs import is_closed
 from gungye_wiki.adapters.system import names_here
 from gungye_wiki.adapters.system.any_link import is_link
 from gungye_wiki.adapters.system.may_open import can_list
-from gungye_wiki.adapters.vcs.annex_fill import not_as_committed
+from gungye_wiki.adapters.vcs import annex_fill
 from gungye_wiki.adapters.vcs.inside import annex_link_target, honoured_stand_in, inside
 from gungye_wiki.adapters.vcs.source_files import read_bytes, read_text, read_text_limited
 from gungye_wiki.domain.model import Source
 from gungye_wiki.domain.not_seen import FOLDER_CLOSED
+from gungye_wiki.domain.stand_in import annex_pointer_message
 
 
 class NoneVersionControl:
@@ -96,8 +97,8 @@ class NoneVersionControl:
         if not isfile(base):
             raw = base / rel_path
             names_here.refuse(raw)  # Windows gives the resolved path in the letters of the file that is there
-            if not_as_committed(raw):
-                raise RuntimeError("the content here is not what git committed")
+            if why := annex_fill.fault_left(raw):
+                raise RuntimeError(why)
             if raw.parent.resolve().is_relative_to(base) and (link_target := annex_link_target(raw)):
                 return link_target
         target = base if isfile(base) else (base / rel_path).resolve()
@@ -105,9 +106,11 @@ class NoneVersionControl:
             raise ValueError(f"path leaves the source: {rel_path!r}")
         return read_text(target, src.opens_by_name)
 
-    def annex_may_keep(self, src: Source, stand_in: str) -> bool:
+    def annex_message(self, src: Source, rel_path: str, stand_in: str, from_a_file: bool) -> str:
         base = self._base(src)
-        return honoured_stand_in(base.parent if isfile(base) else base, stand_in)
+        folder, file = (base.parent, base) if isfile(base) else (base, base / rel_path)
+        said = annex_pointer_message(rel_path, stand_in, from_a_file, annex_fill.why_left(file), annex_fill.real_place(folder))
+        return said if honoured_stand_in(folder, stand_in) else str(said)
 
     def show_limited(self, src: Source, sha: str, rel_path: str, most_bytes: int) -> str | None:
         base = self._base(src)

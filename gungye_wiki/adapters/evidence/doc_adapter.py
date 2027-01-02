@@ -20,7 +20,7 @@ from pathlib import Path
 from collections.abc import Collection
 from typing import Any
 
-from gungye_wiki.adapters.vcs.annex_fill import not_as_committed
+from gungye_wiki.adapters.vcs import annex_fill
 from gungye_wiki.adapters.doc_formats import normalize_text_doc
 from gungye_wiki.adapters.vcs.git_facts import once
 from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
@@ -308,14 +308,19 @@ class DocEvidenceAdapter:
         para = int(loc.data.get(self.number, 1))
         if stand_in := self._kept_elsewhere(src, doc_id):
             base = Path(src.location)
-            if not_as_committed(base if doc_id == base.name and not base.is_dir() else base / doc_id):
-                return Drift(status=DriftStatus.UNCHECKED, detail="the content here is not what git committed")
-            said, verdict = annex_pointer_message(doc_id, stand_in), self._proved(src, doc_id, stand_in, expected_sha)
+            one = doc_id == base.name and not base.is_dir()
+            file, folder = base if one else base / doc_id, base.parent if one else base
+            if fault := annex_fill.fault_left(file):
+                return Drift(status=DriftStatus.UNCHECKED, detail=fault)
+            left = annex_fill.why_left(file)
+            said = annex_pointer_message(doc_id, stand_in, why=left, folder=annex_fill.real_place(folder))
+            verdict = self._proved(src, doc_id, stand_in, expected_sha)
             if verdict == "same":
                 return Drift(status=DriftStatus.UNCHECKED, detail=said, kept_elsewhere=True)
             if verdict == "changed":
                 return Drift(status=DriftStatus.CHANGED, detail=f"text changed in {doc_id}; the new content is not here", unread_change=True)
-            why = f"{said}; cannot be told whether it still says this ({verdict}): get the content, then run the check again"
+            way = "" if left else ": get the content, then run the check again"
+            why = f"{said}; cannot be told whether it still says this ({verdict}){way}"
             return Drift(status=DriftStatus.UNCHECKED, detail=why, kept_elsewhere=True, unproved=True)
 
         cur_rev = self.current_revision(src, doc_id)

@@ -8,34 +8,102 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
 from gungye_wiki.domain.doc_formats import MOST_BYTES, READ_FROM_A_FILE, extension_of
-from gungye_wiki.domain.stand_in import annex_key
+from gungye_wiki.domain.not_seen import closed_name
+from gungye_wiki.domain.stand_in import annex_key, names_annex_content
 
 _PIECE = 1 << 20
-NOT_AS_COMMITTED: set[str] = set()  # files of a snapshot whose object holds other content than git committed
+WHY_LEFT: dict[str, tuple[str, bool]] = {}  # file of a snapshot -> why its stand-in was left, and whether that is a fault
+READ_INSTEAD: dict[str, str] = {}  # folder of a snapshot -> the folder of the user that it stands for
+
+_NOT_COMMITTED = "the content here is not what git committed; it is not read"
+_NO_HASH = "the key of git-annex has no SHA256, so the content is not read"
+_CLOSED = "names the content of a file that is closed by its name; it is not read"
+_TOO_LARGE = f"larger than {MOST_BYTES // 1_000_000} MB, so it is not read"
 
 
-def fill(snapshot: Path, git_folder: Path, warn: Callable[[str], None]) -> None:
-    """`git_folder`: the common git folder of the real clone."""
-    held: dict[str, Path] | None = None
+def read_instead(snapshot: Path, folder: Path) -> None:
+    READ_INSTEAD[str(snapshot.resolve())] = str(folder.resolve())
+
+
+def real_place(folder: Path) -> str:
+    """The folder that a person knows: never the one of a snapshot."""
+    place = folder.resolve()
+    for snapshot, real in READ_INSTEAD.items():
+        if place.is_relative_to(snapshot):
+            return (Path(real) / place.relative_to(snapshot)).as_posix()
+    return place.as_posix()
+
+
+def fill(snapshot: Path, git_folder: Path, warn: Callable[[str], None], tree: Path | None = None,
+         copied: dict[str, tuple[Path, str]] | None = None) -> None:
+    """`git_folder`: the common git folder of the real clone. `tree`: the whole snapshot that `snapshot` is part of.
+    `copied`: by key, what earlier calls for this snapshot did."""
     if not (git_folder / "annex" / "objects").is_dir():
         return
+    held: dict[str, Path] | None = None
+    closed: set[str] | None = None
+    copied = {} if copied is None else copied
+    top = tree or snapshot
     for file in _read_by_a_source(snapshot):
-        named = annex_key(_committed_name(file))
-        if not named:
+        text = _committed_name(file)
+        shown = file.relative_to(top).as_posix()
+        if closed_name(shown):
+            continue
+        if not (named := annex_key(text)):
+            if names_annex_content(text):
+                _leave(file, _NO_HASH)
             continue
         key, size, digest = named
-        if held is None:
-            held = _objects(git_folder)
-        if size > MOST_BYTES or key not in held:
-            continue
-        if not _copy(held[key], file, size, digest):
-            NOT_AS_COMMITTED.add(_named(file))
-            warn(f"{file.relative_to(snapshot).as_posix()}: the content here is not what git committed; it is not read")
+        if held is None or closed is None:
+            held, closed = _objects(git_folder), _closed_content(top)
+        if digest in closed:
+            _leave(file, _CLOSED)
+            warn(f"{shown}: {_CLOSED}")
+        elif size > MOST_BYTES:
+            _leave(file, f"the content is here but {_TOO_LARGE}" if key in held else f"the content is {_TOO_LARGE}")
+        elif key in held:
+            first, why = copied.get(key) or (file, "")
+            if key not in copied:
+                why = _copy(held[key], file, size, digest)
+                copied[key] = file, why
+            elif not why and first != file:
+                why = _link(first, file)
+            if why:
+                _leave(file, why, fault=True)
+                warn(f"{shown}: {why}")
 
+
+def _leave(file: Path, why: str, fault: bool = False) -> None:
+    WHY_LEFT[_named(file)] = why, fault
+
+
+def why_left(file: Path) -> str:
+    """Why the content was not put in this place; "" when nothing but its absence kept it out."""
+    return WHY_LEFT.get(_named(file), ("", False))[0]
+
+
+def fault_left(file: Path) -> str:
+    """`why_left`, when the content that is here could not be used."""
+    why, fault = WHY_LEFT.get(_named(file), ("", False))
+    return why if fault else ""
+
+
+def _closed_content(tree: Path) -> set[str]:
+    """The hashes of what is kept in the annex for a file whose name closes it, anywhere in the tree."""
+    found: set[str] = set()
+    for place, folders, files in os.walk(tree):  # links are not followed
+        folders[:] = [name for name in folders if name != ".git"]
+        for name in files + [name for name in folders if (Path(place) / name).is_symlink()]:
+            file = Path(place) / name
+            if closed_name(file.relative_to(tree).as_posix()) and (named := annex_key(_committed_name(file))):
+                found.add(named[2])
+    return found
 
 def _read_by_a_source(folder: Path) -> list[Path]:
     if not folder.is_dir():
@@ -86,25 +154,43 @@ def _named(file: Path) -> str:
     return str(file.parent.resolve() / file.name)
 
 
-def not_as_committed(file: Path) -> bool:
-    return _named(file) in NOT_AS_COMMITTED
-
-
-def _copy(source: Path, file: Path, size: int, digest: str) -> bool:
-    """Whether the bytes of `source` are the committed ones; only then do they take the place of `file`."""
-    part = file.with_name(file.name + ".annex-part")
+def _copy(source: Path, file: Path, size: int, digest: str) -> str:
+    """Only the committed bytes take the place of `file`; "" then, and why not otherwise."""
+    part = ""
     hashed, written = hashlib.sha256(), 0
     try:
-        with source.open("rb") as read, part.open("xb") as write:
+        handle, part = tempfile.mkstemp(dir=file.parent, prefix=".annex-")
+        with open(handle, "wb") as write, source.open("rb") as read:
             while written <= size and (piece := read.read(_PIECE)):
                 hashed.update(piece)
                 written += len(piece)
                 write.write(piece)
         if written != size or hashed.hexdigest() != digest:
-            return False
+            return _NOT_COMMITTED
         os.replace(part, file)
-        return True
-    except OSError:
-        return False
+        return ""
+    except OSError as exc:
+        return f"could not copy the content ({exc.strerror}); it is not read"
     finally:
-        part.unlink(missing_ok=True)
+        if part:
+            Path(part).unlink(missing_ok=True)
+
+
+def _link(first: Path, file: Path) -> str:
+    """The same content under a further name: a hard link to the copy, or a copy where the system refuses a link."""
+    part = ""
+    try:
+        handle, part = tempfile.mkstemp(dir=file.parent, prefix=".annex-")
+        os.close(handle)
+        os.unlink(part)
+        try:
+            os.link(first, part)
+        except OSError:
+            shutil.copyfile(first, part)
+        os.replace(part, file)
+        return ""
+    except OSError as exc:
+        return f"could not copy the content ({exc.strerror}); it is not read"
+    finally:
+        if part:
+            Path(part).unlink(missing_ok=True)
