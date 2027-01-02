@@ -45,7 +45,9 @@ Basic setup:
 
 ```sh
 git annex init "<machine-name>"
+git rm --cached assets/demo-video.mp4   # only for a file git tracks already
 git annex add assets/demo-video.mp4
+git annex lookupkey assets/demo-video.mp4   # stop when no key is printed
 git commit -m "chore: track demo-video.mp4 with git-annex"
 ```
 
@@ -100,17 +102,19 @@ git annex initremote gdrive-assets type=rclone \
 ### Everyday Commands
 
 ```sh
+git annex lookupkey assets/demo-video.mp4            # must print a key and end 0: the file is in git-annex
 git annex copy --to <remote> assets/demo-video.mp4   # upload to cloud
-git annex get assets/demo-video.mp4                  # fetch only what you need
-git annex whereis assets/demo-video.mp4              # verify remote copies
-git annex drop assets/demo-video.mp4                 # free local disk after verifying
+git annex find --not --in <remote> assets/demo-video.mp4   # must print nothing: it was uploaded
+git annex fsck --from <remote> assets/demo-video.mp4 # check the content of the uploaded copy (must end 0)
+git annex drop assets/demo-video.mp4                 # free local disk, only after these checks
+git annex get assets/demo-video.mp4                  # fetch it again when needed
 ```
 
-Always check `git annex whereis` before running `git annex drop` so you never delete the last copy.
+`git annex drop` asks the remote only whether the file is there, not what it holds. Do not drop unless `git annex fsck --from <remote>` ends 0.
 
 ### Notes for Unity and Game Engines
 
-- **Do not run `git annex drop` on unlocked files inside `Assets/`:** Dropping replaces the asset with a ~100B pointer file, causing Unity import errors. Move unused assets outside `Assets/` (for example, into `ArchiveAssets/`) before running `git annex drop`.
+- **Do not run `git annex drop` on unlocked files inside `Assets/`:** Dropping replaces the asset with a ~100B pointer file, causing Unity import errors. Move unused assets outside `Assets/` (for example, into `ArchiveAssets/`) before running `git annex drop` with the checks under Everyday Commands.
 - **Pin text and engine metadata to plain Git:** Keep `.meta`, shader, and assembly definition files out of annex via `.gitattributes`:
 
 ```gitattributes
@@ -141,10 +145,10 @@ Say "move these files to S3" or "move these files to Drive" and the skill guides
 1. It first shows the rows that cite the files and the documents that link to them.
 2. You choose the storage.
 3. With git-annex it says beforehand that `gye` stops with `exit 4` until a person accepts once with `gye trust --kb <KB path>` in a terminal.
-4. One small file goes up, is dropped, comes back, and its content is compared.
-5. The rest goes up; a git-annex link stays where each file stood.
-6. The uploaded copies are checked with `git annex fsck --from <remote>`, and only after your yes comes `git annex drop`. Never `--force` or `rm`.
-7. `update`, `check` and a question show that the citations still hold.
+4. It first tries a small new copy made for this, never a file of yours: `annex add`, `annex lookupkey` (no key: stop), `copy --to`, `fsck --from` (not 0: stop, nothing is dropped), `drop`, `get --from`; the sha256 before and after must be the same. The copy is not deleted unasked.
+5. For each other file: `git rm --cached` when git tracks it already, then `annex add`, `annex lookupkey`, `copy --to`; then the links are committed. An interruption loses nothing: the content is still on this computer, go on with the same file.
+6. `git annex find --not --in <remote> <files>` must print nothing, and only a file for which `git annex fsck --from <remote>` ends 0 is dropped, after your yes. Never `--force` or `rm`.
+7. With an `origin`, after your yes the branch with the links is pushed, and after another yes the `git-annex` branch (it shows the names of storage and buckets). Before the first push the check still reads the files as they were. Then `update`, `check` and a question show that the citations still hold.
 
 Worth knowing:
 

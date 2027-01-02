@@ -30,16 +30,24 @@ Move files of the user to other storage so that no citation breaks and no conten
    Never say that a storage is allowed in finance or another regulated field: the security rules of the user's company decide that. Say that a file which was committed before stays in the history of git.
 
 3. **git-annex.** Say first: after `git annex init` or `initremote` in a repository that the wiki reads, `update`, `check` and `ask` stop with exit 4. This step is the person's: they look at the new settings and accept them once with `gye trust --kb <dir>` in a terminal window. Never run that for them. Never ask for a key or password in the chat: the user sets it in their own terminal.
-4. **One small file, there and back.** On a small file, or a small copy made for this:
+4. **One small copy, there and back.** Never try with a file of the user: make a small new copy for this in `<repo>`.
    ```bash
-   git -C <repo> annex add '<file>'
-   git -C <repo> annex copy --to '<remote>' '<file>'
-   git -C <repo> annex drop '<file>'
-   git -C <repo> annex get --from '<remote>' '<file>'
+   git -C <repo> annex add '<copy>'
+   git -C <repo> annex lookupkey '<copy>'
+   git -C <repo> annex copy --to '<remote>' '<copy>'
+   git -C <repo> annex fsck --from '<remote>' '<copy>'
+   git -C <repo> annex drop '<copy>'
+   git -C <repo> annex get --from '<remote>' '<copy>'
    ```
-   Take `shasum -a 256` (Windows: `Get-FileHash`) before `add` and after `get`. Both must be the same. A file that git tracks already needs `git -C <repo> rm --cached '<file>'` before `annex add`. Anything fails or differs: stop, keep every local file, tell the user.
-5. **The rest.** `annex add` and `annex copy --to '<remote>'` for the other files, then commit the links: a link stays where each file stood. Do not move or rename a folder that documents point to.
-6. **Free the local space.** First `git -C <repo> annex fsck --from '<remote>' <files>`, which downloads each and checks its content. Show the result and wait for the yes of the user. Then `git -C <repo> annex drop <files>`. A file without a checked copy, or no yes: do not drop, and say which of the two is missing. Never `--force`, never `rm`.
-7. **The citations still hold.** `gye update --kb <dir>`, `gye check --kb <dir>`, and `gye answer` with a question whose answer cites the repository. Exit 4: step 3. For a dropped, unchanged document the warning "kept elsewhere" is expected. "changed": it was edited between the plain commit and the move. "cannot be told": `git -C <repo> annex get '<file>'`, then check again. Name every row that can no longer be checked.
-
-Where the files are now is written in the `git-annex` branch of the repository. Others find them only after that branch is pushed; push it after the user's yes, since it shows the names of the storage and the buckets.
+   `lookupkey` must print a key and end 0: otherwise the copy is not in git-annex, stop. `fsck` must end 0: otherwise stop, nothing is dropped. Take `shasum -a 256` (Windows: `Get-FileHash`) before `add` and after `get`: both must be the same. Anything fails or differs: stop, keep every local file, tell the user. Afterwards the copy may stay or go as the user wishes; do not delete it unasked.
+5. **The rest.** For each other file:
+   ```bash
+   git -C <repo> rm --cached '<file>'   # only for a file that git tracks already
+   git -C <repo> annex add '<file>'
+   git -C <repo> annex lookupkey '<file>'
+   git -C <repo> annex copy --to '<remote>' '<file>'
+   ```
+   `lookupkey` must print a key and end 0, else stop. Then commit the links: a link stays where each file stood. An interruption here loses nothing: the content is still on this computer, go on with the same file. Do not move or rename a folder that documents point to.
+6. **Free the local space.** First `git -C <repo> annex find --not --in '<remote>' <files>`: it must print nothing. A file it names was not uploaded and is not dropped. Then `git -C <repo> annex fsck --from '<remote>' <files>`, which downloads each and checks its content: it must end 0 for a file to be dropped. Show the result and wait for the yes of the user. Then `git -C <repo> annex drop <files>`. A file without a checked copy, or no yes: do not drop, and say which of the two is missing. Never `--force`, never `rm`.
+7. **The citations still hold.** When `<repo>` has an origin (`git -C <repo> remote get-url origin` ends 0), a source outside the wiki's own repository is read as it is pushed. Ask, and after the user's yes `git -C <repo> push origin HEAD` for the branch with the links. Then ask again, and after a yes `git -C <repo> push origin git-annex`: others find the files only through that branch, and it shows the names of the storage and the buckets. Without the first push the check below still reads the files as they were; say so.
+   Then `gye update --kb <dir>`, `gye check --kb <dir>`, and `gye answer` with a question whose answer cites the repository. Exit 4: step 3. For a dropped, unchanged document the warning "only a git-annex pointer is here, not the content" is expected. "text changed": the document was edited between the plain commit and the move. "cannot be told whether it still says this": `git -C <repo> annex get '<file>'`, then check again. Name every row that can no longer be checked.
