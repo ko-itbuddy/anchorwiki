@@ -167,10 +167,12 @@ def references(own: Rows, rows: Rows, integrity_check: Callable[[], list[str]] |
     return CheckResult(C6, True, str(n_ev) if n_ev else f"0 (no evidence yet; chunks={n_chunks}, nodes={len(rows.table('node'))})")
 
 
-def confirmed_reviewed(rows: Rows) -> CheckResult:
-    """C9."""
+def confirmed_reviewed(rows: Rows, deferred: str = "") -> CheckResult:
+    """C9. `deferred`: why `kb.toml` says that nothing is confirmed for now; then that is a warning. It excuses nothing else."""
     confirmed = [r for table in REVIEWABLE_TABLES for r in rows.table(table) if r.get("confidence") == "confirmed"]
     passed = sorted({str(r["row_key"]) for r in rows.table("review") if r["verdict"] == "pass"})
+    if not confirmed and deferred:
+        return CheckResult(C9, True, f"0 confirmed, {len(passed)} passed a review and are not; kb.toml [check] defer_promotion: {deferred}", warning=True)
     if not confirmed and passed:
         shown = ", ".join(passed[:3]) + (f" and {len(passed) - 3} more" if len(passed) > 3 else "")
         return CheckResult(C9, False, (

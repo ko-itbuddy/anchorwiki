@@ -385,12 +385,21 @@ class TestDocFormats(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "pypdf"):
                 extract_document_text("handout.pdf", b"%PDF-1.4")
 
-        fake_page = mock.Mock(extract_text=mock.Mock(return_value="Page one text"))
+        fake_page = mock.Mock(extract_text=mock.Mock(return_value="Page one text"), get_contents=mock.Mock(return_value=None))
         fake_pypdf = types.SimpleNamespace(PdfReader=lambda _buf: types.SimpleNamespace(pages=[fake_page]))
         with mock.patch("importlib.util.find_spec", return_value=object()), mock.patch.dict(sys.modules, {"pypdf": fake_pypdf}):
             pdf_text = extract_document_text("handout.pdf", b"%PDF-1.4")
         self.assertIn("# Page 1", pdf_text)
         self.assertIn("Page one text", pdf_text)
+
+    def test_a_pdf_whose_pages_hold_too_much_is_refused_before_a_page_is_read(self) -> None:
+        content = mock.Mock(get_data=mock.Mock(return_value=b"x" * (6 * 1024 * 1024)))
+        page = mock.Mock(get_contents=mock.Mock(return_value=content), extract_text=mock.Mock(return_value="text"))
+        fake_pypdf = types.SimpleNamespace(PdfReader=lambda _buf: types.SimpleNamespace(pages=[page] * 3))
+        with mock.patch("importlib.util.find_spec", return_value=object()), mock.patch.dict(sys.modules, {"pypdf": fake_pypdf}):
+            with self.assertRaisesRegex(ValueError, "16 MB"):
+                extract_document_text("heavy.pdf", b"%PDF-1.4")
+        page.extract_text.assert_not_called()
 
     def test_doc_adapter_anchor_read_and_drift(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

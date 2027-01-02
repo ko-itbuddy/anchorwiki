@@ -196,7 +196,7 @@ def _look_at(ev: dict[str, Any], found: _Looked, adapter_name: str, adapter: Evi
         if adapter_name not in ("code", "kb"):
             detail = _clean_detail(detail, stored_pieces.settings.patterns)
         drift, servable = Drift(status=DriftStatus.UNCHECKED, detail=detail), True
-    if drift.status == DriftStatus.UNCHECKED and (part := closed_place(loc.data, gye.data)):
+    if drift.status == DriftStatus.UNCHECKED and (part := closed_place(loc.data, gye.data, opens=True)):
         found.closed.append(f"{ev['row_key']}#{ev['seq']} ({part!r})")
         return
     if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED):
@@ -491,6 +491,7 @@ def run_checks(
     code_vcs: VersionControl | None = None,
     merge_gate: bool = False,
     fallback_ok: Mapping[str, str] | None = None,
+    defer_promotion: str = "",  # why `kb.toml` says that nothing is confirmed for now
     own_reader: Mapping[str, str] | None = None,  # source -> the program of the user that reads it
     server_versions: Mapping[str, str] | None = None,  # the pinned language servers
     unreached: Mapping[str, str] | None = None,  # sources that could not be reached: named, never opened
@@ -547,7 +548,7 @@ def run_checks(
     if enable_evidence_checks:
         results += _evidence(fs, kb_dir, rows, own.table("evidence"), pack, evidence_adapters or {}, code_vcs, unreached, gone, may_be_unread, lessons_read)
     if enable_review_checks:
-        results += [checks.confirmed_reviewed(rows), checks.no_isa_cycles(rows)]
+        results += [checks.confirmed_reviewed(rows, defer_promotion), checks.no_isa_cycles(rows)]
     if enable_projection_check:
         results.append(_projection(fs, projections))
     results.append(checks.dump_format(rows, dumps.format_errors))

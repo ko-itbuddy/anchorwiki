@@ -82,11 +82,20 @@ class Cutting:
             self.refused_sources.add(source)
         return kept
 
-    def tell_closed(self, source: str, files: Sequence[str]) -> None:
+    def tell_closed(self, source: str, files: Sequence[str], held: Sequence[str] = (), opens: bool = False) -> None:
+        """`held`: files that were looked through and may hold a value, each with its line and the rule."""
+        if held:
+            more = f" and {len(held) - SOURCES_SHOWN} more" if len(held) > SOURCES_SHOWN else ""
+            self.told.append(f"source {source!r}: {len(held)} file(s) with a word for keys or passwords in their names not stored, "
+                             f"they may hold a value: {'; '.join(held[:SOURCES_SHOWN])}{more}")
         if files:
             more = f" and {len(files) - SOURCES_SHOWN} more" if len(files) > SOURCES_SHOWN else ""
             self.told.append(f"source {source!r}: {len(files)} file(s) not opened, their names alone look like keys or passwords: "
                              f"{', '.join(files[:SOURCES_SHOWN])}{more}")
+        if allowable := [] if opens else [file for file in files if not closed_name(file, opens=True)]:
+            self.told.append(f"source {source!r}: a person can allow its Markdown files, in kb.toml: [[open_by_name]] with source = \"{source}\" and "
+                             f"reason = \"<why>\". Look at these files first, because the check does not find every password written in prose: "
+                             f"{', '.join(allowable)}")
 
     def add(self, source: str, chunk: RawChunk, locator_json: str, anchor: Anchor) -> None:
         self.pieces.append({
@@ -439,8 +448,9 @@ class SourceAt:
 
 def cut_files(
     cutting: Cutting, stored: StoredPieces, src: Source, kind: str, rules: Sequence[ChunkerRule], vcs: VersionControl,
-    adapters: Mapping[str, EvidenceAdapter], *, location: str | None = None, on_disk: bool = False,
+    adapters: Mapping[str, EvidenceAdapter], *, location: str | None = None, on_disk: bool = False, only: Collection[str] | None = None,
 ) -> None:
+    """`only`: these files of the source and no others are read."""
     cache = stored.cache if kind in LOCAL_DOCUMENTS else None
     try:
         commit = "" if cache and on_disk and all(rule.strategy != "code_symbols" for rule in rules) else vcs.head(src)
@@ -455,7 +465,7 @@ def cut_files(
     for folder in vcs.closed_folders(src):
         cutting.unread[(src.name, f"{folder}/")] = FOLDER_CLOSED
     indexed = wally_roots(files)
-    chosen = [(file, rule) for file in files if (rule := rule_of(file, rules))]
+    chosen = [(file, rule) for file in files if (only is None or file in only) and (rule := rule_of(file, rules))]
     not_here = {
         real: IN_THE_CLOUD for file in files
         if (real := in_the_cloud(file)) and real not in files and rule_of(real, rules)
@@ -463,13 +473,14 @@ def cut_files(
     vcs.prefetch(src, commit, [file for file, rule in chosen if cache is None or not _cacheable(rule.strategy)])
     at = SourceAt(src, kind, vcs, commit, adapters)
     closed: list[str] = []
+    held: list[str] = []
     _confirm_code(cutting, at, [file for file, rule in chosen if rule.strategy == "code_symbols"])
     blobs = cache.blobs(src.location, [file for file, _ in chosen]) if cache and on_disk else {}
     for file, rule in one_by_one(chosen, src.name):
         if unsafe_relpath(file):
             cutting.unread[(src.name, file)] = NAME_OF_ANOTHER_PLACE
             continue
-        if closed_name(file):
+        if closed_name(file, src.opens_by_name):
             closed.append(file)
             continue
         cached = None
@@ -480,8 +491,11 @@ def cut_files(
                 continue
         try:
             text = at.text(file)
-        except ClosedByName:
-            closed.append(file)
+        except ClosedByName as exc:
+            if exc.held:
+                held.append(f"{file} ({exc.held})")
+            else:
+                closed.append(file)
             continue
         except (RuntimeError, OSError, ValueError) as exc:
             cutting.unread[(src.name, file)] = why_unreadable(exc)
@@ -495,7 +509,7 @@ def cut_files(
             not_here[file] = annex_pointer_message(file, text, kind in LOCAL_DOCUMENTS)
             continue
         _cut_document(cutting, stored, at, file, rule.strategy, text, cached)
-    cutting.tell_closed(src.name, closed)
+    cutting.tell_closed(src.name, closed, held, src.opens_by_name)
     if kind == LESSONS:
         not_here |= dict.fromkeys(_lessons_away(cutting, stored, src.name, files), FILE_GONE)
     cutting.unread.update({(src.name, file): why for file, why in not_here.items()})
