@@ -170,7 +170,7 @@ def _by_hand(path: str, cwd: str, whole: bool = False) -> str | None:
                 return _LOG_BY_HAND.format(place)
         if whole and _is_ours(place):
             return _BY_HAND.format(place, place) + "; to take a whole knowledge base away, let the user do it"
-        name = place.name.lower()
+        name = bounds.plain_name(place.name)
         if name in _OUR_NAMES or name in _LISTS and any("gungye-wiki" in part.lower() for part in place.parts[-3:-1]):
             return _CHOSEN.format(place)
         for own in _both_ways(str(_settings_dir()), cwd):
@@ -226,7 +226,8 @@ def _text(path: Path) -> str:
 
 def _is_push_hook(path: str, cwd: str) -> bool:
     place = _both_ways(path, cwd)[0]
-    return place.name in ("pre-push", "gungye-wiki-pre-push") and _PUSH_CHECK in _text(place)
+    name = bounds.plain_name(place.name)
+    return name in ("pre-push", "gungye-wiki-pre-push") and _PUSH_CHECK in _text(place.with_name(name))
 
 
 def _push_is_checked(cwd: str) -> bool:
@@ -769,8 +770,8 @@ class _Shell:
             if _is_push_hook(path, self.cwd):
                 return _PUSH
             place = _both_ways(path, self.cwd)[-1]
-            if place.name == "kb.toml" and _is_ours(place.parent):
-                before = _text(place)
+            if bounds.is_kb_toml(place.name) and _is_ours(place.parent):
+                before = _text(place.with_name("kb.toml"))
                 public = _is_public(before)
                 if not public and _SAYS_PUBLIC.search(text):
                     return _PUBLIC
@@ -1102,9 +1103,10 @@ class _Shell:
     def _named(script: Path, given: list[str]) -> tuple[str, list[str]] | None:
         if script.parent.name != "scripts" or not (script.parent.parent / "gungye_wiki" / "__init__.py").is_file():
             return None
-        if script.stem == "gye":  # gye.py, and the files beside it that start it
+        stem = script.stem.lower()
+        if stem == "gye":  # gye.py, and the files beside it that start it
             return (given[0], given[1:]) if given else None
-        return script.stem, given
+        return stem, given
 
     @staticmethod
     def _shim(given: list[str]) -> tuple[str, list[str]] | None:
@@ -1352,8 +1354,8 @@ def _written(path: str, cwd: str, added: str, given: dict[str, Any] | None = Non
     if _is_push_hook(path, cwd):
         return _PUSH
     place = _both_ways(path, cwd)[-1]
-    if place.name == "kb.toml":
-        before = _text(place)
+    if bounds.is_kb_toml(place.name):
+        before = _text(place.with_name("kb.toml"))
         try:
             ways = [_edited(given, before), *bounds.readings(given, before)] if given else [None]
         except bounds.TooMuch:

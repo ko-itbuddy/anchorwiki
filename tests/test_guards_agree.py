@@ -35,6 +35,11 @@ class _Both(_Folders):
         """Whether each of the two refuses it."""
         return [bool(guard._evaluate(tool, given)), bool(plugin_guard.judge(tool, given, str(self.kb)))]
 
+    def whole_clone_hook(self, line: str) -> bool:
+        """As guard.py decides: its own rules, then those of the plugin."""
+        given = {"command": line}
+        return bool(guard._evaluate("Bash", given) or guard._as_the_plugin("Bash", given, str(self.kb)))
+
     def lines(self, wanted: bool, *lines: str, tool: str = "Bash") -> None:
         for line in lines:
             with self.subTest(tool=tool, line=line):
@@ -136,6 +141,44 @@ class AgreeTest(_Both):
             with self.subTest(declared=declared, tool=tool, given=given):
                 self.toml.write_text(PRIVATE + (allowed if declared else ""), encoding="utf-8")
                 self.assertEqual(self.both(tool, given), [wanted, wanted])
+
+    def test_another_spelling_of_the_name_of_kb_toml(self) -> None:
+        """One file under another case on macOS and Windows. The last three are Windows spellings, imitated here."""
+        allowed = '\n[[open_by_name]]\nsource = "docs"\nreason = "read before"\n'
+        for name in ("KB.toml", "Kb.Toml", "kb.toml.", "kb.toml ", "kb.toml::$DATA"):
+            other = str(self.kb / name)
+            for declared, tool, given in (
+                (False, "Write", {"file_path": other, "content": PRIVATE + allowed}),
+                (True, "Edit", {"file_path": other, "old_string": '"docs"', "new_string": '"handbook"'}),
+                (False, "Edit", {"file_path": other, "old_string": '"private"', "new_string": '"public"'}),
+            ):
+                with self.subTest(name=name, tool=tool, declared=declared):
+                    self.toml.write_text(PRIVATE + (allowed if declared else ""), encoding="utf-8")
+                    self.assertEqual(self.both(tool, given), [True, True])
+        self.toml.write_text(PRIVATE, encoding="utf-8")
+        self.lines(True, f"echo '[[open_by_name]]' >> {self.kb.as_posix()}/KB.toml", f"sed -i 's/private/public/' {self.kb.as_posix()}/Kb.Toml")
+
+    def test_another_spelling_of_the_other_files_a_person_keeps(self) -> None:
+        for path in (self.lists / "Trusted-Folders.txt", self.lists / "PUSH-CHECK.txt", self.top / "team" / ".git" / "hooks" / "Pre-Push",
+                     self.lists / "knowledge-bases.toml."):
+            with self.subTest(path=path.name):
+                self.assertEqual(self.both("Write", {"file_path": str(path), "content": "x\n"}), [True, True])
+        self.lines(True, f"uv run {OURS}/Trust.py --kb {self.kb.as_posix()}")
+
+    def test_a_command_that_changes_who_is_allowed(self) -> None:
+        toml = self.toml.as_posix()
+        entry = '\n[[open_by_name]]\nsource = "docs"\nreason = "read before"\n'
+        for before, line in (
+            (entry, f"sed -i 's/\"docs\"/\"handbook\"/' {toml}"),
+            (entry.replace("read before", ""), f"sed -i 's/reason = \"\"/reason = \"checked\"/' {toml}"),
+            ('\n# [[open_by_name]]\n# source = "docs"\n# reason = "read before"\n', f"sed -i 's/^# //' {toml}"),
+        ):
+            with self.subTest(line=line):
+                self.toml.write_text(PRIVATE + before, encoding="utf-8")
+                self.assertTrue(self.whole_clone_hook(line))
+                self.assertTrue(plugin_guard.judge("Bash", {"command": line}, str(self.kb)))
+        self.toml.write_text(PRIVATE + entry, encoding="utf-8")
+        self.assertFalse(self.whole_clone_hook(f"sed -i 's/a (b)/c/' {toml}"))
 
     def test_what_only_a_person_does_with_the_work_log(self) -> None:
         for verb, wanted in (("init", True), ("confirm k3f9", True), ("auto on", True), ("share k3f9 --to @team", False), ("repos add ../shop", False), ("files add ../shop/lessons.md --project shop", False), ("index", False)):

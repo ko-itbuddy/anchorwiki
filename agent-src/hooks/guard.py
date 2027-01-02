@@ -310,7 +310,7 @@ def _answers_for_the_user(command: str) -> bool:
         paths = [token.replace("\\", "/") for token in tokens]
         if not paths or paths[0] in (_READERS | _TALKERS):
             continue
-        if any(_basename(p) == "trust.py" and not p.endswith("vcs/trust.py") for p in paths):
+        if any(bounds.plain_name(_basename(p)) == "trust.py" and not p.endswith("vcs/trust.py") for p in paths):
             return True
         if any(re.fullmatch(r"(?:-\w*m)?scripts\.trust", p) for p in paths):
             return True  # python -m scripts.trust
@@ -362,7 +362,7 @@ _FILE_CHANGERS = frozenset({"rm", "mv", "cp", "ln", "chmod", "unlink", "truncate
 _CHANGERS_OF_POWERSHELL = frozenset({"remove-item", "ri", "del", "erase", "rd", "move-item", "move", "mi", "rename-item", "ren", "rni", "copy-item", "copy", "cpi",
                                      "set-content", "sc", "add-content", "ac", "clear-content", "clc", "out-file", "new-item", "ni", "tee-object"})
 _STARTERS = frozenset({"env", "sudo", "doas", "nice", "nohup", "time", "command", "exec", "builtin"})
-_CHECK_FILE_RE = re.compile(r"(?:^|[/\\=])(?:\.git[/\\](?:.*[/\\])?hooks[/\\]pre-push|gungye-wiki-pre-push|push-check\.txt)$")
+_CHECK_FILE_RE = re.compile(r"(?:^|[/\\=])(?:\.git[/\\](?:.*[/\\])?hooks[/\\]pre-push|gungye-wiki-pre-push|push-check\.txt)$", re.IGNORECASE)
 
 
 def _closing(text: str, start: int) -> int:
@@ -524,7 +524,7 @@ def _whole(path: str) -> str:
 def _is_own_list(path: str) -> bool:
     """One of the user's lists, or a star that takes one along. Without a star, a name that is ours counts wherever it lies."""
     folder, _, name = path.strip().strip("'\"").replace("\\", "/").rpartition("/")
-    name = name.lower()
+    name = bounds.plain_name(name)
     if name in _OUR_NAMES or name in _LISTS and any("gungye-wiki" in part for part in folder.lower().split("/")[-2:]):
         return True
     return len(name) < 256 and any(fnmatch.fnmatch(one, name) for one in _LISTS) and _is_settings_folder(folder)
@@ -576,7 +576,7 @@ def _answered(command: str, depth: int) -> str | None:
             return _ONLY_BY_COMMAND
         into = {_basename(name) for name in changed}
         # What comes by a pipe or a here-document stands elsewhere in the text.
-        if "kb.toml" in into:
+        if any(map(bounds.is_kb_toml, into)):
             said = command if done == "tee" or of_powershell or _GIVEN in words else " ".join(words)
             if any(word in said for word in _PERSONS):
                 return _ONLY_DEFERRED_BY_A_PERSON
@@ -705,10 +705,10 @@ def _written_for_a_person(paths: list[str], tool_input: dict[str, Any], told: bo
             return _ONLY_PUSHED_BY_A_PERSON
         if _is_own_list(path):
             return _ONLY_BY_COMMAND
-        if name != "kb.toml":
+        if not bounds.is_kb_toml(name):
             continue
         try:
-            before = Path(path).read_text(encoding="utf-8")
+            before = Path(path).with_name("kb.toml").read_text(encoding="utf-8")
         except (OSError, ValueError):
             before = ""
         try:
