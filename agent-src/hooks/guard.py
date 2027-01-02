@@ -327,6 +327,10 @@ _REDIRECT, _GIVEN = "\0>", "\0<"  # no word of a command can be these; the secon
 _DEEPEST = 6  # texts inside of texts; nobody writes more, and reading them takes time
 _TALKERS = (_READERS - {"git"}) | {"echo", "printf", "man", "which"}
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "pwsh", "powershell"})
+_ONLY_DEFERRED_BY_A_PERSON = (
+    "only a person says in kb.toml why nothing is confirmed ([check] defer_promotion), because it takes the failure of the check "
+    "C9 away; ask the user to write, change or take out that line themselves"
+)
 _ONLY_PUBLIC_BY_A_PERSON = (
     "only a person declares a knowledge base public, because it cannot be taken back; ask the user to run it themselves in a "
     "terminal window: uv run scripts/peers.py name --visibility public --kb <dir>. For a private one write the word private itself"
@@ -572,8 +576,12 @@ def _answered(command: str, depth: int) -> str | None:
             return _ONLY_BY_COMMAND
         into = {_basename(name) for name in changed}
         # What comes by a pipe or a here-document stands elsewhere in the text.
-        if "kb.toml" in into and re.search(r"\bpublic\b", command if done == "tee" or of_powershell or _GIVEN in words else " ".join(words)):
-            return _ONLY_PUBLIC_BY_A_PERSON
+        if "kb.toml" in into:
+            said = command if done == "tee" or of_powershell or _GIVEN in words else " ".join(words)
+            if _DEFERRAL in said:
+                return _ONLY_DEFERRED_BY_A_PERSON
+            if re.search(r"\bpublic\b", said):
+                return _ONLY_PUBLIC_BY_A_PERSON
         if words[0] in _TALKERS:
             continue
         if _unchecked_push(words):
@@ -637,6 +645,20 @@ def _declares(text: str) -> bool:
         return bool(_SAYS_PUBLIC_RE.search(text))
 
 
+_DEFERRAL = "defer_promotion"  # of [check] in a kb.toml: why nothing is confirmed there, which takes the failure of C9 away
+
+
+def _deferral(text: str) -> object:
+    """What this kb.toml says of it, to compare what a write leaves with what stood there."""
+    try:
+        import tomllib  # from Python 3.11 on
+
+        table = tomllib.loads(text).get("check")
+    except (ImportError, ValueError, RecursionError):
+        return [line.strip() for line in text.splitlines() if _DEFERRAL in line.partition("#")[0]] or None
+    return table.get(_DEFERRAL) if isinstance(table, dict) else None
+
+
 def _after_the_edit(before: str, tool_input: dict[str, Any]) -> str | None:
     """The file as Write, Edit or MultiEdit leaves it; None when that cannot be told."""
     if isinstance(tool_input.get("content"), str):
@@ -658,8 +680,10 @@ _TOLD_IN_FULL = frozenset({"write_to_file", "replace_file_content", "multi_repla
 
 
 def _written_for_a_person(paths: list[str], tool_input: dict[str, Any], told: bool = False) -> str | None:
-    """The same for a write tool: a kb.toml that comes to declare its KB public, the hook, or the list of a person's answers."""
+    """The same for a write tool: a kb.toml that comes to declare its KB public or to say otherwise why nothing is confirmed,
+    the hook, or the list of a person's answers."""
     added: dict[str, list[str]] = {path: [] for path in paths}
+    taken: dict[str, list[str]] = {}  # by a patch
     texts = list(_strings({k: v for k, v in tool_input.items() if str(v) not in paths}))
     patched = False
     for text in texts:
@@ -670,6 +694,8 @@ def _written_for_a_person(paths: list[str], tool_input: dict[str, Any], told: bo
                 added.setdefault(file, [])
             elif file and line.startswith("+"):
                 added[file].append(line[1:])
+            elif file and line.startswith("-"):
+                taken.setdefault(file, []).append(line[1:])
     for path, lines in added.items():
         name = _basename(path.strip().strip("'\""))
         if _CHECK_FILE_RE.search(path.strip().strip("'\"")):
@@ -682,8 +708,6 @@ def _written_for_a_person(paths: list[str], tool_input: dict[str, Any], told: bo
             before = Path(path).read_text(encoding="utf-8")
         except (OSError, ValueError):
             before = ""
-        if _declares(before):
-            continue  # a person has said so already
         try:
             ways = bounds.readings(tool_input, before)
             if not (told and ways):
@@ -691,6 +715,11 @@ def _written_for_a_person(paths: list[str], tool_input: dict[str, Any], told: bo
         except bounds.TooMuch:
             return _TOO_MUCH
         new = "\n".join(lines if patched else texts)
+        touched = "\n".join([new, *taken.get(path, [])])
+        if any(_DEFERRAL in touched if after is None else _deferral(after) != _deferral(before) for after in ways):
+            return _ONLY_DEFERRED_BY_A_PERSON
+        if _declares(before):
+            continue  # a person has said so already
         by_word = bool(re.search(r"^[^#\n]*\bpublic\b", new, re.MULTILINE))
         if any(by_word if after is None else _declares(after) for after in ways):  # one bad way is enough
             return _ONLY_PUBLIC_BY_A_PERSON

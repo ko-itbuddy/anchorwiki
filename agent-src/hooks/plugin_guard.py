@@ -71,6 +71,10 @@ _TRUST = "what a knowledge base may read on this computer is accepted by a perso
 _FILE_REVIEWS = "--with-reviews confirms rows on the word of a file: ask the user to run this command in their own terminal window"
 _PERSON = "--by-person records a person's verdict: ask the user to run this command in their own terminal window"
 _PUBLIC = "only a person declares a knowledge base public, because it cannot be taken back: ask the user to run the command in their own terminal window. For a private one write the word private itself"
+_DEFERRED = (
+    "only a person says in kb.toml why nothing is confirmed ([check] defer_promotion), because it takes the failure of the check "
+    "C9 away; ask the user to write, change or take out that line themselves"
+)
 _WRITE_IT_OUT = (
     "what a variable says cannot be told here, and it may declare a knowledge base public, which only a person does: write the arguments out "
     "in the command itself, without $"
@@ -765,12 +769,23 @@ class _Shell:
             if _is_push_hook(path, self.cwd):
                 return _PUSH
             place = _both_ways(path, self.cwd)[-1]
-            if place.name == "kb.toml" and _is_ours(place.parent) and not _is_public(before := _text(place)):
+            if place.name == "kb.toml" and _is_ours(place.parent):
+                before = _text(place)
+                public = _is_public(before)
+                if not public and _SAYS_PUBLIC.search(text):
+                    return _PUBLIC
+                if _DEFERRAL in text:
+                    return _DEFERRED
+                if public and _deferral(before) is None:
+                    continue  # nothing of it is left for a person to say
                 try:
-                    if _SAYS_PUBLIC.search(text) or _is_public(_substituted(name, rest, text, before)):
-                        return _PUBLIC
+                    after = _substituted(name, rest, text, before)
                 except bounds.TooMuch:
                     return _TOO_MUCH
+                if not public and _is_public(after):
+                    return _PUBLIC
+                if _deferral(after) != _deferral(before):
+                    return _DEFERRED
         opened = [*command.reads, *(self._read(name, rest) if name in _READERS else plain[:-1] if name in ("cp", "mv") else self._handed_on(name, rest))]
         return next((why for path in self.files(opened) if (why := _keys(path, self.cwd))), None)
 
@@ -1262,6 +1277,20 @@ def _declares(text: str) -> bool:
     return any(_SAYS_PUBLIC.search(line.partition("#")[0]) for line in text.splitlines())
 
 
+_DEFERRAL = "defer_promotion"  # of [check] in a kb.toml: why nothing is confirmed there, which takes the failure of C9 away
+
+
+def _deferral(text: str) -> object:
+    """What this kb.toml says of it, to compare what a write leaves with what stood there."""
+    try:
+        import tomllib  # from Python 3.11 on
+
+        table = tomllib.loads(text).get("check")
+    except (ImportError, ValueError, RecursionError):
+        return [line.strip() for line in text.splitlines() if _DEFERRAL in line.partition("#")[0]] or None
+    return table.get(_DEFERRAL) if isinstance(table, dict) else None
+
+
 def _is_public(text: str) -> bool:
     """Whether a kb.toml with this text declares its knowledge base public."""
     try:
@@ -1312,19 +1341,23 @@ def _edited(given: dict[str, Any], before: str) -> str | None:
     return before
 
 
-def _written(path: str, cwd: str, added: str, given: dict[str, Any] | None = None) -> str | None:
-    """`added`: the text that comes into the file; `given`: what the tool was told, when the whole file can be told from it."""
+def _written(path: str, cwd: str, added: str, given: dict[str, Any] | None = None, taken: str = "") -> str | None:
+    """`added`: the text that comes into the file; `given`: what the tool was told, when the whole file can be told from it;
+    `taken`: the text that a patch takes out."""
     if why := _by_hand(path, cwd):
         return why
     if _is_push_hook(path, cwd):
         return _PUSH
     place = _both_ways(path, cwd)[-1]
-    if place.name == "kb.toml" and not _is_public(before := _text(place)):
+    if place.name == "kb.toml":
+        before = _text(place)
         try:
             ways = [_edited(given, before), *bounds.readings(given, before)] if given else [None]
         except bounds.TooMuch:
             return _TOO_MUCH
-        if any(_declares(added) if after is None else _is_public(after) for after in ways):  # one bad way is enough
+        if any(_DEFERRAL in added + taken if after is None else _deferral(after) != _deferral(before) for after in ways):
+            return _DEFERRED
+        if not _is_public(before) and any(_declares(added) if after is None else _is_public(after) for after in ways):  # one bad way is enough
             return _PUBLIC
     return None
 
@@ -1333,8 +1366,8 @@ def _patched(patch: str, cwd: str) -> str | None:
     files = list(_PATCHED.finditer(patch))
     for found, after in zip(files, [*files[1:], None]):
         body = patch[found.end() : after.start() if after else len(patch)]
-        added = "\n".join(line[1:] for line in body.splitlines() if line.startswith("+"))
-        if why := _written(found[3], cwd, added):
+        added, taken = ("\n".join(line[1:] for line in body.splitlines() if line.startswith(sign)) for sign in "+-")
+        if why := _written(found[3], cwd, added, taken=taken):
             return why
     return None
 

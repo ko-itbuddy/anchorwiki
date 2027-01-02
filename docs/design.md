@@ -664,7 +664,7 @@ A successful projection write refreshes the local stamp. Explicit `--stamp` also
 | C6 | Referential integrity | any dangling reference in the store (`PRAGMA foreign_key_check`); one in the dumps is a fault of C5 |
 | C7 | Evidence current | an evidence row whose adapter `is_current` is `changed` or `gone` on a `confirmed` row (a `heuristic` row only warns) |
 | C8 | Evidence servable | an anchor the adapter calls not servable |
-| C9 | Confirmed means reviewed | a `confirmed` row without a latest-round `pass` or with a hash mismatch; warns of nodes and relations that a model confirmed without evidence |
+| C9 | Confirmed means reviewed | a `confirmed` row without a latest-round `pass` or with a hash mismatch; warns of nodes and relations that a model confirmed without evidence. With no confirmed row and a reason in `kb.toml` `[check] defer_promotion` it is a warning with the reason and the count of passed rows; only a person writes that line |
 | C10 | No isA cycles | any cycle in `concept_rel` `isA` |
 | C11 | Projection current | `project.py --check` fails. Only for a wiki inside the folder of the program: another wiki has no part in its files. In a settings file that other tools write too (`.claude/settings.json`, `.gemini/settings.json`) only what Gungye Wiki put there is compared; a setting that switches it off fails |
 | C12 | Dump format | not one row per line, or not sorted by primary key. `update.py` sorts the lines before its first step where that is the only fault of the files |

@@ -203,6 +203,8 @@ The check looks at the request joined with `main`.
 - When the folder of a source is not there or is empty, nothing counts as deleted: that looks the same as a disk that is not connected.
 - One run reads at most 200 documents and 32 MB of all sources together. A PDF or Office file counts with its size as a file. The documents over that are not compared; the C15 line counts and names them, and they do not make the check fail.
 
+For a wiki where nothing is to be confirmed for now, a person writes `[check]` with `defer_promotion = "why"` in `kb.toml`. C9, which says that no fact is confirmed, then is a warning instead of a failure, and it names the reason and how many passed a review. The guards refuse an AI tool that tries to change that line.
+
 To run the same check on your own computer, merge `main` into your branch first, then run this.
 
 ```bash

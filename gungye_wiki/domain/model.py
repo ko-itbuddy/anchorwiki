@@ -277,6 +277,7 @@ class KBConfig:
     grouper: str = "none"
     # source -> why it may be read by parsing alone, without a language server
     fallback_ok: Mapping[str, str] = field(default_factory=dict)
+    defer_promotion: str = ""  # `[check]`: why a person confirms nothing here for now; "" = C9 fails as ever
     own_reader: Mapping[str, str] = field(default_factory=dict)  # source -> the program of the user that reads it, and why
     identity: Identity = Identity()
     identity_problems: tuple[str, ...] = ()
