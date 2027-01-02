@@ -12,7 +12,7 @@ from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
 from gungye_wiki.application import cut_files, documents_behind_uc
-from scripts import add_source, check, init
+from scripts import add_source, check, init, query
 from tests.hosted import HOST, use_host
 from tests.living_codec import WikiCodec, read_rows, write_rows
 from tests.test_doc_formats import _sample_docx
@@ -142,6 +142,25 @@ class InGit(Behind):
         self.commit()
         _, line = self.merge()
         self.assertNotIn("still in the wiki", line)
+
+
+class WordNamed(Behind):
+    def test_one_that_comes_to_hold_a_value_stops_a_merge_and_leaves_the_answers(self) -> None:
+        name = "se" + "crets-audit.md"
+        clean = "# 점검\n\n설정 파일에 남은 값을 지웠다. 점검표 QZX 참고.\n"
+        self.write(name, clean)
+        self.commit()
+        self.update()
+        self.assert_nothing_behind()
+        self.write(name, clean + "\n" + "pass" + "word: sunflower\n")
+        self.commit()
+        code, line = self.merge()
+        self.assertEqual((code, line.split()[0]), (1, "FAIL"), line)
+        self.assertIn("docs: 0 new and 1 changed", line)
+        self.update()
+        self.assert_nothing_behind()
+        _, out, err = run_script(query.main, "QZX", "--kb", self.kb)
+        self.assertNotIn("audit", out, out + err)
 
 
 class Bounded(Behind):

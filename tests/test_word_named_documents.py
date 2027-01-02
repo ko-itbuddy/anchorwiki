@@ -5,6 +5,7 @@ All values here are invented.
 
 from __future__ import annotations
 
+import random
 import subprocess
 import tempfile
 import unittest
@@ -15,6 +16,7 @@ from gungye_wiki.adapters.evidence.paper_adapter import PaperEvidenceAdapter
 from gungye_wiki.adapters.lesson_folder import LessonFolder
 from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
 from gungye_wiki.adapters.vcs.source_files import read_bytes, read_text, sha256_text
+from gungye_wiki.domain.may_hold_value import why_held
 from gungye_wiki.domain.model import Anchor, Locator, Source
 from gungye_wiki.domain.not_seen import ClosedByName, closed_name
 from scripts import query, update
@@ -65,6 +67,21 @@ HOLDING = (  # each may be a value
     "use 48291377 to get in",
     "signed with deadbeefcafebabefeedface",
     "Enter this:\n\n    admin sunflower",
+    f"{PASS.title()} for admin: sunflower",
+    f"{PASS.title()} (admin): sunflower",
+    "비밀번호(운영): 해바라기",
+    "관리자 비밀번호 안내: sunflower",
+    "pw: sunflower",
+    f"| user | {PASS} |\n|--|--|\n| admin | sunflower |",
+    f"user | {PASS}\n-|-\nadmin | sunflower",
+    f"| {PASS} |\n| :-- |\n| sunflower |",
+    f"The admin {PASS} is sunflower.",
+    f"The {PASS} was set to sunflower, and nobody saw.",
+    f"The {PASS} will be sunflower",
+    "비밀번호가 sunflower이다.",
+    "비밀번호는 해바라기다.",
+    "비밀번호는 해바라기 입니다.",
+    f"<table><tr><td>{PASS}</td><td>해바라기</td></tr></table>",
 )
 READ = (  # shapes of a document about them that hold nothing
     f"- DB_{PASS.upper()} in `.env`",
@@ -72,6 +89,8 @@ READ = (  # shapes of a document about them that hold nothing
     "- 2026-11-02",
     "A monkey: the turkey - pinned.",
     "- a point\n\n    - a point below it",
+    f"The {PASS} is rotated every quarter.",
+    "비밀번호는 매 분기 교체한다.",
 )
 NAMED = (f"issues/committed-{LOGIN}s-in-config.md", f"issues/exposed-{KEY_WORD}s-list.markdown", f"{KEY_WORD.title()}s.md")
 STILL_CLOSED = (
@@ -85,6 +104,38 @@ class Names(unittest.TestCase):
     def test_which_names_are_opened(self) -> None:
         self.assertEqual({name: closed_name(name) for name in NAMED}, dict.fromkeys(NAMED, ""))
         self.assertEqual([name for name in STILL_CLOSED if not closed_name(name)], [])
+
+
+def built_lines(count: int, seed: int = 607) -> list[str]:
+    """Lines that each give a value to a word for a password or key, put together by chance."""
+    chance = random.Random(seed).choice
+    labels = (PASS, PASS.title(), "pw", "pwd", "PIN", "token", "API key", "login", KEY_WORD, LOGIN, "비밀번호", "비번", "암호", "토큰", "계정")
+    about = ("", " (admin)", "(운영)", " [db]", " for admin", " of the admin", " for the build server", " 안내", "(prod, eu)")
+    signs = (": ", " = ", " -> ", " => ", " → ", "： ", " - ", " — ", " – ", " / ")
+    words = (" is ", " was ", " are ", " were ", " set to ", " will be ", "은 ", "는 ", "이 ", "가 ")
+    values = ("sunflower", "해바라기", "Sunflower", "sun flower")
+    lines = []
+    for _ in range(count):
+        label, more, value = chance(labels), chance(about), chance(values)
+        dressed = chance((label, f"**{label}**", f"`{label}`", f"<b>{label}</b>"))
+        form = chance(("sign", "sign", "word", "word", "pipes", "bare pipes", "html"))
+        if form == "sign":
+            line = f"{chance(('', '- ', '> ', '1. ', '## '))}{dressed}{more}{chance(signs)}{value}"
+        elif form == "word":
+            value = value.replace(" ", "")
+            end = chance(("", ".", ",", "!", ")", "이다.", " 입니다."))
+            line = f"{chance(('', '- ', 'The admin '))}{dressed}{more}{chance(words)}{value}{end}"
+        elif form == "html":
+            line = f"<tr><td>{label}{more}</td><td>{value}</td></tr>"
+        else:
+            rule = chance(("---", "--", "-", ":--", "--:", ":-:"))
+            rows = [["user", f"{label}{more}"], [rule, rule], ["admin", value]]
+            if chance((False, True)):
+                rows = [[f"{label}{more}"], [rule], [value]]
+            ends = ("| ", " |") if form == "pipes" or len(rows[0]) == 1 else ("", "")
+            line = "\n".join(f"{ends[0]}{' | '.join(row)}{ends[1]}" for row in rows)
+        lines.append(line)
+    return lines
 
 
 class Readers(unittest.TestCase):
@@ -107,6 +158,9 @@ class Readers(unittest.TestCase):
                     said = str(refused.exception)
                     self.assertRegex(said, r"line \d+")
                     self.assertFalse([word for word in (VALUE, "sunflower", "해바라기", "abc123", "482913") if word in said], said)
+
+    def test_lines_put_together_by_chance_are_all_held(self) -> None:
+        self.assertEqual([line for line in built_lines(3000) if not why_held(line)], [])
 
     def test_a_file_without_any_is_read(self) -> None:
         self.write(ABOUT)

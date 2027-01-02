@@ -25,7 +25,7 @@ from gungye_wiki.domain.checks import reviewed_chunk_ids
 from gungye_wiki.domain.documents import ADAPTER, DOCUMENT
 from gungye_wiki.domain.model import Rows, Source, unsafe_relpath
 from gungye_wiki.domain.node_id import new_id
-from gungye_wiki.domain.not_seen import closed_name
+from gungye_wiki.domain.not_seen import ClosedByName, closed_name
 from gungye_wiki.domain.pack_schema import Pack
 from gungye_wiki.domain.personal_data import document_of
 from gungye_wiki.domain.pieces import Piece, rule_of, same_cut
@@ -124,7 +124,8 @@ def _behind(
     rules = rules_for(pack, src.kind)
     listed = vcs.list_files(src)
     was = _pieces(rows, name)
-    of = _OfSource(deleted=_deleted(was, listed, vcs.closed_folders(src), reviewed_chunk_ids(rows)))
+    reviewed = reviewed_chunk_ids(rows)
+    of = _OfSource(deleted=_deleted(was, listed, vcs.closed_folders(src), reviewed))
     other = [
         path for path in listed
         if not unsafe_relpath(path) and not closed_name(path) and rule_of(path, rules)
@@ -144,7 +145,9 @@ def _behind(
     if outcome.errors:
         raise ValueError("; ".join(outcome.errors))
     now = _pieces(again, name)
-    differ = [path for path in chosen if path in now and not same_cut(was.get(path, []), now[path])]
+    # One that is held back now gives no passage; `update.py` takes out those that no person reviewed.
+    shut = {path for path in chosen if _to_give_up(was.get(path, []), reviewed) and _held_back(vcs, src, path)}
+    differ = [path for path in chosen if path in shut or path in now and not same_cut(was.get(path, []), now[path])]
     of.new, of.changed = sum(path not in was for path in differ), sum(path in was for path in differ)
     of.unread = sorted((path, why) for (_, path), why in outcome.unread.items() if path in chosen)
     return of
@@ -158,7 +161,23 @@ def _deleted(
     shut = tuple(f"{folder}/" for folder in closed)  # what cannot be opened is not deleted
     return sorted(
         path for path, pieces in was.items()
-        if path and path not in here and not path.startswith(shut) and any(str(piece["chunk_id"]) not in reviewed for piece in pieces))
+        if path and path not in here and not path.startswith(shut) and _to_give_up(pieces, reviewed))
+
+
+def _to_give_up(pieces: list[Piece], reviewed: Collection[str]) -> bool:
+    """Whether `update.py` would take one of these passages out: a reviewed one stays."""
+    return any(str(piece["chunk_id"]) not in reviewed for piece in pieces)
+
+
+def _held_back(vcs: VersionControl, src: Source, path: str) -> bool:
+    """Whether the file is not given out because of what it holds."""
+    try:
+        vcs.show(src, "", path)
+    except ClosedByName as exc:
+        return bool(exc.held)
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return False
 
 
 def _size(vcs: VersionControl, src: Source, path: str) -> int:
