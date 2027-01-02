@@ -63,7 +63,8 @@ class TestMovingLessons(unittest.TestCase):
         (clone / ".git").mkdir()
         system = [str(Path(os.environ["SystemRoot"]) / part) for part in ("System32", "System32/WindowsPowerShell/v1.0")] if os.name == "nt" else [
             "/usr/bin", "/bin"]
-        system.append(str(Path(shutil.which("git") or sys.executable).parent))  # moving lessons asks git; only gye is to be missing
+        if not shutil.which("git", path=os.pathsep.join(system)):  # moving lessons asks git; only gye is to be missing
+            system.append(str(Path(shutil.which("git") or sys.executable).parent))
         path = os.pathsep.join([str(Path(sys.executable).parent), *system])
         self.assertIsNone(shutil.which("gye", path=path))
         env = {**os.environ, "PATH": path, "PYTHONUTF8": "1"}
