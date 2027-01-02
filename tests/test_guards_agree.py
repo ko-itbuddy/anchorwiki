@@ -6,6 +6,7 @@ one of them can tell is no part of this: the plugin reads files and follows vari
 
 from __future__ import annotations
 
+import base64
 import os
 import unittest
 from unittest import mock
@@ -351,6 +352,18 @@ class AgreeTest(_Both):
             self.lines(True, f"{start.replace('-File', dash + 'File')} trust --kb {kb}", f"{start.replace(' -', ' ' + dash)} trust --kb {kb}")
         slashes = start.replace(" -", " /")
         self.lines(True, f"{slashes} trust --kb {kb}")
+
+        def encoded(inner: str) -> str:
+            return base64.b64encode(inner.encode("utf-16-le")).decode("ascii")
+
+        trust = encoded(f"uv run {OURS}/trust.py --kb {kb}")
+        for lead in ("--", "/", "\u2013", "\u2014", "\u2015", "\u2013\u2013"):  # in front of the encoded option too
+            self.lines(True, f"powershell {lead}enc {trust}")
+            secret = {"command": f"powershell {lead}enc {encoded('cat .env')}"}  # the plugin guard leaves reading to guard.py
+            self.assertTrue(self.both("Bash", secret)[0], secret)
+        for lead in ("--", "\u2013\u2013"):
+            self.lines(True, f"{start.replace('-File', lead + 'File')} trust --kb {kb}", f'powershell {lead}c "git push --no-verify"')
+        self.lines(False, f"{start} peers list --kb /usr/bin/x", "powershell -c echo /usr/bin/x", 'powershell --c "ls"')
         # the same files in other spellings
         self.lines(True, f"{start.replace('gye.ps1', 'GYE.PS1')} trust --kb {kb}", f"sh {OURS}/GYE trust --kb {kb}",
                    f"{OURS}/GYE.PS1 trust --kb {kb}", f"uv run python {OURS}/TRUST.PY --kb {kb}")

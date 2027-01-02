@@ -361,8 +361,14 @@ _WRITE_IT_PLAIN = "an encoded command cannot be read by the user who is asked ab
 def _is_encoded(words: list[str]) -> bool:
     """`pwsh -EncodedCommand ...`, which PowerShell also takes shortened."""
     start = next((i for i, word in enumerate(words) if re.fullmatch(r"(?:pwsh|powershell)(?:\.exe)?", _basename(word), re.IGNORECASE)), len(words))
-    options = itertools.takewhile(lambda word: word.lower() not in ("-file", "-f", "-command", "-c"), words[start + 1:])
-    return words[0] not in _TALKERS and any(len(word) > 1 and "-encodedcommand".startswith(word.lower()) or word.lower() == "-ec" for word in options)
+    after = words[start + 1:]
+    read = [bounds.powershell_option(word) for word in after]  # asked as written and as PowerShell reads it
+    return words[0] not in _TALKERS and (_asks_encoded(after) or _asks_encoded(read))
+
+
+def _asks_encoded(words: list[str]) -> bool:
+    options = itertools.takewhile(lambda word: word.lower() not in ("-file", "-f", "-command", "-c"), words)
+    return any(len(word) > 1 and "-encodedcommand".startswith(word.lower()) or word.lower() == "-ec" for word in options)
 
 
 def _inner_texts(words: list[str]) -> list[str]:
