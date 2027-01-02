@@ -131,7 +131,7 @@ Say "move these files to S3" or "move these files to Drive" and the skill guides
 
 Worth knowing:
 
-- **Do not turn a document or code that the wiki reads as an original into a git-annex link.** `update` does not read through the link, and its rows can no longer be checked.
+- **A document that the wiki reads as an original may move into a git-annex link.** First commit the plain file in git, then move it under the same path: after the local copy is dropped, only that history can prove that the document did not change. [The table in section 2](#2-rules-when-using-together-with-gungye-wiki) says what `update`, `check` and the merge gate answer when the content is here, dropped, changed, or the history is missing. `git annex get <file>` brings the content back. Keep code and DDL that the wiki reads as normal files.
 - A file that was committed before stays in the git history after the move.
 - Without encryption (`encryption=none`) git-annex keeps the S3 keys, readable, in `.git/annex/creds/` of that clone.
 - For Confluence our connector only reads, so a person uploads the page and attachments. Register the page with `confluence-read` and cite the new place before the local file goes.
