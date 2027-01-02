@@ -71,6 +71,17 @@ def proved(versions: Iterable[tuple[int, str, Collection[str]] | None], size: in
     return "changed" if held else "no committed version holds the quoted text"
 
 
+def line_end_forms(data: bytes) -> tuple[bytes, ...]:
+    """The bytes of a text file with the line ends that git can give it: as committed, LF and CRLF.
+
+    git-annex names the file on disk, and git may keep it with other line ends (`core.autocrlf`).
+    """
+    if b"\0" in data:
+        return (data,)
+    lf = data.replace(b"\r\n", b"\n")
+    return tuple(dict.fromkeys((data, lf, lf.replace(b"\n", b"\r\n"))))
+
+
 def annex_key(text: str) -> tuple[str, int, str] | None:
     """(key, size, sha256) of a stand-in whose content can be proved by its name: SHA256 and SHA256E keys only."""
     if not is_annex_pointer(text):

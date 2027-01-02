@@ -28,7 +28,7 @@ from gungye_wiki.adapters.vcs.source_files import content_state, doc_text, files
 from gungye_wiki.domain.cache_policy import check_cache_path_admission
 from gungye_wiki.domain.chunking import TITLES_MODE, RawChunk, chunk_list_lines, chunk_markdown_sections, chunk_markdown_titles, places_by_line
 from gungye_wiki.domain.redaction import mask_values
-from gungye_wiki.domain.doc_formats import EXTRA_DOC_GLOBS, MOST_BYTES
+from gungye_wiki.domain.doc_formats import EXTRA_DOC_GLOBS, MOST_BYTES, is_binary_doc
 from gungye_wiki.domain.model import (
     Anchor,
     CachePolicy,
@@ -41,7 +41,7 @@ from gungye_wiki.domain.model import (
 from gungye_wiki.domain.not_seen import ClosedByName, closed_name
 from gungye_wiki.domain.signs import is_number
 from gungye_wiki.domain.source_date import NO_GIT, NOT_COMMITTED, NOT_STORED, SourceDate, since_missing, unknown
-from gungye_wiki.domain.stand_in import annex_key, annex_pointer_message, is_annex_pointer, proved
+from gungye_wiki.domain.stand_in import annex_key, annex_pointer_message, is_annex_pointer, line_end_forms, proved
 from gungye_wiki.ports.protocols import RevisionedDocPort, SourceCache
 
 _AT_ONCE = 4  # git processes that date the lines of files
@@ -239,7 +239,8 @@ class DocEvidenceAdapter:
                 except ValueError:
                     found.append(None)  # these bytes cannot be read: the history is incomplete
                     continue
-                found.append((len(data), hashlib.sha256(data).hexdigest(), blocks.by_sha.keys()))
+                for form in (data,) if is_binary_doc(Path(doc_id).name) else line_end_forms(data):
+                    found.append((len(form), hashlib.sha256(form).hexdigest(), blocks.by_sha.keys()))
             return found
 
         try:

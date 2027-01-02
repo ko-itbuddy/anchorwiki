@@ -151,7 +151,8 @@ def source_files(name: str, place: Path, home: Path | None = None) -> list[tuple
     wanted = name.rpartition(":")[2].removesuffix(".md").casefold()
     project = _project_of(place.resolve(), home)
     folders = [entry for _, entry in _with_tool(home)] + [(project / own, patterns) for own, _, patterns in _TOOLS if project]
-    named = [one for one in skill_sources(place, home) if one.name.casefold() == wanted]
+    # Only read here. With umask 0002, usual on Linux, all that a person makes is open to their own group.
+    named = [one for one in skill_sources(place, home, shut=0o002) if one.name.casefold() == wanted]
     built_from = {one.owner for one in named if one.path.name == "skill.src.md"}  # the other skills of that name there are made from it
     found = [one.path for one in named if one.path.name == "skill.src.md" or one.owner not in built_from]
     if not found:
@@ -269,8 +270,8 @@ class SkillSource:
     shared: bool
 
 
-def skill_sources(place: Path, home: Path | None = None) -> tuple[SkillSource, ...]:
-    """Only writable source namespaces. Installed plugins and projected copies are outside them."""
+def skill_sources(place: Path, home: Path | None = None, shut: int = 0o022) -> tuple[SkillSource, ...]:
+    """Only writable source namespaces. Installed plugins and projected copies are outside them. `shut` is who else may not write one."""
     home = (home or Path.home()).resolve()
     shared = home / ".config" / "skillshare"
     project = _project_of(place.resolve(), home)
@@ -282,23 +283,23 @@ def skill_sources(place: Path, home: Path | None = None) -> tuple[SkillSource, .
     for owner, folder, filename, is_shared in roots:
         base = owner / folder
         for path in sorted(base.glob(f"*/{filename}")):
-            if not _owned_skill(path, owner):
+            if not _owned_skill(path, owner, shut):
                 continue
             found.append(SkillSource(path.parent.name, path, owner, is_shared))
     return tuple(found)
 
 
-def _owned_skill(path: Path, owner: Path) -> bool:
+def _owned_skill(path: Path, owner: Path, shut: int) -> bool:
     if ("plugins", "cache") in zip(path.parts, path.parts[1:]):
         return False
     try:
         if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
             return False
         for parent in path.parents:
-            if not only_mine(parent):
+            if not only_mine(parent, shut):
                 return False
             if parent == owner:
-                return only_mine(path)
+                return only_mine(path, shut)
             if (parent / ".git").exists():
                 return False
     except (OSError, RuntimeError):

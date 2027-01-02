@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import ntpath
 import os
 import hashlib
 import shutil
@@ -60,6 +61,17 @@ def _git(repo: Path, *args: str) -> None:
     )
 
 
+def _says_how_to_get(test: unittest.TestCase, said: str, name: str, folder: Path) -> None:
+    """The command; for a folder with a drive letter the product gives words in its place."""
+    place = annex_fill.real_place(folder)
+    if ntpath.splitdrive(place)[0]:
+        test.assertIn(f"no command is given; get it with git annex get in {place}", said)
+        test.assertIn(name, said)
+        test.assertNotIn("annex get --", said)
+    else:
+        test.assertIn(f'annex get -- "{name}"', said)
+
+
 class TestAnnexPointer(unittest.TestCase):
     def test_pure_detection_and_message(self) -> None:
         for sample in (
@@ -107,8 +119,8 @@ class TestAnnexPointer(unittest.TestCase):
 
                 code, out, err = _run(ingest.main, "--kb", str(kb))
                 combined = out + err
-                self.assertIn('annex get -- "guide.md"', combined)
-                self.assertIn('annex get -- "notes.md"', combined)
+                _says_how_to_get(self, combined, "guide.md", docs)
+                _says_how_to_get(self, combined, "notes.md", docs)
                 self.assertNotIn("d" * 64, combined)
 
                 # Confirm dumps/ and ddl/ symlink defenses stay intact.
@@ -210,12 +222,17 @@ class TestContentKeptElsewhere(_RecordedFact):
     def assert_kept(self) -> None:
         # kept elsewhere is no fault, and the source is not saved: the second update reads it again and says so
         for command in (update.main, update.main, ingest.main):
-            self.assertIn('annex get -- "guide.md"', self.told(command))
+            _says_how_to_get(self, self.told(command), "guide.md", self.docs)
         for command, args in ((check.main, ()), (ask.main, ("refund rule",))):
             said = self.told(command, *args)
-            self.assertIn('annex get -- "guide.md"', said)
+            _says_how_to_get(self, said, "guide.md", self.docs)
             self.assertNotIn("cited document(s) are not there", said)
         self.assertIn("module.refund", said)
+
+    def test_a_folder_with_a_drive_letter_gets_words_in_place_of_the_command(self) -> None:
+        # Imitated: the folder as Windows names it.
+        with mock.patch.object(annex_fill, "real_place", return_value="C:\\docs"):
+            self.test_recording_from_a_dropped_document_says_how_to_get_it()
 
     def test_recording_from_a_dropped_document_says_how_to_get_it(self) -> None:
         guide = self.docs / "guide.md"
@@ -232,7 +249,7 @@ class TestContentKeptElsewhere(_RecordedFact):
                               "--alone", "a second rule", "--ask", "when is it paid?", "--say", "payout")
         said = out + err
         self.assertNotEqual(code, 0, said)
-        self.assertIn('annex get -- "guide.md"', said)
+        _says_how_to_get(self, said, "guide.md", self.docs)
         for inner in ("[Errno", "kag-snapshot-"):
             self.assertNotIn(inner, said)
 
@@ -408,6 +425,19 @@ class TestKeptElsewhereIsProved(_RecordedFact):
         self.keep_elsewhere(self.FIRST)
         codes, said = self.answers()
         self.assertEqual(codes, (0, 0, 0), said)
+
+    def test_line_ends_that_git_changed_are_the_same_content(self) -> None:
+        # Imitated: git as set up on Windows commits LF while the file on disk, which git-annex names, has CRLF.
+        crlf, edited = self.FIRST.replace("\n", "\r\n"), self.EDITED.replace("\n", "\r\n")
+        for committed, kept, expected in ((self.FIRST, crlf, (0, 0, 0)), (crlf, self.FIRST, (0, 0, 0)),
+                                          (self.FIRST, edited, (1, 1, 1))):
+            with self.subTest(committed=committed, kept=kept):
+                self.another()
+                (self.docs / "guide.md").write_bytes(committed.encode("utf-8"))
+                self.recorded()
+                self.keep_elsewhere(kept)
+                codes, said = self.answers()
+                self.assertEqual(codes, expected, said)
 
     def test_edited_and_then_moved_away_is_changed(self) -> None:
         self.recorded()
