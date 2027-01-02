@@ -19,6 +19,7 @@ from pathlib import Path
 
 from gungye_wiki.adapters.cache._paths import default_cache_dir
 from gungye_wiki.adapters.program import kind_of, starter
+from gungye_wiki.adapters.system.home_place import data_setting, usual_data_folder
 from gungye_wiki.adapters.system.on_path import python_of
 
 EXTRAS = ("map", "ddl")
@@ -87,13 +88,13 @@ def _sibling_venv(root: Path, names: tuple[str, ...] = PLAIN) -> Path | None:
     lock_file = root / "uv.lock"
     if not lock_file.is_file():
         return None
-    raw_home = os.environ.get("GUNGYE_WIKI_HOME", "")
+    raw_home = data_setting()
     if raw_home:
         home = Path(raw_home)
         if not home.is_absolute():
             return None
     else:
-        home = Path.home() / ".local" / "share" / "gungye-wiki"
+        home = usual_data_folder()
     versions = home / "program" / "versions"
     if not versions.is_dir() or versions.is_symlink():
         return None

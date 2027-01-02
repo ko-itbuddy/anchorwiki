@@ -54,6 +54,7 @@ from gungye_wiki.adapters.log_rows import LogRows, keep_seen, lessons_read, not_
 from gungye_wiki.adapters.own_log import ApartLog, OwnRepo, Remotes, is_below, read_own_log, remotes_around, write_own_log  # noqa: E402
 from gungye_wiki.adapters.peers import read_identity, read_list  # noqa: E402
 from gungye_wiki.adapters.program import as_commands_for, starter  # noqa: E402
+from gungye_wiki.adapters.system.home_place import expanded_path, user_home  # noqa: E402
 from gungye_wiki.adapters.system.kind import windows_paths  # noqa: E402
 from gungye_wiki.adapters.system.owner import files_have_owners  # noqa: E402
 from gungye_wiki.adapters.vcs.git_facts import forget  # noqa: E402
@@ -172,7 +173,7 @@ def _there(folder: Path, name: str | None) -> str:
 
 def _init(kb: str | None, name: str | None, as_default: bool) -> int:
     """Makes a log or takes one up, with a person's yes to its place. The first one is the default; another one becomes it only when that is asked for."""
-    folder = (Path(kb).expanduser() if kb else Path.home() / "gungye-wiki" / "work").resolve()
+    folder = (expanded_path(kb) if kb else user_home() / "gungye-wiki" / "work").resolve()
     if not str(folder).isprintable():
         raise CannotIndex("the path of this folder has characters that cannot be shown; choose another one")
     if other := read_own_log().apart_at(folder):
@@ -245,7 +246,7 @@ def _old_logs(home: Path) -> list[Path]:
 
 def _make_by_itself() -> None:
     """The first line makes the log: private, on this computer, in the usual folder, and nowhere a push could reach."""
-    home = Path.home()
+    home = user_home()
     if old := _old_logs(home):
         commands = "".join(f"\n  {_command(str(one), 'init', '--as-default')}" for one in old)
         raise AskAPerson(
@@ -1105,7 +1106,7 @@ def _wiki_of_the_log(own: OwnLog | ApartLog) -> Path:
     with contextlib.suppress(WhichKBError):
         if own.kb:
             return Path(resolve_kb(f"@{own.kb}"))
-    return Path.home()
+    return user_home()
 
 
 def _repos(ctx: KBContext, args: argparse.Namespace) -> int:
@@ -1122,7 +1123,7 @@ def _repos(ctx: KBContext, args: argparse.Namespace) -> int:
         write_own_log(read_own_log().having(replace(own, repos=tuple(r for r in own.repos if r.name != args.name))))
         print(f"ok log repos: {args.name} is not looked into any more; its lines stay")
         return 0
-    folder = Path(args.folder).expanduser().resolve()
+    folder = expanded_path(args.folder).resolve()
     top = top_of(str(folder)) if folder.is_dir() else ""
     if not top:
         raise CannotIndex(f"{shown(str(folder), 1000)} is no clone of a git repository")
@@ -1171,7 +1172,7 @@ def _apart(args: argparse.Namespace) -> int:
             print(f"{one.name}: {shown(one.kb, 1000)}; for what is done below {folders_of(one)}")
         print(f"ok log apart: {len(own.apart)}")
         return 0
-    place = Path(args.folder).expanduser().resolve()
+    place = expanded_path(args.folder).resolve()
     if args.what == "add":
         return _set_apart(place, args)
     found = next((log for log in own.apart if str(place) in log.folders), None)
@@ -1199,7 +1200,7 @@ def _set_apart(place: Path, args: argparse.Namespace) -> int:
     known = next((one for one in own.apart if one.name == args.name), None)
     if not args.kb and not known:
         raise CannotIndex("say where that log is to lie and what it is called: --kb <folder> --name <name>")
-    folder = Path(args.kb).expanduser().resolve() if args.kb else Path(known.kb if known else "")
+    folder = expanded_path(args.kb).resolve() if args.kb else Path(known.kb if known else "")
     there, name = _named(folder, args.name)
     if problem := problem_with("name", name or ""):
         raise CannotIndex(f"{problem}; say it with --name")
@@ -1316,7 +1317,7 @@ def _name_of_source(ctx: KBContext, wanted: str | None, project: str) -> str:
 
 def _location(ctx: KBContext, place: Path) -> str:
     """Below the home folder it is told from the knowledge base on, so that it holds on another computer too and names no user."""
-    kb_dir, home = Path(ctx.kb_dir).resolve(), Path.home().resolve()
+    kb_dir, home = Path(ctx.kb_dir).resolve(), user_home().resolve()
     if place.is_relative_to(home) and kb_dir.is_relative_to(home):
         said = Path(os.path.relpath(place, kb_dir)).as_posix()
         if Path(ctx.fs.place_here(str(ctx.kb_dir), said)) == place:
@@ -1349,7 +1350,7 @@ def _yes_to_lessons(place: Path, files: list[str], project: str, plan: Plan, aga
 def _add_files(ctx: KBContext, sources: list[dict[str, Any]], args: argparse.Namespace) -> int:
     from scripts._log_doubles import Plan, in_the_question, move_into_the_file, plan_for, take_out, tell_beside
 
-    project, place = unicodedata.normalize("NFC", args.project), Path(args.place).expanduser().resolve()
+    project, place = unicodedata.normalize("NFC", args.project), expanded_path(args.place).resolve()
     if not _is_project(project):
         raise CannotIndex(f"a project has at most 60 characters and none of | ( ) [ ] , : ^; {ALL} is for every project")
     if not str(place).isprintable() or str(place) != str(place).strip():

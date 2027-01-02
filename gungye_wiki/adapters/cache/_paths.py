@@ -13,6 +13,7 @@ import unicodedata
 from pathlib import Path
 
 from gungye_wiki.adapters.system.any_link import is_link
+from gungye_wiki.adapters.system.home_place import cache_folder
 from gungye_wiki.adapters.system.owner import belongs_to_me, files_have_owners
 from gungye_wiki.adapters.vcs.git_facts import once
 
@@ -28,10 +29,7 @@ def private_folder(folder: Path) -> bool:
 
 
 def default_cache_dir() -> Path:
-    override = os.environ.get("GUNGYE_WIKI_CACHE_DIR")
-    if override:
-        return Path(override)
-    return Path.home() / ".cache" / "gungye-wiki"
+    return cache_folder()
 
 
 def _letters(name: str) -> str:

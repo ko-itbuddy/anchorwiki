@@ -38,6 +38,7 @@ stop_if_too_old("self")  # before an import that such a Python cannot do
 from gungye_wiki import __version__  # noqa: E402
 from gungye_wiki.adapters import installation  # noqa: E402
 from gungye_wiki.adapters.activity_log import read_current  # noqa: E402
+from gungye_wiki.adapters.system.home_place import command_file, usual_data_folder  # noqa: E402
 from gungye_wiki.domain.activity import format_activity_line  # noqa: E402
 from gungye_wiki.adapters.plugin_sync import PluginSyncResult, sync_installed_plugins  # noqa: E402
 from gungye_wiki.adapters.program import installed_plugins, kind_of, legacy_installed_plugins, program_line, shim_target  # noqa: E402
@@ -257,7 +258,7 @@ def _print_uninstall(outcomes: list[UninstallOutcome], *, preserved: list[str]) 
 def _uninstall_program_and_shim(home: Path, *, dry_run: bool) -> tuple[list[UninstallOutcome], list[str]]:
     outcomes: list[UninstallOutcome] = []
     left: list[str] = []
-    shim = Path.home() / ".local" / "bin" / ("gye.cmd" if windows_shells() else "gye")
+    shim = command_file(windows_shells())
     target = shim_target(shim)
     if dry_run:
         if target and Path(target).is_relative_to(home / "versions"):
@@ -318,7 +319,7 @@ def _uninstall(
     if not cache:
         preserved.append("cache and parsers in ~/.cache/gungye-wiki")
     if not lsp:
-        preserved.append(f"language servers in {home.parent if home is not None else Path.home() / '.local' / 'share' / 'gungye-wiki'}")
+        preserved.append(f"language servers in {home.parent if home is not None else usual_data_folder()}")
     _print_uninstall(outcomes, preserved=preserved)
     return 1 if any(item.status == "failed" for item in outcomes) else 0
 

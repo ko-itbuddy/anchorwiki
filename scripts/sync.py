@@ -22,6 +22,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("sync", packages=True)  # before an import that such a Python cannot do
 
 from gungye_wiki.adapters.fs import LocalFS, is_closed  # noqa: E402
+from gungye_wiki.adapters.system.home_place import user_home  # noqa: E402
 from gungye_wiki.adapters.system.on_path import on_path  # noqa: E402
 from gungye_wiki.adapters.vcs.questions import open_questions, refusal  # noqa: E402
 from gungye_wiki.adapters.vcs.trust import Question  # noqa: E402
@@ -215,7 +216,7 @@ def _schedules(minutes: int, root: str, kb: str) -> dict[str, str]:
 
 def _posix_schedules(minutes: int, root: str, kb: str, uv: str, label: str) -> dict[str, str]:
     near = min(_CRON, key=lambda one: (abs(one - minutes), one))
-    log, place = f"{Path.home().as_posix()}/Library/Logs/{label}.log", f"~/Library/LaunchAgents/{label}.plist"
+    log, place = f"{user_home().as_posix()}/Library/Logs/{label}.log", f"~/Library/LaunchAgents/{label}.plist"
     job = {
         "Label": label, "ProgramArguments": [uv, "run", "scripts/sync.py", "once", "--kb", kb, "--mode", "always"],
         "WorkingDirectory": root, "StartInterval": minutes * 60, "StandardOutPath": log, "StandardErrorPath": log,

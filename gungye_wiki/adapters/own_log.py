@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from gungye_wiki.adapters.peers import read_list, replace_file
+from gungye_wiki.adapters.system.home_place import any_below, same_place
 from gungye_wiki.adapters.vcs.push_hook import shared_git_folder
 from gungye_wiki.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir
 from gungye_wiki.domain.peers import problem_with
@@ -75,12 +76,12 @@ class OwnLog(_Repos):
     def agreed_to(self, kb_dir: Path, mark: str) -> bool:
         """Whether the user said yes to these remotes for the log in this folder. It holds for that log alone, and whichever one is the default."""
         mine = self.of(kb_dir)
-        return mine is not None and mine.remotes == mark or any(one.remotes == mark and _same(Path(one.kb), kb_dir.resolve()) for one in self.agreed)
+        return mine is not None and mine.remotes == mark or any(one.remotes == mark and same_place(Path(one.kb), kb_dir.resolve()) for one in self.agreed)
 
     def agreeing(self, kb_dir: Path, mark: str) -> OwnLog:
         """With this yes for a log that is not the default one; "" takes it away."""
         folder = kb_dir.resolve()
-        others = tuple(one for one in self.agreed if not _same(Path(one.kb), folder))
+        others = tuple(one for one in self.agreed if not same_place(Path(one.kb), folder))
         return replace(self, agreed=(*others, Agreed(str(folder), mark)) if mark else others)
 
     def with_default(self, name: str, kb_dir: Path, mark: str) -> OwnLog:
@@ -123,14 +124,7 @@ def is_below(place: Path, folders: Iterable[str]) -> bool:
     ways = [place.absolute(), place.resolve()]
     if shared := shared_git_folder(ways[1]):
         ways.append(shared)
-    return any(_same(one, Path(folder)) for folder in folders for way in ways for one in (way, *way.parents))
-
-
-def _same(one: Path, other: Path) -> bool:
-    try:
-        return one == other or os.path.samefile(one, other)
-    except OSError:
-        return False
+    return any_below(ways, [Path(folder) for folder in folders])
 
 
 def own_log_file(*, home: Path | None = None, env: Mapping[str, str] | None = None) -> Path:

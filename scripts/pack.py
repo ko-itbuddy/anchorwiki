@@ -25,6 +25,7 @@ from gungye_wiki.adapters.pack_toml import GIT_PACK_PIN, TomlPackLoader  # noqa:
 from gungye_wiki.adapters.fs import LocalFS, with_packs  # noqa: E402
 from gungye_wiki.adapters.program import as_commands_for  # noqa: E402
 from gungye_wiki.adapters.system.any_link import is_link  # noqa: E402
+from gungye_wiki.adapters.system.home_place import expanded_path  # noqa: E402
 from gungye_wiki.adapters.vcs.git_env import PACK_REMOTE_SCHEMES, read_pack_git  # noqa: E402
 from gungye_wiki.application.git_pack_uc import GitPackPin, replacing_pack  # noqa: E402
 from gungye_wiki.application.kb_packs_uc import add_pack, remove_pack  # noqa: E402
@@ -110,7 +111,7 @@ def _git_url(address: str) -> str:
         if url.scheme != "file" and not url.hostname:
             raise ValueError("Git pack URL needs a hostname")
         return address
-    local = Path(address).expanduser()
+    local = expanded_path(address)
     if local.exists() and local.is_dir():
         return str(local.resolve())
     raise ValueError("use a Git URL or a local Git repository directory")

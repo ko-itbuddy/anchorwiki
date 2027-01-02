@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from gungye_wiki.adapters.system.home_place import data_setting, usual_data_folder
 from gungye_wiki.adapters.system.kind import binary_target
 from gungye_wiki.adapters.system.on_path import on_path
 from gungye_wiki.domain.signs import is_hex, is_number, is_word
@@ -70,7 +71,7 @@ class Ready:
 
 def share_dir(env: Mapping[str, str] = os.environ) -> Path:
     """Where Gungye Wiki puts what it installs."""
-    return Path(env.get("GUNGYE_WIKI_HOME") or Path.home() / ".local" / "share" / "gungye-wiki")
+    return Path(data_setting(env) or usual_data_folder())
 
 
 def _asset(entry: Mapping[str, Any], label: str) -> None:

@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path, PurePath
 
 from gungye_wiki import __version__
+from gungye_wiki.adapters.system.home_place import command_file, settings_setting, user_home
 from gungye_wiki.adapters.system.kind import windows_shells
 from gungye_wiki.domain.shell_words import quoted
 
@@ -125,7 +126,7 @@ SHIM_IS_SAFE = "looks for uv in full folders of PATH only"  # a start file witho
 
 def kind_of(root: Path) -> str:
     root = root.resolve()
-    places = [Path.home() / folder / place for _, folder, place in _PLUGINS]
+    places = [user_home() / folder / place for _, folder, place in _PLUGINS]
     places += [Path(os.environ[name]) / place for name, _, place in _PLUGINS if os.environ.get(name)]
     if any(root.is_relative_to(place.resolve()) for place in places):
         return "plugin"
@@ -146,7 +147,7 @@ def terminal_line(rest: str, root: Path = _ROOT, windows: bool | None = None) ->
     """`gye <rest>` as a person can paste it into a terminal window of their own: from any folder, and with the settings of the program
     that says it. `rest` is written as it is: `quoted` what is in it."""
     windows = windows_shells(windows)
-    settings = os.environ.get("GUNGYE_WIKI_CONFIG_DIR")
+    settings = settings_setting()
     if not settings and _installed_starts(root):
         return f"gye {rest}"
     line = f"{starter(root, windows)} {rest}"
@@ -187,7 +188,7 @@ def _installed_plugins(version_at: Callable[[Path], str], home_dir: Path | None 
     seen: set[tuple[str, Path]] = set()
     found: list[tuple[str, Path, str]] = []
     for tool, env_name, folder, place in _PLUGIN_TOOLS:
-        roots = [(home_dir if home_dir is not None else Path.home()) / folder / place]
+        roots = [(home_dir if home_dir is not None else user_home()) / folder / place]
         if home_dir is None and env_name and os.environ.get(env_name):
             roots.append(Path(os.environ[env_name]) / place)
         for root in roots:
@@ -261,8 +262,8 @@ def shim_is_safe(path: Path) -> bool:
 
 
 def legacy_shim(*, windows: bool | None = None, home_dir: Path | None = None) -> Path:
-    home = Path.home() if home_dir is None else home_dir
-    return home / ".local" / "bin" / ("anc.cmd" if windows_shells(windows) else "anc")
+    home = user_home() if home_dir is None else home_dir
+    return command_file(windows_shells(windows), home, "anc")
 
 
 def is_legacy_shim(path: Path) -> bool:

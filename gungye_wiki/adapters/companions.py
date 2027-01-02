@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from gungye_wiki.adapters.reader.config import load_models_config
+from gungye_wiki.adapters.system.home_place import user_home
 from gungye_wiki.adapters.vcs.trust import shown
 from gungye_wiki.domain.versions_fit import FITS, NOTE, Finding
 
@@ -35,7 +36,7 @@ def _listed(command: list[str]) -> list[dict[str, Any]] | None:
     try:
         done = subprocess.run(
             command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
-            env={**os.environ, **_QUIET}, cwd=Path.home(), stdin=subprocess.DEVNULL,  # not the open folder, which may be a stranger's
+            env={**os.environ, **_QUIET}, cwd=user_home(), stdin=subprocess.DEVNULL,  # not the open folder, which may be a stranger's
         )
         found = json.loads(done.stdout) if done.returncode == 0 else None
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):

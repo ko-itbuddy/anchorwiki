@@ -32,6 +32,7 @@ from gungye_wiki.adapters.ai_folder import keep_rules  # noqa: E402
 from gungye_wiki.adapters.peers import read_list  # noqa: E402
 from gungye_wiki.adapters.program import installed_plugins, starter  # noqa: E402
 from gungye_wiki.adapters.projection.plugin_proj import RULES_START, for_plugin  # noqa: E402
+from gungye_wiki.adapters.system.home_place import user_home  # noqa: E402
 from gungye_wiki.adapters.system.on_path import on_path  # noqa: E402
 from gungye_wiki.adapters.system.processes import changed_by_cmd  # noqa: E402
 from gungye_wiki.adapters.which_kb import kb_of_folder  # noqa: E402
@@ -60,7 +61,7 @@ def _rules() -> str:
 
 def _prepare(tool: str) -> list[str]:
     """Brings the rules in ~/gungye-wiki up to date and returns what the tool is given before the options of the user."""
-    home = Path.home() / "gungye-wiki"
+    home = user_home() / "gungye-wiki"
     home.mkdir(exist_ok=True)
     for file in keep_rules(home, _rules()):
         print(f"note {tool}: {file} is yours and stays as it is; delete it to get that of this version", file=sys.stderr)
@@ -79,7 +80,7 @@ def _meant(wiki: str) -> str:
         return ""
     if problem := problem_with("name", wiki):
         raise ValueError(f"{problem}; an option of the tool begins with `-`, and `--` goes before other words for it")
-    home = Path.home() / "gungye-wiki"
+    home = user_home() / "gungye-wiki"
     listed = next((kb for kb in read_list() if kb.name == wiki), None)
     folder = Path(listed.path) if listed else home / wiki
     if not folder.is_dir():
@@ -117,7 +118,7 @@ def _environment(wiki: str, kb: str) -> dict[str, str]:
 
 
 def _run(program: str, options: list[str], wiki: str, kb: str) -> int:
-    with subprocess.Popen([program, *options], cwd=Path.home() / "gungye-wiki", env=_environment(wiki, kb)) as process:
+    with subprocess.Popen([program, *options], cwd=user_home() / "gungye-wiki", env=_environment(wiki, kb)) as process:
         # Ctrl-C in the terminal reaches both; it is meant for the tool, which decides what it ends.
         before = signal.signal(signal.SIGINT, signal.SIG_IGN)
         try:
@@ -149,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
             kb = _meant(wiki)
             own = _prepare(tool)
             if kb:
-                print(f"note {tool}: opened in {Path.home() / 'gungye-wiki'}; the wiki meant there is {wiki} (--kb {quoted(kb)})", file=sys.stderr)
+                print(f"note {tool}: opened in {user_home() / 'gungye-wiki'}; the wiki meant there is {wiki} (--kb {quoted(kb)})", file=sys.stderr)
         except (OSError, ValueError) as exc:
             print(f"FAIL {tool} {exc}", file=sys.stderr)
             return 1

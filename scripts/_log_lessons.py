@@ -27,7 +27,7 @@ from gungye_wiki.adapters.lessons_shown import note_shown, shown_lately
 from gungye_wiki.adapters.own_log import ApartLog, OwnLog, OwnRepo, read_own_log
 from gungye_wiki.adapters.peers import read_identity, read_list
 from gungye_wiki.adapters.store.first import RowsFirst
-from gungye_wiki.adapters.system.home_place import under_home
+from gungye_wiki.adapters.system.home_place import expanded_path, under_home, user_home
 from gungye_wiki.adapters.system.processes import sync_skillshare
 from gungye_wiki.adapters.vcs.own_clone import changed_since, top_of
 from gungye_wiki.adapters.vcs.push_hook import checkout_of
@@ -114,7 +114,7 @@ def _mark(fact: Mapping[str, Any]) -> str:
 
 
 def from_home(place: Path) -> str:
-    home = Path.home()
+    home = user_home()
     found = under_home(place, home)
     return shown(f"~/{found.relative_to(home.resolve()).as_posix()}" if found else place, 1000)
 
@@ -318,7 +318,7 @@ def _clone_at_hand(files: Iterable[str], *, worktree: bool = False) -> str:
     """The clone in which the files of the work lie, or will. The folder of the command alone says nothing: it may be the one of this program."""
     for name in files:
         try:
-            place = Path.cwd() / Path(name).expanduser()
+            place = Path.cwd() / expanded_path(name)
             if place.exists() or len(Path(name).parts) > 1 and place.parent.is_dir():
                 if worktree:
                     if checkout := checkout_of(place):

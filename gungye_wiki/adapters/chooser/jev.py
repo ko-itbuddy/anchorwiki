@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from gungye_wiki.adapters.system.home_place import expanded_path
 from gungye_wiki.adapters.vcs.trust import only_mine, settings_dir
 from gungye_wiki.domain.keyword_choice import NONE, SAYS_NOTHING, UNSURE, Answer, Question
 from gungye_wiki.domain.peers import PUBLIC
@@ -108,7 +109,7 @@ def _ca_file(cfg: dict[str, Any]) -> tuple[str, str]:
         if not cleaned:
             return "", ""
         try:
-            path = Path(cleaned).expanduser()
+            path = expanded_path(cleaned)
             if not path.is_absolute():
                 path = settings_dir() / path
             if path.is_file():

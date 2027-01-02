@@ -13,6 +13,7 @@ from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 
 from gungye_wiki.adapters.system.file_lock import try_lock
+from gungye_wiki.adapters.system.home_place import data_setting, usual_data_folder
 from gungye_wiki.adapters.system.on_path import is_full
 from gungye_wiki.domain.signs import is_number
 
@@ -63,12 +64,12 @@ def latest_version_dir(home: Path) -> Path | None:
 def installed_home(env: Mapping[str, str] | None = None, home_dir: Path | None = None) -> Path | None:
     """The installed `<GUNGYE_WIKI_HOME or ~/.local/share/gungye-wiki>/program` folder on this computer, if present."""
     source = os.environ if env is None else env
-    if raw := source.get("GUNGYE_WIKI_HOME", "").strip():
+    if raw := data_setting(source).strip():
         if not is_full(raw):
             return None
         base = Path(raw)
     else:
-        base = (Path.home() if home_dir is None else home_dir) / ".local" / "share" / "gungye-wiki"
+        base = usual_data_folder(home_dir)
     program = base / "program"
     return program if latest_version_dir(program) is not None else None
 

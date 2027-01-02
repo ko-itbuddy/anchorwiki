@@ -18,7 +18,7 @@ from gungye_wiki.adapters.cache._paths import link_stops_cache, private_folder
 from gungye_wiki.adapters.cache.view_cache import _owned_views
 from gungye_wiki.adapters.system.any_link import is_link
 from gungye_wiki.adapters.system.change_time import changed_ns
-from gungye_wiki.adapters.system.home_place import under_home
+from gungye_wiki.adapters.system.home_place import under_home, user_home
 from gungye_wiki.adapters.system.kind import system_name, windows_paths
 from gungye_wiki.adapters.system.owner import belongs_to_me, files_have_owners
 from gungye_wiki.adapters.vcs.git_env import run_git
@@ -103,7 +103,7 @@ def _absolute_folder(folder: Path) -> Path:
     if system_name() == "Darwin" and path.anchor == "/" and path.parts[1:2] in {("var",), ("tmp",), ("etc",)}:
         if Path("/", path.parts[1]).lstat().st_uid == 0:
             path = Path("/private", *path.parts[1:])
-    return under_home(path, Path.home()) or path
+    return under_home(path, user_home()) or path
 
 
 def _supports_dir_fd() -> bool:

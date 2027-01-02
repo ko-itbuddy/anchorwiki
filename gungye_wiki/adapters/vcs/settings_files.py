@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from gungye_wiki.adapters.system.home_place import home_of
 
 _ORIGINS: dict[str, None] = {}  # settings files that git has named in this process, beside those of a repository
 
@@ -40,7 +41,7 @@ def _git_dir(entry: Path) -> Path:
 
 
 def _home(env: dict[str, str]) -> Path:
-    return Path(env.get("HOME") or os.path.expanduser("~"))
+    return home_of(env)
 
 
 def _of_the_user(env: dict[str, str]) -> list[Path]:

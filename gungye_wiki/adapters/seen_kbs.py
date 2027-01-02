@@ -23,6 +23,7 @@ from typing import TextIO
 from gungye_wiki.adapters.system.any_link import is_link
 from gungye_wiki.adapters.cache._paths import default_cache_dir
 from gungye_wiki.adapters.peers import replace_file
+from gungye_wiki.adapters.system.home_place import holds_home
 from gungye_wiki.adapters.system.names_here import one_name
 from gungye_wiki.adapters.system.owner import belongs_to_me
 from gungye_wiki.adapters.system.passing_places import is_temporary
@@ -151,7 +152,7 @@ def _folders_in(folder: Path, most: int | None = None) -> Iterator[Path]:
 
 def _beside(top: Path) -> Iterator[Path]:
     """Not when they lie in the home folder or above it: Documents, Desktop and other people's folders are there."""
-    if Path.home().resolve().is_relative_to(top.parent):
+    if holds_home(top.parent):
         return
     for folder in _folders_in(top.parent, _MOST_BESIDE):
         if folder != top:
