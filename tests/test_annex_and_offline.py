@@ -6,6 +6,8 @@ import contextlib
 import io
 import json
 import os
+import hashlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,11 +28,13 @@ from gungye_wiki.adapters.ddl.files import load_sql_files  # noqa: E402
 from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
 from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from gungye_wiki.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
-from gungye_wiki.adapters.vcs import all_settings  # noqa: E402
+from gungye_wiki.adapters.vcs import all_settings, annex_fill  # noqa: E402
 from gungye_wiki.application.build_uc import build_kb  # noqa: E402
 from gungye_wiki.application.gateway import init_kb, record_row  # noqa: E402
 from gungye_wiki.domain import stand_in  # noqa: E402
-from scripts import add_source, build, check, eval as eval_cli, fetch, ingest, init  # noqa: E402
+from gungye_wiki.domain.stand_in import annex_pointer_message  # noqa: E402
+from scripts import add_source, ask, build, check, eval as eval_cli, fetch, ingest, init, record, update  # noqa: E402
+from test_untrusted_folders import Case, lines_of  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
 
 
@@ -72,7 +76,7 @@ class TestAnnexPointer(unittest.TestCase):
         ):
             with self.subTest(plain=plain):
                 self.assertFalse(stand_in.is_annex_pointer(plain))
-        self.assertIn("git annex get assets/guide.md", stand_in.annex_pointer_message("assets/guide.md"))
+        self.assertIn("git annex get assets/guide.md", stand_in.annex_pointer_message("assets/guide.md", f"/annex/objects/SHA256E-s10--{'a' * 64}"))
 
     def test_ingest_reports_annex_symlink_and_unlocked_pointer_without_dropping_prior_text(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -93,14 +97,14 @@ class TestAnnexPointer(unittest.TestCase):
                 self.assertEqual(_run(build.main, "--kb", str(kb))[0], 0)
 
                 guide.unlink()
-                guide.symlink_to("../../.git/annex/objects/ab/cd/SHA256E-s10--deadbeef/SHA256E-s10--deadbeef")
-                notes.write_text("/annex/objects/SHA256E-s10--beef\n", encoding="utf-8")
+                guide.symlink_to("../" + _LINK.format("d" * 64))
+                notes.write_text(f"/annex/objects/SHA256E-s10--{'b' * 64}\n", encoding="utf-8")
 
                 code, out, err = _run(ingest.main, "--kb", str(kb))
                 combined = out + err
                 self.assertIn("git annex get guide.md", combined)
                 self.assertIn("git annex get notes.md", combined)
-                self.assertNotIn("SHA256E-s10--deadbeef", combined)
+                self.assertNotIn("d" * 64, combined)
 
                 # Confirm dumps/ and ddl/ symlink defenses stay intact.
                 dump_link = kb / "dumps" / "fake.sql"
@@ -116,6 +120,203 @@ class TestAnnexPointer(unittest.TestCase):
                 ddl_files, ddl_gaps = load_sql_files("ddl", str(ddl_dir))
                 self.assertEqual(list(ddl_files), ["real.sql"])
                 self.assertEqual([g.reason for g in ddl_gaps], ["symlink"])
+
+
+_LINK = "../.git/annex/objects/ab/cd/SHA256E-s10--{0}/SHA256E-s10--{0}"
+
+
+class TestContentKeptElsewhere(Case):
+    """A cited document whose content git-annex keeps elsewhere, or that is not there at all."""
+
+    own_process = False
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.repo, self.wiki = self.tmp / "repo", str(self.tmp / "wiki")
+        self.docs = self.repo / "docs"
+        self.docs.mkdir(parents=True)
+        (self.docs / "guide.md").write_text("# Refund rule\n\nA refund is paid within seven days.\n", encoding="utf-8")
+        _git(self.repo, "init", "-q")
+
+    def read(self) -> None:
+        """A wiki of the folder with one fact that a person recorded from the document."""
+        _git(self.repo, "commit", "-qm", "docs")
+        self.assertEqual(_run(init.main, "--pack", str(ROOT / "packs" / "code-repo"), "--kb", self.wiki)[0], 0)
+        self.assertEqual(_run(add_source.main, "docs", str(self.docs), "--kind", "doc", "--kb", self.wiki)[0], 0)
+        self.accepted(update.main, "--kb", self.wiki)
+        row = {"id": "module.refund", "type": "module", "label": "Refund rule", "summary": "Refunds are paid in seven days",
+               "attrs_json": {"path": "guide.md"}, "origin": "agent", "confidence": "heuristic"}
+        self.accepted(record.main, "node", "--kb", self.wiki, "--json", json.dumps(row), "--evidence", "docs:guide.md:Refund rule",
+                      "--alone", "the only rule", "--ask", "when is a refund paid?", "--say", "money back")
+
+    def accepted(self, command, *args: str) -> None:
+        """The command, after the user said yes to what it asked about, in the settings folder of this test."""
+        code, out, err = _run(command, *args)
+        if code == 4:
+            with self.list.open("a", encoding="utf-8") as written:
+                written.writelines(line + "\n" for line in lines_of(out + err))
+            self.list.chmod(0o600)
+            code, out, err = _run(command, *args)
+        self.assertEqual(code, 0, out + err)
+
+    def told(self, command, *args: str) -> str:
+        code, out, err = _run(command, *args, "--kb", self.wiki)
+        said = out + err
+        self.assertEqual(code, 0, said)
+        for inner in ("[Errno", "kag-snapshot-", "lead out of it"):
+            self.assertNotIn(inner, said)
+        return said
+
+    def assert_kept(self) -> None:
+        _, out, err = _run(ingest.main, "--kb", self.wiki)  # ends with 1: it could not read the document
+        self.assertIn("git annex get guide.md", out + err)
+        for command, args in ((check.main, ()), (ask.main, ("refund rule",))):
+            said = self.told(command, *args)
+            self.assertIn("git annex get guide.md", said)
+            self.assertNotIn("cited document(s) are not there", said)
+        self.assertIn("module.refund", said)
+
+    def test_a_link_and_a_pointer_without_content(self) -> None:
+        for name in ("link", "pointer"):
+            with self.subTest(name=name):
+                shutil.rmtree(self.tmp / "wiki", ignore_errors=True)
+                guide = self.docs / "guide.md"
+                guide.unlink()
+                guide.write_text("# Refund rule\n\nA refund is paid within seven days.\n", encoding="utf-8")
+                _git(self.repo, "add", "-A")
+                self.read()
+                guide.unlink()
+                if name == "link":
+                    guide.symlink_to(_LINK.format("a" * 64))
+                else:
+                    guide.write_text(f"/annex/objects/SHA256E-s10--{'a' * 64}\n", encoding="utf-8")
+                _git(self.repo, "commit", "-qam", name)
+                self.assert_kept()
+
+    def test_a_cited_document_that_is_not_there_is_named(self) -> None:
+        (self.docs / "other.md").write_text("# Delivery\n\nAn order is sent the next day.\n", encoding="utf-8")  # the folder stays
+        _git(self.repo, "add", "-A")
+        self.read()
+        _git(self.repo, "rm", "-q", "docs/guide.md")
+        _git(self.repo, "commit", "-qm", "gone")
+        _run(update.main, "--kb", self.wiki)
+        _, out, err = _run(check.main, "--kb", self.wiki)
+        self.assertIn("1 cited document(s) are not there: docs:guide.md", out + err)
+        self.assertNotIn("git annex", out + err)
+
+    @unittest.skipUnless(shutil.which("git-annex"), "git-annex is not installed")
+    def test_a_repository_of_git_annex_after_approval(self) -> None:
+        self.own_setting("user.name", "Test")
+        self.own_setting("user.email", "test@example.org")
+        for name in ("locked", "unlocked"):
+            with self.subTest(name=name):
+                for old in (self.repo, self.tmp / "wiki"):
+                    subprocess.run(["chmod", "-R", "u+w", str(old)], check=False, capture_output=True)
+                    shutil.rmtree(old, ignore_errors=True)
+                self.docs.mkdir(parents=True)
+                (self.docs / "guide.md").write_text("# Refund rule\n\nA refund is paid within seven days.\n", encoding="utf-8")
+                for args in (("init", "-q"), ("annex", "init", "-q"), ("annex", "add", "-q", "docs")):
+                    _git(self.repo, *args)
+                # A locked file cannot be read from a commit even with its content here, so both are read unlocked.
+                _git(self.repo, "commit", "-qm", "added")
+                _git(self.repo, "annex", "unlock", "-q", "docs")
+                self.read()
+                self.assertNotIn("git annex get", self.told(check.main))  # the content is here: as before
+                if name == "locked":
+                    _git(self.repo, "annex", "lock", "-q", "docs")
+                    _git(self.repo, "commit", "-qm", "locked again")
+                _git(self.repo, "annex", "drop", "-q", "--force", "docs")
+                self.assert_kept()
+
+
+class TestAnnexContentPutIntoSnapshot(Case):
+    """What git committed names the object; only an object that is exactly that content is read. git-annex is not needed."""
+
+    own_process = False
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.snapshot, self.git_folder = self.tmp / "snapshot", self.tmp / "repo" / ".git"
+        self.snapshot.mkdir()
+        self.said: list[str] = []
+
+    def keep(self, content: bytes, *, backend: str = "SHA256E", at: Path | None = None) -> str:
+        key = f"{backend}-s{len(content)}--{hashlib.sha256(content).hexdigest()}{'.md' if backend == 'SHA256E' else ''}"
+        folder = (at or self.git_folder / "annex" / "objects") / "aa" / "bb" / key
+        folder.mkdir(parents=True)
+        (folder / key).write_bytes(content)
+        return key
+
+    def pointer(self, name: str, key: str) -> Path:
+        file = self.snapshot / name
+        file.write_text(f"/annex/objects/{key}\n", encoding="utf-8")
+        return file
+
+    def fill(self) -> None:
+        annex_fill.fill(self.snapshot, self.git_folder, self.said.append)
+
+    def test_a_pointer_and_a_link_get_the_committed_content(self) -> None:
+        first, second = self.keep(b"# One\n"), self.keep(b"# Two\n")
+        pointer, link = self.pointer("one.md", first), self.snapshot / "two.md"
+        link.symlink_to(f".git/annex/objects/xx/yy/{second}/{second}")
+        self.fill()
+        self.assertEqual((pointer.read_bytes(), link.is_symlink(), link.read_bytes(), self.said), (b"# One\n", False, b"# Two\n", []))
+
+    def test_an_object_reached_through_a_link_out_of_the_git_folder_is_not_read(self) -> None:
+        elsewhere = self.tmp / "elsewhere"
+        key = self.keep(b"# Far\n", at=elsewhere)
+        objects = self.git_folder / "annex" / "objects"
+        objects.mkdir(parents=True)
+        (objects / "aa").symlink_to(elsewhere / "aa", target_is_directory=True)
+        file = self.pointer("far.md", key)
+        self.fill()
+        self.assertEqual(file.read_text(encoding="utf-8"), f"/annex/objects/{key}\n")
+
+    def test_an_object_that_is_not_the_committed_content_is_not_copied(self) -> None:
+        key = self.keep(b"# Committed\n")
+        (self.git_folder / "annex" / "objects" / "aa" / "bb" / key / key).write_bytes(b"# Changed!!\n")
+        file = self.pointer("guide.md", key)
+        self.fill()
+        self.assertEqual(file.read_text(encoding="utf-8"), f"/annex/objects/{key}\n")
+        self.assertEqual(self.said, ["guide.md: the content here is not what git committed; it is not read"])
+        self.assertEqual(sorted(p.name for p in self.snapshot.iterdir()), ["guide.md"])
+
+    def test_only_documents_with_a_proving_key_are_copied(self) -> None:
+        film, weak = self.keep(b"film"), self.keep(b"weak", backend="WORM")
+        files = self.pointer("film.mp4", film), self.pointer("weak.md", weak)
+        self.fill()
+        self.assertTrue(all(f.read_text(encoding="utf-8").startswith("/annex/objects/") for f in files))
+        self.assertIn("cannot be read here", annex_pointer_message("weak.md", files[1].read_text(encoding="utf-8")))
+
+    def test_a_value_that_is_refused_in_a_document_is_refused_in_an_annexed_one(self) -> None:
+        self.own_setting("user.name", "Test")
+        self.own_setting("user.email", "test@example.org")
+        repo, wiki = self.tmp / "repo", str(self.tmp / "wiki")
+        docs = repo / "docs"
+        docs.mkdir(parents=True)
+        value = "Invented-Value-4711x"
+        text = f"# Access\n\ndb_password={value}\n\n# Refund\n\nPaid within seven days.\n"
+        _git(repo, "init", "-q")
+        key = self.keep(text.encode("utf-8"))
+        (docs / "annexed.md").symlink_to(f"../.git/annex/objects/xx/yy/{key}/{key}")
+        (docs / "plain.md").write_text(text, encoding="utf-8")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "docs")
+        said = []
+        for command, args in ((init.main, ("--pack", str(ROOT / "packs" / "code-repo"))), (add_source.main, ("docs", str(docs), "--kind", "doc")),
+                              (update.main, ()), (ask.main, ("refund",))):
+            code, out, err = _run(command, *args, "--kb", wiki)
+            if code == 4:
+                with self.list.open("a", encoding="utf-8") as written:
+                    written.writelines(line + "\n" for line in lines_of(out + err))
+                self.list.chmod(0o600)
+                code, out, err = _run(command, *args, "--kb", wiki)
+            said.append(out + err)
+        self.assertNotIn(value, "".join(said))
+        self.assertIn("annexed.md", said[2] + said[3])
+        named = {name: [line for line in said[2].splitlines() if line.startswith("refused ") and name in line] for name in ("annexed.md", "plain.md")}
+        self.assertEqual([line.replace("annexed.md", "plain.md") for line in named["annexed.md"]], named["plain.md"])
+        self.assertTrue(named["plain.md"], said[2])
 
 
 class TestAnnexTrustLabeling(unittest.TestCase):

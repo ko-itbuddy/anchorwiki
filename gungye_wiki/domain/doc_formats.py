@@ -9,6 +9,10 @@ MOST_EXTRACTED_LETTERS = 32_000_000
 BINARY_DOC_EXTENSIONS = frozenset({".hwpx", ".docx", ".pptx", ".xlsx", ".pdf", ".hwp", ".apkg"})
 TEXT_DOC_EXTENSIONS = frozenset({".srt", ".vtt", ".csv", ".tsv"})
 EXTRA_DOC_EXTENSIONS = BINARY_DOC_EXTENSIONS | TEXT_DOC_EXTENSIONS
+# Endings of documents that are read out of a file on the disk.
+READ_FROM_A_FILE = EXTRA_DOC_EXTENSIONS | {".md", ".markdown", ".mdx", ".txt", ".rst", ".adoc", ".json", ".yaml", ".yml", ".toml",
+                                           ".sql", ".html", ".htm", ".xml"}
+MOST_BYTES = 20_000_000  # of one file that is read
 EXTRA_DOC_GLOBS = ("*.hwpx", "*.docx", "*.pptx", "*.xlsx", "*.csv", "*.tsv", "*.srt", "*.vtt", "*.pdf", "*.hwp", "*.apkg")
 
 

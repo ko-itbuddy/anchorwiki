@@ -21,7 +21,7 @@ from typing import Any
 
 from gungye_wiki.adapters.vcs.git_facts import once
 from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
-from gungye_wiki.adapters.vcs.inside import source_file_name
+from gungye_wiki.adapters.vcs.inside import annex_stand_in, source_file_name
 from gungye_wiki.adapters.vcs.source_files import content_state, files_under, read_doc_text, read_json, sha256_text
 from gungye_wiki.domain.cache_policy import check_cache_path_admission
 from gungye_wiki.domain.chunking import TITLES_MODE, RawChunk, chunk_list_lines, chunk_markdown_sections, chunk_markdown_titles, places_by_line
@@ -39,6 +39,7 @@ from gungye_wiki.domain.model import (
 from gungye_wiki.domain.not_seen import ClosedByName
 from gungye_wiki.domain.signs import is_number
 from gungye_wiki.domain.source_date import NO_GIT, NOT_COMMITTED, NOT_STORED, SourceDate, since_missing, unknown
+from gungye_wiki.domain.stand_in import annex_pointer_message
 from gungye_wiki.ports.protocols import RevisionedDocPort, SourceCache
 
 _AT_ONCE = 4  # git processes that date the lines of files
@@ -193,6 +194,16 @@ class DocEvidenceAdapter:
             raise ValueError(f"doc_id leaves the source: {doc_id!r}")
         return target
 
+    def _kept_elsewhere(self, src: Source, doc_id: str) -> str:
+        """What git-annex left in place of this document, "" when its content is here or it is not one of git-annex."""
+        if self.revision_port is not None or unsafe_relpath(doc_id):
+            return ""
+        base = Path(src.location)
+        if doc_id == base.name and not base.is_dir():  # the source is this one document
+            return annex_stand_in(base)
+        file = base / doc_id
+        return annex_stand_in(file) if file.parent.resolve().is_relative_to(base.resolve()) else ""
+
     def document_of(self, src: Source, loc: Locator, gye: Anchor) -> str:
         doc_id = str(loc.data.get("doc_id") or "")
         if self.revision_port is not None and (gye.data.get("revision") or self.revision_port.current_revision(src, doc_id) is not None):
@@ -263,6 +274,8 @@ class DocEvidenceAdapter:
         expected_rev = str(gye.data["revision"]) if gye.data.get("revision") else None
         section = str(loc.data.get("section", "root"))
         para = int(loc.data.get(self.number, 1))
+        if stand_in := self._kept_elsewhere(src, doc_id):
+            return Drift(status=DriftStatus.UNCHECKED, detail=annex_pointer_message(doc_id, stand_in), kept_elsewhere=True)
 
         cur_rev = self.current_revision(src, doc_id)
         # Only a real revision port may vouch for text without reading it; a local

@@ -19,6 +19,11 @@ Keep large assets in **external cloud storage** and commit only lightweight poin
 - **Never track `kb/dumps/*.sql` or `kb.db*` with `git-annex` or `Git LFS`.** Gungye Wiki rejects symlinks inside `dumps/` for integrity.
 - **Keep DDL and code sources as regular Git files.** Symlinks are skipped during DDL scanning; apply `git-annex` only to separate heavy asset directories such as `assets/`.
 - Index lightweight summaries, purposes, paths, and links in Gungye Wiki instead of raw binaries. (See issue `#127` for external Drive/video URL citations and issue `#364` for `git-annex` pointer detection.)
+- **When a document the wiki reads as an original is a `git-annex` file:** if the content is on this computer, it is read and the evidence is checked again. If it is not, the row stays and `ask` and `check` show the path and `git annex get <path>`.
+  - Only `SHA256` and `SHA256E` keys are read, and only when the content has the size and hash written in the key. For other keys the program only says that the content cannot be read here.
+  - Only files with a document ending (`.md`, `.txt`, `.pdf`, `.docx` and so on) up to 20 MB are read. Videos and other files are not copied.
+  - A link from a plain folder to another repository is not checked again.
+  - Behaviour on Windows has not been run; the tests imitate keys and pointer files.
 - **Never commit credentials.** Keep access keys, secret keys, and `rclone.conf` in environment variables or local config only.
 - **One-time trust approval (`gye trust`):** `git-annex` writes `annex.*`, `remote.*.annex-*`, and `filter.annex.*` keys into `.git/config`, which can make `gye check`, `gye eval`, or `gye update` stop with `exit 4` (`not_trusted`). After checking that you or your tool wrote those settings, run `gye trust --kb <kb-dir>` once in your own terminal (agents do not approve it for you).
 

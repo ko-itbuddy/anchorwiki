@@ -492,7 +492,7 @@ def cut_files(
             not_here[file] = LFS_POINTER
             continue
         if is_annex_pointer(text):
-            not_here[file] = annex_pointer_message(file)
+            not_here[file] = annex_pointer_message(file, text)
             continue
         _cut_document(cutting, stored, at, file, rule.strategy, text, cached)
     cutting.tell_closed(src.name, closed)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import Iterable, Iterator
 from os.path import isdir, isfile, lexists
@@ -11,6 +12,7 @@ from gungye_wiki.adapters.system.any_link import is_link
 from gungye_wiki.adapters.system.may_open import can_list
 from gungye_wiki.adapters.vcs.trust import Question, how_to_accept, is_trusted, shown, spelled
 from gungye_wiki.domain.model import unsafe_relpath
+from gungye_wiki.domain.stand_in import is_annex_pointer
 
 _TOLD: set[Path] = set()
 KB_FOLDERS = ("dumps", "snapshots", ".state", "kb.db")  # what the program reads and writes in a KB
@@ -54,6 +56,30 @@ def _resolves_inside(real: Path, candidate: Path) -> bool:
         return False
 
 
+def annex_link_target(path: Path) -> str:
+    """Where a link of git-annex without its content points, "" for every other path."""
+    if not path.is_symlink() or path.exists():
+        return ""
+    try:
+        target = os.readlink(path)
+    except OSError:
+        return ""
+    return target if is_annex_pointer(target) else ""
+
+
+def annex_stand_in(path: Path) -> str:
+    """The link target or pointer line of git-annex that lies where the file should, "" for every other path."""
+    if path.is_symlink():
+        return annex_link_target(path)
+    try:
+        with path.open("rb") as stream:
+            start = stream.read(4097)
+    except OSError:
+        return ""
+    text = start.decode("utf-8", "replace")
+    return text if len(start) <= 4096 and is_annex_pointer(text) else ""
+
+
 def inside(base: Path, paths: Iterable[Path]) -> Iterator[Path]:
     """The paths below the folder `base` that do not lead out of it when links are followed."""
     try:
@@ -68,7 +94,7 @@ def inside(base: Path, paths: Iterable[Path]) -> Iterator[Path]:
             folders[folder] = _resolves_inside(real, folder)
         if folders[folder] and (not is_link(path) or _resolves_inside(real, path)):
             yield path
-        elif folders[folder]:
+        elif folders[folder] and not annex_link_target(path):  # that one is named where its content is asked for
             left_out.append(shown(path.relative_to(base)))
     if left_out and real not in _TOLD:
         _TOLD.add(real)

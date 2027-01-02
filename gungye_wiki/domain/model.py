@@ -259,6 +259,7 @@ class Drift:
     detail: str = ""
     new_locator: Locator | None = None
     new_anchor: Anchor | None = None
+    kept_elsewhere: bool = False  # the content is not on this computer; `detail` says how to get it
 
 
 @dataclass(frozen=True)

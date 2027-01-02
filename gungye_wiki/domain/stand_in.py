@@ -17,6 +17,15 @@ def is_annex_pointer(text: str) -> bool:
     if not line or "\n" in line or "\r" in line:
         return False
     norm = line.replace("\\", "/")
+    if _of_this_repository(norm):
+        return True
+    # A link to the object of another clone: .../.git/annex/objects/<..>/<key>/<key>
+    parts = norm.split("/")
+    return norm.startswith(("/", "../")) and "/.git/annex/objects/" in norm and parts[-1] == parts[-2]
+
+
+def _of_this_repository(norm: str) -> bool:
+    """A pointer line, or the target of a link into the git folder beside the file or above it."""
     if norm.startswith("/annex/objects/"):
         return len(norm) > len("/annex/objects/")
     while norm.startswith(("../", "./")):
@@ -24,8 +33,29 @@ def is_annex_pointer(text: str) -> bool:
     return norm.startswith(".git/annex/objects/") and len(norm) > len(".git/annex/objects/")
 
 
-def annex_pointer_message(path: str) -> str:
-    return f"only a git-annex pointer is here, not the content; get it with git annex get {path}"
+def annex_key(text: str) -> tuple[str, int, str] | None:
+    """(key, size, sha256) of a stand-in whose content can be proved by its name: SHA256 and SHA256E keys only."""
+    if not is_annex_pointer(text):
+        return None
+    key = text.strip().replace("\\", "/").rpartition("/")[2]
+    head, _, tail = key.partition("--")
+    backend, _, size = head.partition("-s")
+    digest, ending = tail[:64], tail[64:]
+    if backend not in ("SHA256", "SHA256E") or not (size.isascii() and size.isdigit()):
+        return None
+    if len(digest) != 64 or not set(digest) <= set("0123456789abcdef"):
+        return None
+    if ending and (backend == "SHA256" or not ending.startswith(".") or not ending.replace(".", "").replace("_", "").isalnum()):
+        return None
+    return key, int(size), digest
+
+
+def annex_pointer_message(path: str, stand_in: str) -> str:
+    """The command is named only where the content is read once it is here."""
+    said = "only a git-annex pointer is here, not the content"
+    if not (annex_key(stand_in) and _of_this_repository(stand_in.strip().replace("\\", "/"))):
+        return f"{said}, and it cannot be read here"
+    return f"{said}; get it with git annex get {path}"
 
 
 def is_pointer(text: str) -> bool:
