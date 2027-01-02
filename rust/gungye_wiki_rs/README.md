@@ -11,7 +11,7 @@ Python 3.11 이상에서 사용할 수 있는 선택형 PyO3 확장입니다. Py
 | 크레이트 | 잠금 버전 | 라이선스 |
 | --- | --- | --- |
 | memchr | 2.8.4 | Unlicense OR MIT |
-| pyo3 | 0.25.1 | MIT OR Apache-2.0 |
+| pyo3 | 0.30.1 | MIT OR Apache-2.0 |
 | regex | 1.13.2 | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
 | sha2 | 0.10.9 | MIT OR Apache-2.0 |

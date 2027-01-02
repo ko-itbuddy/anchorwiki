@@ -9,6 +9,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import shlex
 import sys
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -19,7 +20,7 @@ from difflib import unified_diff
 from pathlib import Path
 from typing import Any
 
-from gungye_wiki.adapters.ai_skills import SkillSource, rule_sources, skill_sources
+from gungye_wiki.adapters.ai_skills import SkillSource, rule_sources, skill_sources, skills_kept_out
 from gungye_wiki.domain.skill_provenance import promotion_is_present
 from gungye_wiki.adapters.lesson_folder import NOT_HERE, LessonFolder
 from gungye_wiki.adapters.lessons_shown import note_shown, shown_lately
@@ -686,6 +687,9 @@ def skill_review(ctx: KBContext, folder: Path, project: str, args: Namespace) ->
 
     here = Path.cwd()
     texts = _skill_texts(here)
+    for one in skills_kept_out(here):
+        repair = shown(shlex.join(["chmod", "go-w", *map(str, one.writable)]), 4000)
+        print(f"WARN log: the skill {shown(one.name)} is left out: group or others can write what it is made of. Repair: {repair}", file=sys.stderr)
     with checked_view(ctx) as view:
         known = _read(ctx, view, folder)
     lessons = list(holding(_of_project(known.lessons, project)))

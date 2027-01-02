@@ -67,9 +67,9 @@ def doc_text(name: str, data: bytes) -> str:
     return normalize_text_doc(name, text) if is_extra_doc(name) else text
 
 
-def read_doc_text(path: Path) -> str:
+def read_doc_text(path: Path, opens: bool = False) -> str:
     """Read a document file, extracting Markdown text for supported education and office formats."""
-    return doc_text(path.name, read_bytes(path))
+    return doc_text(path.name, read_bytes(path, opens))
 
 
 def text_sha256(text: str) -> str:

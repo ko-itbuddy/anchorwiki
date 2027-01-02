@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from gungye_wiki.adapters.cache._paths import default_cache_dir
 from gungye_wiki.adapters.fs import LocalFS
 from gungye_wiki.adapters.system.any_link import is_link
 from gungye_wiki.domain.lesson_move import TOLD
-from gungye_wiki.domain.lessons_shown import LISTED, Shown, history_cell, read_shown, still_kept, written
+from gungye_wiki.domain.lessons_shown import CLEARED, LISTED, Shown, history_cell, read_shown, still_kept, written
 
 
 def shown_file() -> Path:
@@ -78,15 +79,17 @@ def claim_shown(ids: Collection[str], today: date, session_id: str, helper: str 
 
 
 def clear_session_shown(session_id: str = "") -> None:
-    """Clear only the given conversation, or the current one if the hook did not name it. That it was told to move lessons stays: once is enough."""
+    """Lets the given conversation, or the current one if the hook did not name it, be shown its lessons again. Its lines stay: what moving
+    lessons counts is in how many conversations each came up. That it was told to move lessons holds too: once is enough."""
     conversation = history_cell(session_id or session_here())
     file = _safe_shown_file()
     if not conversation or file is None or not file.is_file():
         return
 
     def keep(before: str) -> str:
-        return "".join(line for line in before.splitlines(keepends=True)
-                       if line.split("\t", 2)[1:2] != [conversation] or line.rpartition("\t")[2].startswith(TOLD))
+        after = (replace(one, agent=CLEARED) if one.conversation == conversation and not one.id.startswith(TOLD) else one
+                 for one in read_shown(before))
+        return written(dict.fromkeys(after))  # one line for each, however often it is cleared
 
     LocalFS().change_private(str(file), keep)
 

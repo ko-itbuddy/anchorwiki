@@ -15,12 +15,13 @@ from gungye_wiki.application.snapshot_uc import folders_away
 from gungye_wiki.application.sources import chosen_sources, own_sources, resolve_source, source_place
 from gungye_wiki.domain.checks import reviewed_chunk_ids as _reviewed_chunk_ids
 from gungye_wiki.domain.chunking import RawChunk
-from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.model import Anchor, Locator, Rows
 from gungye_wiki.domain.pack_schema import Pack
 from gungye_wiki.domain.personal_data import Settings, document_of
 from gungye_wiki.domain.pieces import CommentSpans, Piece, links_now, not_replaced, number_repeats, of_unread, same_cut, texts_gone, without_sensitive
 from gungye_wiki.domain.redaction import Refusal
 from gungye_wiki.domain.source_state import is_read
+from gungye_wiki.domain.stand_in import KeptElsewhere
 from gungye_wiki.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS, codec_document_cache
 
 
@@ -231,6 +232,37 @@ def chunk_rows(
     return made, IngestOutcome(
         ok=True, chunks_written=len(new), errors=[], refused=refused, unread=unread, without_text=tuple(without_text), away=away,
         lost=lost, held=tuple(str(c["chunk_id"]) for c in held), personal=personal, told=tuple(cutting.told))
+
+
+def with_changed_elsewhere(
+    fs: WorkspaceFS,
+    codec: DumpCodec,
+    pack: Pack,
+    evidence_adapters: dict[str, EvidenceAdapter],
+    *,
+    kb_dir: str,
+    dump_dir: str,
+    unread: dict[tuple[str, str], str],
+) -> dict[tuple[str, str], str]:
+    """`unread`, where a cited document that only was not here is told as changed when what is kept elsewhere is other
+    content than the quoted one: the same answer as `check` gives."""
+    elsewhere = {key for key, why in unread.items() if isinstance(why, KeptElsewhere)}
+    if not elsewhere:
+        return unread
+    with codec.look(dump_dir) as look:
+        rows = look.everything()
+    sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(rows.table("source"))}
+    changed: dict[tuple[str, str], str] = {}
+    for evidence in rows.table("evidence"):
+        where = json.loads(evidence["locator_json"])
+        key = (evidence["source"], str(where.get("doc_id") or ""))
+        if key in elsewhere:
+            name = pack.adapter_of(evidence["kind"])
+            drift = evidence_adapters[name].is_current(
+                sources[key[0]], Locator(kind=name, data=where), Anchor(kind=name, data=json.loads(evidence["anchor_json"])))
+            if drift.unread_change:
+                changed[key] = drift.detail
+    return unread | changed
 
 
 def ingest_sources(

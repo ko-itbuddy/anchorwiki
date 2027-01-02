@@ -270,8 +270,24 @@ class SkillSource:
     shared: bool
 
 
+@dataclass(frozen=True)
+class KeptOut:
+    name: str
+    writable: tuple[Path, ...]  # the skill file and folders of this user that somebody else may write
+
+
 def skill_sources(place: Path, home: Path | None = None, shut: int = 0o022) -> tuple[SkillSource, ...]:
     """Only writable source namespaces. Installed plugins and projected copies are outside them. `shut` is who else may not write one."""
+    return tuple(source for source, writable in _skills_here(place, home, shut) if not writable)
+
+
+def skills_kept_out(place: Path, home: Path | None = None) -> tuple[KeptOut, ...]:
+    """Those that `skill_sources` leaves out only because others can write what is this user's own, so that `chmod` lets them in."""
+    return tuple(KeptOut(source.name, writable) for source, writable in _skills_here(place, home, 0o022)
+                 if writable and all(only_mine(path, 0) for path in writable))
+
+
+def _skills_here(place: Path, home: Path | None, shut: int) -> Iterator[tuple[SkillSource, tuple[Path, ...]]]:
     home = (home or Path.home()).resolve()
     shared = home / ".config" / "skillshare"
     project = _project_of(place.resolve(), home)
@@ -279,32 +295,32 @@ def skill_sources(place: Path, home: Path | None = None, shut: int = 0o022) -> t
     if project:
         roots.extend(((project, "agent-src/skills", "skill.src.md", False),
                       (project, "skills", _SKILL, False), (project, ".agents/skills", _SKILL, False)))
-    found = []
     for owner, folder, filename, is_shared in roots:
-        base = owner / folder
-        for path in sorted(base.glob(f"*/{filename}")):
-            if not _owned_skill(path, owner, shut):
-                continue
-            found.append(SkillSource(path.parent.name, path, owner, is_shared))
-    return tuple(found)
+        for path in sorted((owner / folder).glob(f"*/{filename}")):
+            if (writable := _writable_by_others(path, owner, shut)) is not None:
+                yield SkillSource(path.parent.name, path, owner, is_shared), writable
 
 
-def _owned_skill(path: Path, owner: Path, shut: int) -> bool:
+def _writable_by_others(path: Path, owner: Path, shut: int) -> tuple[Path, ...] | None:
+    """What of the file and the folders up to `owner` is not only this user's; a source has none. None: it is no source whatever its rights."""
     if ("plugins", "cache") in zip(path.parts, path.parts[1:]):
-        return False
+        return None
     try:
         if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
-            return False
+            return None
+        open_to: list[Path] = []
         for parent in path.parents:
             if not only_mine(parent, shut):
-                return False
+                open_to.append(parent)
             if parent == owner:
-                return only_mine(path, shut)
+                if not only_mine(path, shut):
+                    open_to.append(path)
+                return tuple(open_to)
             if (parent / ".git").exists():
-                return False
+                return None
     except (OSError, RuntimeError):
-        return False
-    return False
+        return None
+    return None
 
 
 def rule_sources(place: Path, home: Path | None = None) -> tuple[Path, ...]:
