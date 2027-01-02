@@ -17,7 +17,7 @@ Keep large assets in **external cloud storage** and commit only lightweight poin
 ## 2. Rules When Using Together with Gungye Wiki
 
 - **Never track `kb/dumps/*.sql` or `kb.db*` with `git-annex` or `Git LFS`.** Gungye Wiki rejects symlinks inside `dumps/` for integrity.
-- **Keep DDL and code sources as regular Git files.** Symlinks are skipped during DDL scanning; apply `git-annex` only to separate heavy asset directories such as `assets/`.
+- **Keep DDL and code sources as regular Git files.** Symlinks are skipped during DDL scanning. Use `git-annex` for heavy files such as video, images and raw data, and for documents you want to move away. Commit a document that the wiki reads as an original as a plain file before you move it.
 - Index lightweight summaries, purposes, paths, and links in Gungye Wiki instead of raw binaries. (See issue `#127` for external Drive/video URL citations and issue `#364` for `git-annex` pointer detection.)
 - **When a document the wiki reads as an original is a `git-annex` file:** if the content is on this computer, it is read and the evidence is checked again. If it is not, the row stays, and the git history of that document (up to the commit being checked, same path) decides what is told. History from before a rename is not followed.
 
