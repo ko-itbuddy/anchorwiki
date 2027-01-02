@@ -94,8 +94,8 @@ class Question:
         return _line(self.folder, self.facts) if _nameable(self.folder) else ""
 
 
-def only_mine(path: Path) -> bool:
-    return not files_have_owners() or belongs_to_me(path.stat(), 0o022)
+def only_mine(path: Path, shut: int = 0o022) -> bool:
+    return not files_have_owners() or belongs_to_me(path.stat(), shut)
 
 
 def written_by_others() -> str:

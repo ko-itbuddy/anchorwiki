@@ -27,6 +27,12 @@ COMMAND = "lessons --to-move"  # behind the program that the next test names
 FILLER = "The same kind of reason is repeated so that a few dozen lessons weigh as much as hundreds of short ones. " * 2
 
 
+def _git_bash() -> str:
+    """The bash of Git for Windows, "" when there is none."""
+    git = shutil.which("git") or ""
+    return next((str(up / "bin" / "bash.exe") for up in Path(git).parents if (up / "bin" / "bash.exe").is_file()), "")
+
+
 class TestMovingLessons(unittest.TestCase):
     setUp_of_hooks = base.TestLessonHooks.setUp
     _run = base.TestLessonHooks._run
@@ -91,7 +97,7 @@ class TestMovingLessons(unittest.TestCase):
                 return subprocess.run(f'cmd /d /s /c "{line}"', capture_output=True, text=True, encoding="utf-8", cwd=self.project,
                                       env=env, check=False, stdin=subprocess.DEVNULL)
             if name == "bash":  # of Git for Windows: the one of System32 is another system
-                return start([str(Path(shutil.which("git") or "").parents[1] / "bin" / "bash.exe"), "-s"], line + "\n")
+                return start([_git_bash(), "-s"], line + "\n")
             return start(["sh", "-c", line])
 
         def hook(copy: Path, name: str, *mode: str, **data: object) -> str:
@@ -108,6 +114,7 @@ class TestMovingLessons(unittest.TestCase):
                 first = shell(line.removesuffix("lessons --to-move") + 'add done "[shop] started"')
                 self.assertEqual(first.returncode, 0, first.stderr)
                 self.config_file.write_bytes(listed_for_the_hooks)
+                self.config_file.chmod(0o600)  # as the program writes its list: one the group may write says nothing
                 for name in shells:
                     listed = shell(line, name)
                     self.assertEqual((listed.returncode, listed.stdout.count(f"original: {self.source}:")), (0, MOVE_AT_ONCE), (name, listed.stderr))
@@ -267,6 +274,19 @@ class TestMovingLessons(unittest.TestCase):
                 self.assertEqual(self.moves.moved([one], "refunds", str(self.project)), [(one, "")])
                 written.unlink()
 
+    @unittest.skipUnless(hasattr(os, "getuid"), "Windows gives a file no such rights")
+    def test_a_source_that_the_own_group_may_write_is_looked_in_and_one_that_everybody_may_is_not(self) -> None:
+        # Imitates a Linux account with umask 0002, where every folder and file it makes is open to its own group.
+        one = self.lessons[0].id
+        source = self._skill([one])
+        below = [source, *(parent for parent in source.parents if parent.is_relative_to(self.home) and parent != self.home)]
+        for path in below:
+            path.chmod(0o777 if path.is_dir() else 0o666)
+        self.assertTrue(self._refused(one))
+        for path in below:
+            path.chmod(0o775 if path.is_dir() else 0o664)
+        self.assertEqual(self.moves.moved([one], "refunds", str(self.project)), [(one, "")])
+
     def test_a_skill_built_from_a_source_in_the_project_is_marked_only_there(self) -> None:
         one = self.lessons[0].id
         self._skill([], "project/agent-src/skills/refunds/skill.src.md")
@@ -302,6 +322,7 @@ class TestMovingLessons(unittest.TestCase):
         listed_for_the_hooks = self.config_file.read_bytes()
         self.assertEqual(log("add", "done", "[shop] started").returncode, 0)
         self.config_file.write_bytes(listed_for_the_hooks)  # the first line of a log lists its own files
+        self.config_file.chmod(0o600)  # as the program writes its list: one the group may write says nothing
         one, other = self.lessons[0].id, self.lessons[1].id
         listed = log("lessons", "--to-move")
         self.assertEqual((listed.returncode, listed.stdout.count(f"original: {self.source}:")), (0, MOVE_AT_ONCE), listed.stderr)
@@ -333,6 +354,19 @@ _GIT_BASH_ITSELF_CHANGES = 'a\\"b'  # whatever program it starts, so the starter
 _SAYS = "import json, sys\nprint(json.dumps([sys.argv[1:], sys.stdin.read()]))\nsys.exit(4)\n"
 
 
+class TestGitBash(unittest.TestCase):
+    def test_it_is_found_from_the_git_that_git_bash_itself_puts_first(self) -> None:
+        # Imitates Git for Windows seen from inside its bash, as in CI: the git of mingw64/bin comes first there.
+        with tempfile.TemporaryDirectory() as folder:
+            top = Path(folder)
+            for name in ("bin/bash.exe", "cmd/git.exe", "mingw64/bin/git.exe"):
+                (top / name).parent.mkdir(parents=True, exist_ok=True)
+                (top / name).write_bytes(b"")
+            for git in ("cmd/git.exe", "mingw64/bin/git.exe"):
+                with self.subTest(git=git), mock.patch("shutil.which", return_value=str(top / git)):
+                    self.assertEqual(_git_bash(), str(top / "bin" / "bash.exe"))
+
+
 @unittest.skipUnless(os.name == "nt", "gye.ps1 starts the program on Windows only")
 class TestTheWindowsStarter(unittest.TestCase):
     """The program gets every value as it was typed, and nothing in a value is run."""
@@ -356,8 +390,7 @@ class TestTheWindowsStarter(unittest.TestCase):
 
     def test_every_value_arrives_as_typed(self) -> None:
         by_the_line = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", self.starter]
-        bash = str(Path(shutil.which("git") or "").parents[1] / "bin" / "bash.exe")  # of Git for Windows
-        from_bash = [bash, "-c", 'powershell -NoProfile -ExecutionPolicy Bypass -File "$0" "$@"', self.starter]
+        from_bash = [_git_bash(), "-c", 'powershell -NoProfile -ExecutionPolicy Bypass -File "$0" "$@"', self.starter]
         from_git_bash = [word for word in _HARD if word != _GIT_BASH_ITSELF_CHANGES]
         for name, start, typed in (("a program", by_the_line, _HARD), ("Git Bash", from_bash, from_git_bash)):
             with self.subTest(called_by=name):
