@@ -13,6 +13,7 @@ from gungye_wiki.adapters.lesson_hook_store import LocalLessonHookStore
 from gungye_wiki.adapters.lessons_shown import note_shown, shown_lately
 from gungye_wiki.adapters.vcs.git_env import run_git
 from gungye_wiki.adapters.vcs.own_clone import ask_clone
+from gungye_wiki.domain.lessons_shown import Shown
 
 
 def _ignored(file: Path) -> bool:
@@ -21,8 +22,8 @@ def _ignored(file: Path) -> bool:
 
 
 class LocalLessonMoveStore(LocalLessonHookStore):
-    def history(self, today: date) -> list[str]:
-        return [row.id for row in shown_lately(today)]
+    def history(self, today: date) -> list[Shown]:
+        return shown_lately(today)
 
     def note(self, marks: Sequence[str], today: date) -> None:
         note_shown(marks, today, session_id="")  # of no conversation: a reset of one keeps them

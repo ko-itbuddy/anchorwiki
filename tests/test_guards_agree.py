@@ -129,6 +129,13 @@ class AgreeTest(_Both):
         kb = self.kb.as_posix()
         start = f'powershell -NoProfile -ExecutionPolicy Bypass -File "{OURS}/gye.ps1"'
         self.lines(True, f"{start} peers add {kb} --trust", f"{start} trust --kb {kb}")
+        for flag in ("/File", "/f", "-fil"):  # PowerShell takes these for -File as well
+            other = start.replace("-File", flag)
+            self.lines(True, f"{other} peers add {kb} --trust", f"{other} trust --kb {kb}")
+        slashes = start.replace(" -", " /")
+        self.lines(True, f"{slashes} trust --kb {kb}")
+        if os.name == "nt":  # the same file in capitals
+            self.lines(True, f"{start.replace('gye.ps1', 'GYE.PS1')} trust --kb {kb}")
         self.lines(False, f"{start} peers list", f"{start} log lessons --to-move", f"{start} log lessons --moved ab12cd ef34ab refunds")
 
     def test_whom_the_user_trusts(self) -> None:

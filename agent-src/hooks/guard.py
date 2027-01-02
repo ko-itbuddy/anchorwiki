@@ -24,6 +24,7 @@ Output contract:
 
 from __future__ import annotations
 
+import os
 import sys
 
 if __name__ == "__main__" and "--plugin" in sys.argv:
@@ -113,6 +114,11 @@ _SECRET_FILE_PATTERNS = _SECRET_PATTERNS[:-2]  # names of files; the two words a
 def _basename(path: str) -> str:
     norm = path.replace("\\", "/")
     return norm.rsplit("/", 1)[-1]
+
+
+def _script_name(path: str) -> str:
+    """The file a command starts; Windows starts `GYE.PS1` as `gye.ps1`."""
+    return _basename(path).lower() if _WINDOWS else _basename(path)
 
 
 def _is_secret_path(path: str) -> str | None:
@@ -310,11 +316,11 @@ def _answers_for_the_user(command: str) -> bool:
         paths = [token.replace("\\", "/") for token in tokens]
         if not paths or paths[0] in (_READERS | _TALKERS):
             continue
-        if any(_basename(p) == "trust.py" and not p.endswith("vcs/trust.py") for p in paths):
+        if any(_script_name(p) == "trust.py" and not p.endswith("vcs/trust.py") for p in paths):
             return True
         if any(re.fullmatch(r"(?:-\w*m)?scripts\.trust", p) for p in paths):
             return True  # python -m scripts.trust
-        if any(_basename(p) in ("gye", "gye.py", "gye.cmd", "gye.ps1") and after == "trust" for p, after in zip(paths, paths[1:])):
+        if any(_script_name(p) in ("gye", "gye.py", "gye.cmd", "gye.ps1") and after == "trust" for p, after in zip(paths, paths[1:])):
             return True
         if any(flag.startswith("-") and flag.endswith("c") and _answers_for_the_user(p) for flag, p in zip(paths, paths[1:])):
             return True  # sh -c '...'
@@ -463,7 +469,7 @@ def _shell_commands(text: str, depth: int = 0) -> Iterator[list[str]]:
 def _started(words: list[str], name: str) -> list[str] | None:
     """What is given to scripts/<name>.py when these words start it."""
     for i, word in enumerate(words):
-        base = _basename(word)
+        base = _script_name(word)
         if base == f"{name}.py" or re.fullmatch(rf"(?:-\w*m)?scripts\.{name}", word):
             return words[i + 1:]
         if base in ("gye", "gye.py", "gye.cmd", "gye.ps1") and words[i + 1:i + 2] == [name]:

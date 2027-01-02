@@ -86,14 +86,16 @@ class TestLessonHooks(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr), (0, b""))
         return result.stdout
 
-    def test_compact_notice_names_original_and_collect_does_not_write(self) -> None:
+    def test_compact_notice_is_one_line_with_the_search_and_collect_does_not_write(self) -> None:
         session = _session_start()
         before = _snapshot(self.home)
         for source in ("startup", "resume", "compact", "clear"):
             with self.subTest(source=source), mock.patch.object(subprocess, "Popen", side_effect=AssertionError("no process")):
                 data = {"source": source, "cwd": str(self.project)}
                 notice = "\n".join(session.collect_parts(HOOKS.parent.parent, data, plugin=True, home=self.home, env=self.env))
-                self.assertEqual(str(self.source) in notice, source in ("compact", "clear"))
+                said = [line for line in notice.splitlines() if " log lessons WORDS" in line]
+                self.assertEqual(len(said), source in ("compact", "clear"), notice)
+                self.assertNotIn(str(self.source), notice)
                 self.assertEqual(_snapshot(self.home), before)
         self.assertEqual(lessons.compact_recovery_notice(str(self.home), str(self.home), self.env), "")
         self.config_file.unlink()
@@ -192,7 +194,7 @@ class TestLessonHooks(unittest.TestCase):
                 self._run("session_start.py", "claude", {"source": "resume", "session_id": source})
                 self.assertEqual(edit(source), "")
                 out = self._run("session_start.py", "claude", {"source": source, "session_id": source})
-                self.assertIn(str(self.source), json.loads(out)["hookSpecificOutput"]["additionalContext"])
+                self.assertIn(" log lessons WORDS", json.loads(out)["hookSpecificOutput"]["additionalContext"])
                 rows = {row.conversation for row in shown_lately(date.today())}
                 self.assertNotIn(source, rows)
                 self.assertIn(f"other-{source}", rows)

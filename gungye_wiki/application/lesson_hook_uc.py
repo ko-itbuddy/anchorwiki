@@ -9,7 +9,7 @@ from typing import Protocol
 from gungye_wiki.domain.lesson_files import Lesson
 from gungye_wiki.domain.lesson_fit import REQUEST, TOOL, By, fitting
 from gungye_wiki.domain.lesson_move import MOVE_TELLINGS, TOLD, move_line, told_mark
-from gungye_wiki.domain.lesson_page import Holding, as_it_stands, held_lines, on_one_line, original, overflow_index, with_room
+from gungye_wiki.domain.lesson_page import Holding, as_it_stands, held_lines, original, overflow_index, with_room
 from gungye_wiki.domain.lessons_shown import history_cell
 
 _WRITE = frozenset({
@@ -52,12 +52,11 @@ class LessonHooks:
         self.store = store
 
     def compact_recovery_notice(self, cwd: str, home: str | None = None, env: Mapping[str, str] | None = None) -> str:
-        """Remind a compacted conversation where to reread the accepted originals."""
-        files = dict.fromkeys(self.store.original_files(cwd, home, env))
-        if not files:
+        """One line for a compacted conversation that has lessons. No file is named to be read whole: the ones that fit come with the work."""
+        if not any(self.store.original_files(cwd, home, env)):
             return ""
-        return as_it_stands("Gungye Wiki lessons after context reset. Re-read these original files in full:\n"
-                            + "\n".join(f"- {on_one_line(path)}" for path in files))
+        return as_it_stands("Gungye Wiki: the lessons that fit are shown whole again with the next work. To search them: "
+                            f"{self.store.log_command()} lessons WORDS")
 
     def clear_session_shown(self, session_id: str = "") -> None:
         self.store.clear(session_id)

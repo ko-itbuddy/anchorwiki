@@ -863,7 +863,11 @@ class _Shell:
 
     def _shell_of_windows(self, rest: list[str], given: str, depth: int, shell: str) -> str | None:
         """`powershell -Command ...` and `cmd /c ...`, from any shell."""
-        while rest and (rest[0].startswith("-") or re.fullmatch(r"//?[A-Za-z](?::\w+)?", rest[0])):
+        while rest:
+            if shell != "cmd" and re.fullmatch(r"/[A-Za-z]+", rest[0]):  # Windows PowerShell takes `/File` for `-File`
+                rest = ["-" + rest[0][1:], *rest[1:]]
+            if not (rest[0].startswith("-") or re.fullmatch(r"//?[A-Za-z](?::\w+)?", rest[0])):
+                break
             option = rest[0].lower().lstrip("-")
             if is_encoded(rest[0]):
                 told = _decoded(rest[1]) if len(rest) > 1 else ""
@@ -1058,9 +1062,6 @@ class _Shell:
     def _ours(self, words: list[str]) -> tuple[str, list[str]] | None:
         """(name of our command, what is given to it) when these words start one: found by its file, not by its name."""
         name, rest = _name(words[0]) if words else "", words[1:]
-        if name in ("powershell", "pwsh"):  # `... -File <folder>/scripts/gye.ps1 ...`
-            at = next((number for number, word in enumerate(rest) if word.lower() in ("-file", "-f")), None)
-            return None if at is None else self._ours(rest[at + 1 :])
         if name == "uv" and rest[:1] == ["run"] or name == "uvx":
             rest = rest[1:]
             while rest and rest[0].startswith("-") and rest[0] not in ("-m", "--module"):
@@ -1090,9 +1091,10 @@ class _Shell:
     def _named(script: Path, given: list[str]) -> tuple[str, list[str]] | None:
         if script.parent.name != "scripts" or not (script.parent.parent / "gungye_wiki" / "__init__.py").is_file():
             return None
-        if script.stem == "gye":  # gye.py, and the files beside it that start it
+        stem = script.stem.lower() if _WINDOWS else script.stem  # Windows starts `GYE.PS1` as well
+        if stem == "gye":  # gye.py, and the files beside it that start it
             return (given[0], given[1:]) if given else None
-        return script.stem, given
+        return stem, given
 
     @staticmethod
     def _shim(given: list[str]) -> tuple[str, list[str]] | None:

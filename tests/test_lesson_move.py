@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
@@ -16,10 +17,11 @@ import tests  # noqa: F401
 from tests import test_lesson_hooks as base
 
 from gungye_wiki.adapters.lesson_move_store import LocalLessonMoveStore
+from gungye_wiki.adapters.lessons_shown import note_shown
 from gungye_wiki.adapters.plugin_sync import stage_plugin_bundle
 from gungye_wiki.application.lesson_move_uc import LessonMoves
 from gungye_wiki.domain.lesson_files import new_lesson, read_lessons
-from gungye_wiki.domain.lesson_move import MOVE_AT_ONCE, MOVE_PAST, MOVE_TELLINGS
+from gungye_wiki.domain.lesson_move import MOVE_AT_ONCE, MOVE_PAST, MOVE_TELLINGS, move_page
 
 COMMAND = "lessons --to-move"  # behind the program that the next test names
 FILLER = "The same kind of reason is repeated so that a few dozen lessons weigh as much as hundreds of short ones. " * 2
@@ -55,6 +57,13 @@ class TestMovingLessons(unittest.TestCase):
 
     def _batch(self) -> list[str]:
         return [one.id for one, _ in self.moves.to_move(str(self.project), date.today())[0]]
+
+    def test_the_page_says_that_the_later_one_counts(self) -> None:
+        lesson = new_lesson("Refunds take a day", "seen", "2026-01-01")
+        page = move_page([(lesson, False)], 1, "gye log")
+        for said in ("the later one counts", "git log -L", "blame", "no new date", "leave the skill", "do not mark the lesson", "change nothing and say so"):
+            self.assertIn(said, page)
+        self.assertLess(page.index("the later one counts"), page.index("Take out"), "nothing is taken out before the dates were compared")
 
     def test_the_line_that_is_printed_runs_as_it_stands_where_no_gye_is_on_the_path(self) -> None:
         repo = base.HOOKS.parent.parent
@@ -102,7 +111,7 @@ class TestMovingLessons(unittest.TestCase):
                     listed = shell(line, name)
                     self.assertEqual((listed.returncode, listed.stdout.count(f"original: {self.source}:")), (0, MOVE_AT_ONCE), (name, listed.stderr))
                     self.assertIn("(환불)", listed.stdout, name)
-                    then = listed.stdout.partition("4. Then: ")[2].partition("\n")[0]
+                    then = listed.stdout.partition("5. Then: ")[2].partition("\n")[0]
                     marked = shell(then.replace("ID [ID ...] SKILL", "ffffff eeeeee refunds"), name)
                     self.assertIn("NOT moved eeeeee", marked.stdout, (name, marked.stderr))
                 for command in (line, then):
@@ -138,6 +147,17 @@ class TestMovingLessons(unittest.TestCase):
         self.assertEqual(second, ids[MOVE_AT_ONCE:2 * MOVE_AT_ONCE])
         self.assertEqual(third, [*ids[2 * MOVE_AT_ONCE:], *first[:MOVE_AT_ONCE - 3]])
         self.assertEqual(fourth[:3], first[MOVE_AT_ONCE - 3:])
+
+    def test_of_those_never_listed_the_ones_that_came_up_in_the_most_conversations_go_first(self) -> None:
+        self._write_lessons(2 * MOVE_AT_ONCE + 3)
+        ids = [one.id for one in read_lessons(self.source.read_bytes()).lessons]
+        for conversation, shown in (("a", [ids[15], ids[12], ids[3]]), ("b", [ids[15], ids[12]]), ("c", [ids[15]]),
+                                    ("a", [ids[3]]), ("a", [ids[3]])):
+            note_shown(shown, date.today(), session_id=conversation)
+        first = self._batch()
+        self.assertEqual(first[:4], [ids[15], ids[12], ids[3], ids[0]])
+        note_shown([ids[15]], date.today(), session_id="d")
+        self.assertNotIn(ids[15], self._batch())  # what never was listed still goes before it
 
     def test_a_mark_is_set_only_where_the_source_of_the_skill_has_the_lesson(self) -> None:
         one, other = self.lessons[0].id, self.lessons[1].id
@@ -275,6 +295,53 @@ class TestMovingLessons(unittest.TestCase):
         self.assertTrue(all(private for _, private in self.moves.to_move(str(self.project), date.today())[0]))
         (self.project / ".gitignore").write_text("", encoding="utf-8")
         self.assertEqual(self.moves.moved([one], "refunds", str(self.project)), [(one, "")])
+
+# What cmd.exe would read again if one of these went through it: a redirection, a second command, a variable, quotes.
+_HARD = ["1->2", "x>f", "a|ver", "a&ver", "a&echo.x>made.txt", "%USERNAME%", "!x!", "^", 'say "hi"', 'end\\', 'a\\"b', "", "-a:b", "한글 (환불)"]
+_GIT_BASH_ITSELF_CHANGES = 'a\\"b'  # whatever program it starts, so the starter is not asked to mend it
+_SAYS = "import json, sys\nprint(json.dumps([sys.argv[1:], sys.stdin.read()]))\nsys.exit(4)\n"
+
+
+@unittest.skipUnless(os.name == "nt", "gye.ps1 starts the program on Windows only")
+class TestTheWindowsStarter(unittest.TestCase):
+    """The program gets every value as it was typed, and nothing in a value is run."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(temporary.cleanup)
+        scripts = Path(temporary.name) / "my 한글 starter" / "scripts"
+        self.work = Path(temporary.name) / "work"
+        scripts.mkdir(parents=True)
+        self.work.mkdir()
+        for name in ("gye.ps1", "gye.cmd"):
+            shutil.copy(Path(__file__).resolve().parent.parent / "scripts" / name, scripts / name)
+        (scripts / "gye.py").write_text(_SAYS, encoding="utf-8")
+        self.starter = (scripts / "gye.ps1").as_posix()
+
+    def run_it(self, command: list[str], given: str = "") -> tuple[int, str]:
+        ran = subprocess.run(command, cwd=self.work, input=given.encode(), capture_output=True)
+        self.assertEqual(list(self.work.iterdir()), [], "a value was run")
+        return ran.returncode, ran.stdout.decode("utf-8", "replace") + ran.stderr.decode("utf-8", "replace")
+
+    def test_every_value_arrives_as_typed(self) -> None:
+        by_the_line = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", self.starter]
+        bash = str(Path(shutil.which("git") or "").parents[1] / "bin" / "bash.exe")  # of Git for Windows
+        from_bash = [bash, "-c", 'powershell -NoProfile -ExecutionPolicy Bypass -File "$0" "$@"', self.starter]
+        from_git_bash = [word for word in _HARD if word != _GIT_BASH_ITSELF_CHANGES]
+        for name, start, typed in (("a program", by_the_line, _HARD), ("Git Bash", from_bash, from_git_bash)):
+            with self.subTest(called_by=name):
+                code, said = self.run_it([*start, *typed], "typed in")
+                self.assertEqual(code, 4, said)
+                self.assertEqual(json.loads(said.strip().splitlines()[-1]), [typed, "typed in"])
+
+    def test_called_inside_a_session_its_output_can_be_taken(self) -> None:
+        typed = ["a b", "1->2", "a&ver", "x>f"]
+        call = " ".join(f"'{word}'" for word in typed)
+        code, said = self.run_it(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                                  f"$taken = & '{self.starter}' {call}; 'taken: ' + $taken; exit $LASTEXITCODE"])
+        self.assertEqual(code, 4, said)
+        line = next(line for line in said.splitlines() if line.startswith("taken: "))
+        self.assertEqual(json.loads(line.removeprefix("taken: "))[0], typed)
 
 
 if __name__ == "__main__":

@@ -131,16 +131,20 @@ gye log lessons --clusters
 
 Lesson hooks run in Claude Code, Codex CLI, Antigravity, and Gemini CLI.
 
-- After compaction or clear, `SessionStart` resets the session's `shown.tsv` and prompts the agent to reload lessons.
+- After compaction or clear, `SessionStart` resets the session's `shown.tsv`. It asks for no file to be read again: one line says that the lessons that fit are shown whole again with the next work, and names the command that searches them.
 - Prompt hooks show matching project and shared lessons verbatim. Inside a clone, they select the current project as the `--project` scope.
 - `PreToolUse` / `BeforeTool` recalls file-scoped lessons before reads or edits. The hook respects `ApartLog` isolation and skips `shown.tsv` if it is a symbolic link.
 - A lesson is shown once in a conversation. When the hook of a clone and the hook of the plugin both run, only one of them shows it. A subagent is counted on its own: what it was shown is shown to the main conversation too.
 - When the skill or rule file that `held by:` names has the mark of the lesson (`<!-- lesson:abc123 -->`), the hooks show one line for each skill instead of the text: how many lessons it holds and which file to open. Without the mark the lesson is shown whole.
 - When the file is surely in the conversation already, not even that line is shown. That is a skill opened with the `Skill` tool in Claude Code, and the instruction file of the home folder that a tool loads into every conversation (`CLAUDE.md` and the `rules/` without `paths:` for Claude Code, an `AGENTS.md` of at most 32 KiB for Codex, `GEMINI.md` for Gemini CLI). Where that cannot be told, it counts as unread: for a subagent, after compaction or clear, for a further page of a skill, where the line with the mark names another `.md` file, for a skill with `context: fork`, where one of the copies that could be opened under the name lacks the mark, and for a Codex `AGENTS.md` with an `AGENTS.override.md` beside it. A `CLAUDE.md` or rule file that `claudeMdExcludes` in the settings of Claude Code leaves out counts as unread too.
 - When the lessons that stand in no skill hold more than 24,000 letters together, the hook tells the AI in one line, with a request of the user, to move a few into skills once that request is done. It says so once in a conversation and never to a subagent. After 3 conversations were told with not one more lesson moved, it says nothing until one is.
-  - `gye log lessons --to-move` shows the next 10 whole, with what to do. Those listed longest ago come first, and before them those never listed, the oldest first.
+  - `gye log lessons --to-move` shows the next 10 whole, with what to do. Those listed longest ago come first, and before them those never listed: of these, first the ones that came up in the most different conversations on this computer, then the oldest.
   - `gye log lessons --moved ID [ID ...] SKILL` writes `held by:` only for a lesson whose `<!-- lesson:ID -->` stands in the source of that skill or rule. An installed plugin or extension, a skill that ships with an AI tool or is synced from an account, a cache, a copy that says it is generated and a copy that git ignores are no source.
   - The program takes nothing out of a file of the user and commits nothing. The AI edits an outdated instruction only in a file that git keeps, and the change stays in the work folder.
+
+Where a lesson and an instruction of a skill say opposite things, the later one counts: the date of the lesson against the day git shows the meaning of the instruction last changed. Where the skill is later, it stays, the lesson is not marked as moved and you are told; where the order is not clear, nothing is changed.
+
+On Windows the line `powershell … -File …/scripts/gye.ps1` that a notice names hands every value to the program as it is, but what the calling shell does to its own line stays: cmd replaces `%NAME%` even inside quotes and takes `>` `|` `&` outside quotes for itself. Typed in Windows PowerShell 5.1, the line loses double quotes inside a value, and empty values.
 
 ## Asking and Weekly Reports
 
