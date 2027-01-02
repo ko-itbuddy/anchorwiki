@@ -260,6 +260,8 @@ class Drift:
     new_locator: Locator | None = None
     new_anchor: Anchor | None = None
     kept_elsewhere: bool = False  # the content is not on this computer; `detail` says how to get it
+    unproved: bool = False  # kept elsewhere, and nothing shows that it still says this: no merge on that
+    unread_change: bool = False  # other content than quoted, which is not here to be read
 
 
 @dataclass(frozen=True)

@@ -506,7 +506,8 @@ def cut_files(
             not_here[file] = LFS_POINTER
             continue
         if is_annex_pointer(text):
-            not_here[file] = annex_pointer_message(file, text, kind in LOCAL_DOCUMENTS)
+            said = annex_pointer_message(file, text, kind in LOCAL_DOCUMENTS)
+            not_here[file] = said if at.vcs.annex_may_keep(src, text) else str(said)  # else it is merely a file that cannot be read
             continue
         _cut_document(cutting, stored, at, file, rule.strategy, text, cached)
     cutting.tell_closed(src.name, closed, held, src.opens_by_name)

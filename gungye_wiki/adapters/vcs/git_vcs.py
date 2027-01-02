@@ -17,6 +17,7 @@ from gungye_wiki.adapters.fs import is_closed, within_reach
 from gungye_wiki.adapters.vcs import git_facts
 from gungye_wiki.adapters.vcs.commit_date import from_printed, from_seconds
 from gungye_wiki.adapters.vcs.git_env import repository_at, run_git, stream_git
+from gungye_wiki.adapters.vcs.inside import honoured_stand_in
 from gungye_wiki.adapters.vcs.submodules import pins
 from gungye_wiki.adapters.vcs.trust import shown
 from gungye_wiki.domain.roblox_project import opaque_asset
@@ -507,6 +508,24 @@ class GitVersionControl:
                     yield from_printed(at), None
                 except UnicodeDecodeError:
                     continue  # nobody can say what this version held
+
+    def annex_may_keep(self, src: Source, stand_in: str) -> bool:
+        """Whether `stand_in` may be what git-annex left in place of a file of this source."""
+        return honoured_stand_in(Path(src.location), stand_in)
+
+    def file_versions(self, src: Source, sha: str, rel_path: str) -> Iterator[bytes | None]:
+        """The bytes of each version of a file on the way to `sha`, the newest first; None where git does not have them."""
+        repo_root, _ = self._repo_and_prefix(src)
+        args = ["log", "--first-parent", "-m", "--no-renames", "--format=%H"]
+        for commit in self._read(repo_root, [*args, self._at(src, sha), "--", self._path_at(src, sha, rel_path)]).split():
+            try:
+                self.blob_sha(src, commit, rel_path)
+            except FileNotFoundError:
+                continue  # the file was not there
+            try:
+                yield self.show_bytes(src, commit, rel_path)
+            except FileNotFoundError:
+                yield None
 
     def went(self, src: Source, paths: Collection[str]) -> dict[str, str | None]:
         """Path -> its new path in the source, or None when a commit deleted it or took it out of the source.

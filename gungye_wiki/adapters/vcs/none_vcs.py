@@ -13,7 +13,7 @@ from gungye_wiki.adapters.system import names_here
 from gungye_wiki.adapters.system.any_link import is_link
 from gungye_wiki.adapters.system.may_open import can_list
 from gungye_wiki.adapters.vcs.annex_fill import not_as_committed
-from gungye_wiki.adapters.vcs.inside import annex_link_target, inside
+from gungye_wiki.adapters.vcs.inside import annex_link_target, honoured_stand_in, inside
 from gungye_wiki.adapters.vcs.source_files import read_bytes, read_text, read_text_limited
 from gungye_wiki.domain.model import Source
 from gungye_wiki.domain.not_seen import FOLDER_CLOSED
@@ -104,6 +104,10 @@ class NoneVersionControl:
         if not target.is_relative_to(base):
             raise ValueError(f"path leaves the source: {rel_path!r}")
         return read_text(target, src.opens_by_name)
+
+    def annex_may_keep(self, src: Source, stand_in: str) -> bool:
+        base = self._base(src)
+        return honoured_stand_in(base.parent if isfile(base) else base, stand_in)
 
     def show_limited(self, src: Source, sha: str, rel_path: str, most_bytes: int) -> str | None:
         base = self._base(src)

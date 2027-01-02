@@ -153,6 +153,8 @@ class _Looked:
     waived: int = 0  # among the unchecked: of sources that the caller lets be unread
     taken_out: int = 0  # of files that a person took out of the wiki: nobody compares them, and that is no fault
     closed: list[str] = field(default_factory=list)  # evidence in a file that is closed by its name
+    elsewhere: list[str] = field(default_factory=list)  # content that is not on this computer
+    unproved: list[str] = field(default_factory=list)  # of those, what a merge cannot rest on
     gone: dict[str, str] = field(default_factory=dict)  # row key -> source:path of an original that is not there
     not_there: dict[str, None] = field(default_factory=dict)  # documents that recorded facts cite and that are not there
     lessons: dict[str, _Looked] = field(default_factory=dict)  # the same of each source of lessons, until it is known whether its files were read
@@ -166,6 +168,8 @@ class _Looked:
         self.stale += more.stale
         self.unchecked += more.unchecked
         self.closed += more.closed
+        self.elsewhere += more.elsewhere
+        self.unproved += more.unproved
         self.gone |= more.gone
         self.not_there |= more.not_there
 
@@ -204,7 +208,12 @@ def _look_at(ev: dict[str, Any], found: _Looked, adapter_name: str, adapter: Evi
             found.unchecked += 1
         else:
             found.stale += 1
-        if conf == "confirmed":
+        if drift.kept_elsewhere:
+            found.warns += 1
+            found.elsewhere.append(f"{ev['row_key']}#{ev['seq']}: {drift.detail}")
+            if drift.unproved:
+                found.unproved.append(found.elsewhere[-1])
+        elif conf == "confirmed" or drift.unread_change:
             found.moved_on.append(f"{ev['row_key']}#{ev['seq']}: {drift.status.value} ({drift.detail})")
         else:
             found.warns += 1
@@ -282,7 +291,7 @@ def _with_lessons(found: _Looked, sources: Iterable[Source], adapter: EvidenceAd
 def _evidence(
     fs: WorkspaceFS, kb_dir: str, rows: Rows, ev_rows: list[dict[str, Any]], pack: Pack,
     adapters: Mapping[str, EvidenceAdapter], code_vcs: VersionControl | None, unreached: Mapping[str, str], gone: dict[str, str],
-    may_be_unread: Collection[str], lessons_read: Mapping[str, str] | None,
+    may_be_unread: Collection[str], lessons_read: Mapping[str, str] | None, merge_gate: bool,
 ) -> list[CheckResult]:
     """C7 and C8: the evidence still says what it said, and may be shown."""
     if not ev_rows:
@@ -315,11 +324,13 @@ def _evidence(
         f"{len(found.not_there)} cited document(s) are not there: {', '.join(list(found.not_there)[:5])}; put them back, "
         "or record the fact again from where it stands now (record.py with --evidence and --instead-of <the number of its evidence>)"
     ) if found.not_there else ""
+    if merge_gate:
+        found.moved_on += found.unproved
     if found.moved_on:
         current = CheckResult(C7, False, "; ".join([*found.moved_on[:5], *found.headings[:5], *filter(None, [gone_documents, closed])]), stale=found.stale, unchecked=found.unchecked)
     else:
-        detail = "; ".join([looked + (f" (warnings={found.warns})" if found.warns else ""), *found.headings[:5], *filter(None, [gone_documents, closed])])
-        current = CheckResult(C7, True, detail, stale=found.stale, unchecked=found.unchecked, warning=bool(gone_documents or closed or found.waived or found.headings))
+        detail = "; ".join([looked + (f" (warnings={found.warns})" if found.warns else ""), *found.headings[:5], *found.elsewhere[:5], *filter(None, [gone_documents, closed])])
+        current = CheckResult(C7, True, detail, stale=found.stale, unchecked=found.unchecked, warning=bool(gone_documents or closed or found.waived or found.headings or found.elsewhere))
     unservable = found.unservable
     gone.update(found.gone)
     said = "; ".join([*(unservable[:5] or [looked]), *found.publication[:5], *filter(None, [changed])])
@@ -546,7 +557,7 @@ def run_checks(
     results.append(checks.references(own, rows, store.integrity_check if store is not None and stored is not None else None))
 
     if enable_evidence_checks:
-        results += _evidence(fs, kb_dir, rows, own.table("evidence"), pack, evidence_adapters or {}, code_vcs, unreached, gone, may_be_unread, lessons_read)
+        results += _evidence(fs, kb_dir, rows, own.table("evidence"), pack, evidence_adapters or {}, code_vcs, unreached, gone, may_be_unread, lessons_read, merge_gate)
     if enable_review_checks:
         results += [checks.confirmed_reviewed(rows, defer_promotion), checks.no_isa_cycles(rows)]
     if enable_projection_check:

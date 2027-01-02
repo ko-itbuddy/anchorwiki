@@ -12,7 +12,7 @@ from gungye_wiki.adapters.system.any_link import is_link
 from gungye_wiki.adapters.system.may_open import can_list
 from gungye_wiki.adapters.vcs.trust import Question, how_to_accept, is_trusted, shown, spelled
 from gungye_wiki.domain.model import unsafe_relpath
-from gungye_wiki.domain.stand_in import is_annex_pointer
+from gungye_wiki.domain.stand_in import is_annex_pointer, names_annex_content, of_this_repository
 
 _TOLD: set[Path] = set()
 KB_FOLDERS = ("dumps", "snapshots", ".state", "kb.db")  # what the program reads and writes in a KB
@@ -78,6 +78,36 @@ def annex_stand_in(path: Path) -> str:
         return ""
     text = start.decode("utf-8", "replace")
     return text if len(start) <= 4096 and is_annex_pointer(text) else ""
+
+
+def annex_clone(folder: Path) -> bool | None:
+    """Whether the clone that holds `folder` is one of git-annex; None when it is in no clone."""
+    for place in (folder, *folder.parents):
+        common = place / ".git"
+        if not common.exists():
+            continue
+        try:
+            if common.is_file():  # a worktree
+                common = place / common.read_text(encoding="utf-8").partition("gitdir:")[2].strip()
+                if (common / "commondir").is_file():
+                    common = common / (common / "commondir").read_text(encoding="utf-8").strip()
+            if (common / "annex" / "objects").is_dir() or (common / "refs" / "heads" / "git-annex").is_file():
+                return True
+            if any((remote / "git-annex").is_file() for remote in (common / "refs" / "remotes").glob("*")):
+                return True
+            packed = common / "packed-refs"
+            return packed.is_file() and any(line.endswith("/git-annex") for line in packed.read_text(encoding="utf-8").splitlines())
+        except (OSError, UnicodeDecodeError):
+            return False
+    return None
+
+
+def honoured_stand_in(folder: Path, stand_in: str) -> bool:
+    """Whether a stand-in may be what git-annex left: a key, and in a clone that of git-annex and of this repository."""
+    if not names_annex_content(stand_in):
+        return False
+    annex = annex_clone(folder.resolve())
+    return annex is None or annex and of_this_repository(stand_in)
 
 
 def inside(base: Path, paths: Iterable[Path]) -> Iterator[Path]:

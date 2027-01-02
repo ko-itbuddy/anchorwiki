@@ -125,8 +125,8 @@ class TestAnnexPointer(unittest.TestCase):
 _LINK = "../.git/annex/objects/ab/cd/SHA256E-s10--{0}/SHA256E-s10--{0}"
 
 
-class TestContentKeptElsewhere(Case):
-    """A cited document whose content git-annex keeps elsewhere, or that is not there at all."""
+class _RecordedFact(Case):
+    """A wiki of one folder of documents, with one fact that a person recorded."""
 
     own_process = False
 
@@ -159,6 +159,10 @@ class TestContentKeptElsewhere(Case):
             code, out, err = _run(command, *args)
         self.assertEqual(code, 0, out + err)
 
+
+class TestContentKeptElsewhere(_RecordedFact):
+    """A cited document whose content git-annex keeps elsewhere, or that is not there at all."""
+
     def told(self, command, *args: str) -> str:
         code, out, err = _run(command, *args, "--kb", self.wiki)
         said = out + err
@@ -187,10 +191,13 @@ class TestContentKeptElsewhere(Case):
                 _git(self.repo, "add", "-A")
                 self.read()
                 guide.unlink()
+                data = "# Refund rule\n\nA refund is paid within seven days.\n".encode("utf-8")
+                key = f"SHA256E-s{len(data)}--{hashlib.sha256(data).hexdigest()}.md"
+                (self.repo / ".git" / "annex" / "objects").mkdir(parents=True, exist_ok=True)
                 if name == "link":
-                    guide.symlink_to(_LINK.format("a" * 64))
+                    guide.symlink_to(f"../.git/annex/objects/aa/bb/{key}/{key}")
                 else:
-                    guide.write_text(f"/annex/objects/SHA256E-s10--{'a' * 64}\n", encoding="utf-8")
+                    guide.write_text(f"/annex/objects/{key}\n", encoding="utf-8")
                 _git(self.repo, "commit", "-qam", name)
                 self.assert_kept()
 
@@ -208,6 +215,7 @@ class TestContentKeptElsewhere(Case):
     def test_code_that_is_kept_elsewhere_is_not_offered(self) -> None:
         _git(self.repo, "add", "-A")
         self.read()
+        (self.repo / ".git" / "annex" / "objects").mkdir(parents=True)
         (self.repo / "app.py").symlink_to(_LINK.format("b" * 64))
         (self.repo / "other.py").write_text("def send() -> None:\n    pass\n", encoding="utf-8")
         _git(self.repo, "add", "-A")
@@ -262,6 +270,99 @@ class TestContentKeptElsewhere(Case):
                     _git(self.repo, "commit", "-qm", "locked again")
                 _git(self.repo, "annex", "drop", "-q", "--force", "docs")
                 self.assert_kept()
+
+
+class TestKeptElsewhereIsProved(_RecordedFact):
+    """Content that is not here is taken for the quoted one only where the history of the document shows it."""
+
+    FIRST = "# Refund rule\n\nA refund is paid within seven days.\n"
+    EDITED = "# Refund rule\n\nA refund is paid within eight days.\n"
+
+    def commit(self, text: str, said: str = "next") -> None:
+        (self.docs / "guide.md").write_bytes(text.encode("utf-8"))
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-qm", said)
+
+    def keep_elsewhere(self, content: str, backend: str = "SHA256E") -> None:
+        """git commits the name of `content` in its place, and this clone is one of git-annex without that content."""
+        (self.repo / ".git" / "annex" / "objects").mkdir(parents=True, exist_ok=True)
+        data = content.encode("utf-8")
+        self.commit(f"/annex/objects/{backend}-s{len(data)}--{hashlib.sha256(data).hexdigest()}.md\n", "kept elsewhere")
+
+    def recorded(self) -> None:
+        _git(self.repo, "add", "-A")
+        self.read()
+
+    def answers(self) -> tuple[tuple[int, int, int], str]:
+        found, said = [], ""
+        for command, args in ((update.main, ()), (check.main, ()), (check.main, ("--gate", "merge"))):
+            code, out, err = _run(command, *args, "--kb", self.wiki)
+            found.append(code)
+            said = out + err
+        return (found[0], found[1], found[2]), said
+
+    def test_the_same_content_kept_elsewhere(self) -> None:
+        self.recorded()
+        self.keep_elsewhere(self.FIRST)
+        codes, said = self.answers()
+        self.assertEqual(codes, (0, 0, 0), said)
+
+    def test_edited_and_then_moved_away_is_changed(self) -> None:
+        self.recorded()
+        self.commit(self.EDITED)
+        self.keep_elsewhere(self.EDITED)
+        codes, said = self.answers()
+        self.assertEqual(codes, (1, 1, 1), said)
+
+    def test_moved_away_and_then_other_content_is_changed(self) -> None:
+        self.recorded()
+        self.keep_elsewhere(self.FIRST)
+        self.keep_elsewhere(self.EDITED)
+        codes, said = self.answers()
+        self.assertEqual(codes, (1, 1, 1), said)
+
+    def test_a_document_that_was_always_kept_in_the_annex(self) -> None:
+        # no committed version holds its text, so nothing shows what was quoted once the content is away
+        (self.docs / "other.md").write_text("# Delivery\n\nAn order is sent the next day.\n", encoding="utf-8")  # something stays readable
+        self.recorded()
+        data = self.FIRST.encode("utf-8")
+        key = f"SHA256E-s{len(data)}--{hashlib.sha256(data).hexdigest()}.md"
+        held = self.repo / ".git" / "annex" / "objects" / "aa" / "bb" / key / key
+        held.parent.mkdir(parents=True)
+        held.write_bytes(data)
+        _git(self.repo, "checkout", "-q", "--orphan", "kept")  # a history in which only the name was ever committed
+        (self.docs / "guide.md").unlink()
+        (self.docs / "guide.md").symlink_to(f"../.git/annex/objects/aa/bb/{key}/{key}")  # as git-annex keeps a locked file
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-qm", "added to the annex")
+        codes, said = self.answers()
+        self.assertEqual(codes, (0, 0, 0), said)
+        held.rename(self.tmp / "away")
+        codes, said = self.answers()
+        self.assertEqual(codes, (0, 0, 1), said)
+        self.assertIn("cannot be told", said)
+        self.assertIn("get the content", said)
+
+    def test_a_shortened_history_cannot_be_told(self) -> None:
+        self.recorded()
+        self.keep_elsewhere(self.FIRST)
+        head = subprocess.run(["git", "-C", str(self.repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout
+        (self.repo / ".git" / "shallow").write_text(head, encoding="utf-8")
+        codes, said = self.answers()
+        self.assertEqual(codes, (0, 0, 1), said)
+        self.assertIn("the history is incomplete", said)
+
+    def test_a_key_without_a_hash_cannot_be_told(self) -> None:
+        self.recorded()
+        self.keep_elsewhere(self.FIRST, backend="WORM")
+        codes, said = self.answers()
+        self.assertEqual(codes, (0, 0, 1), said)
+
+    def test_a_pointer_line_in_a_clone_without_git_annex_is_a_changed_document(self) -> None:
+        self.recorded()
+        self.commit("/annex/objects/x\n")
+        codes, said = self.answers()
+        self.assertEqual((codes[0], codes[2]), (1, 1), said)
 
 
 class TestAnnexContentPutIntoSnapshot(Case):

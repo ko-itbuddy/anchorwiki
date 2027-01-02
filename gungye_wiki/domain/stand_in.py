@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection, Iterable
+
 from gungye_wiki.domain.doc_formats import READ_FROM_A_FILE, extension_of
 
 _LFS = "version https://git-lfs.github.com/spec/v1"
@@ -33,6 +35,39 @@ def _of_this_repository(norm: str) -> bool:
     while norm.startswith(("../", "./")):
         norm = norm[3:] if norm.startswith("../") else norm[2:]
     return norm.startswith(".git/annex/objects/") and len(norm) > len(".git/annex/objects/")
+
+
+def names_annex_content(text: str) -> bool:
+    """A stand-in that ends in a key of git-annex, of any backend."""
+    if not is_annex_pointer(text):
+        return False
+    head, dashes, name = text.strip().replace("\\", "/").rpartition("/")[2].partition("--")
+    backend = head.partition("-")[0]
+    return bool(dashes and name) and backend == backend.upper() and backend.replace("_", "").isalnum()
+
+
+def of_this_repository(stand_in: str) -> bool:
+    return _of_this_repository(stand_in.strip().replace("\\", "/"))
+
+
+def proved(versions: Iterable[tuple[int, str, Collection[str]] | None], size: int, digest: str, block: str) -> str:
+    """"same", "changed" or, when the history cannot tell, why not: is the content of the key the one that was quoted?
+
+    `versions`: (size, sha256, block sha256s) of each plain version in the history, None for one that git does not have.
+    """
+    held = incomplete = False
+    for version in versions:
+        if version is None:
+            incomplete = True
+            continue
+        length, sha, blocks = version
+        if block in blocks:
+            if (length, sha) == (size, digest):
+                return "same"
+            held = True
+    if incomplete:
+        return "the history is incomplete"
+    return "changed" if held else "no committed version holds the quoted text"
 
 
 def annex_key(text: str) -> tuple[str, int, str] | None:

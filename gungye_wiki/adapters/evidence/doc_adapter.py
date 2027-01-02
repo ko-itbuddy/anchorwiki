@@ -17,17 +17,19 @@ from dataclasses import replace
 from datetime import date
 from os.path import isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
+from collections.abc import Collection
 from typing import Any
 
 from gungye_wiki.adapters.vcs.annex_fill import not_as_committed
+from gungye_wiki.adapters.doc_formats import normalize_text_doc
 from gungye_wiki.adapters.vcs.git_facts import once
 from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
-from gungye_wiki.adapters.vcs.inside import annex_stand_in, source_file_name
+from gungye_wiki.adapters.vcs.inside import annex_stand_in, honoured_stand_in, source_file_name
 from gungye_wiki.adapters.vcs.source_files import content_state, files_under, read_doc_text, read_json, sha256_text
 from gungye_wiki.domain.cache_policy import check_cache_path_admission
 from gungye_wiki.domain.chunking import TITLES_MODE, RawChunk, chunk_list_lines, chunk_markdown_sections, chunk_markdown_titles, places_by_line
 from gungye_wiki.domain.redaction import mask_values
-from gungye_wiki.domain.doc_formats import EXTRA_DOC_GLOBS
+from gungye_wiki.domain.doc_formats import EXTRA_DOC_GLOBS, MOST_BYTES, is_extra_doc
 from gungye_wiki.domain.model import (
     Anchor,
     CachePolicy,
@@ -40,7 +42,7 @@ from gungye_wiki.domain.model import (
 from gungye_wiki.domain.not_seen import ClosedByName
 from gungye_wiki.domain.signs import is_number
 from gungye_wiki.domain.source_date import NO_GIT, NOT_COMMITTED, NOT_STORED, SourceDate, since_missing, unknown
-from gungye_wiki.domain.stand_in import annex_pointer_message
+from gungye_wiki.domain.stand_in import annex_key, annex_pointer_message, is_annex_pointer, proved
 from gungye_wiki.ports.protocols import RevisionedDocPort, SourceCache
 
 _AT_ONCE = 4  # git processes that date the lines of files
@@ -201,9 +203,38 @@ class DocEvidenceAdapter:
             return ""
         base = Path(src.location)
         if doc_id == base.name and not base.is_dir():  # the source is this one document
-            return annex_stand_in(base)
-        file = base / doc_id
-        return annex_stand_in(file) if file.parent.resolve().is_relative_to(base.resolve()) else ""
+            file, folder = base, base.parent
+        else:
+            file, folder = base / doc_id, base
+            if not file.parent.resolve().is_relative_to(base.resolve()):
+                return ""
+        found = annex_stand_in(file)
+        return found if found and honoured_stand_in(folder, found) else ""
+
+    def _proved(self, src: Source, doc_id: str, stand_in: str, block: str) -> str:
+        """What the history of the document says of content that is not here: see `stand_in.proved`."""
+        if not (key := annex_key(stand_in)):
+            return "the key of git-annex has no SHA256"
+        place, path_of = self._as_files(src, {doc_id})
+
+        def read() -> list[tuple[int, str, Collection[str]] | None]:
+            found: list[tuple[int, str, Collection[str]] | None] = [None] if self.vcs.is_shallow(place) else []
+            for data in self.vcs.file_versions(place, self.vcs.head(place, "HEAD"), path_of[doc_id]):
+                if data is None or len(data) > MOST_BYTES:
+                    found.append(None)
+                    continue
+                text = data.decode("utf-8", "replace")
+                if not is_annex_pointer(text):
+                    text = text.replace("\r\n", "\n")
+                    blocks = self._blocks(src, doc_id, normalize_text_doc(doc_id, text) if is_extra_doc(doc_id) else text)
+                    found.append((len(data), hashlib.sha256(data).hexdigest(), blocks.by_sha.keys()))
+            return found
+
+        try:
+            versions = once((f"{self.kind}_versions", src.name, src.location, doc_id), read)
+        except (RuntimeError, OSError, ValueError):
+            return "git cannot show the history of the document"
+        return proved(versions, key[1], key[2], block)
 
     def document_of(self, src: Source, loc: Locator, gye: Anchor) -> str:
         doc_id = str(loc.data.get("doc_id") or "")
@@ -279,7 +310,13 @@ class DocEvidenceAdapter:
             base = Path(src.location)
             if not_as_committed(base if doc_id == base.name and not base.is_dir() else base / doc_id):
                 return Drift(status=DriftStatus.UNCHECKED, detail="the content here is not what git committed")
-            return Drift(status=DriftStatus.UNCHECKED, detail=annex_pointer_message(doc_id, stand_in), kept_elsewhere=True)
+            said, verdict = annex_pointer_message(doc_id, stand_in), self._proved(src, doc_id, stand_in, expected_sha)
+            if verdict == "same":
+                return Drift(status=DriftStatus.UNCHECKED, detail=said, kept_elsewhere=True)
+            if verdict == "changed":
+                return Drift(status=DriftStatus.CHANGED, detail=f"text changed in {doc_id}; the new content is not here", unread_change=True)
+            why = f"{said}; cannot be told whether it still says this ({verdict}): get the content, then run the check again"
+            return Drift(status=DriftStatus.UNCHECKED, detail=why, kept_elsewhere=True, unproved=True)
 
         cur_rev = self.current_revision(src, doc_id)
         # Only a real revision port may vouch for text without reading it; a local
