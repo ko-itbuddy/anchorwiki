@@ -14,6 +14,7 @@ from gungye_wiki.domain.signs import is_date
 
 KEPT_DAYS = 90
 LISTED = "listed:"  # before the id of a lesson that a batch for moving has listed: kept for good, one line for each
+CLEARED = " cleared"  # stands as the helper agent once the conversation forgot the lesson. No name begins with a space (`history_cell`)
 _LONGEST = 200  # letters. A conversation is named by the program that runs it
 
 

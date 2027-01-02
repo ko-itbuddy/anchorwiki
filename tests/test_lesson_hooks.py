@@ -182,6 +182,11 @@ class TestLessonHooks(unittest.TestCase):
         self.index.write_text(json.dumps(corrupt), encoding="utf-8")
         self.assertIn(longer, lessons.lessons_for_tool("Edit", {"file_path": FILE}, folder, "corrupt"))
 
+    def _conversations_told(self, source: str) -> int:
+        """In how many of the two conversations of `source` the lesson came up."""
+        return len({row.conversation for row in shown_lately(date.today())
+                    if row.id == self.lesson.id and row.conversation in (source, f"other-{source}")})
+
     def test_compact_reset_preserves_other_sessions_and_redisplays_file_match(self) -> None:
         def edit(session: str) -> str:
             return lessons.lessons_for_tool("Edit", {"file_path": FILE}, str(self.project), session)
@@ -195,10 +200,10 @@ class TestLessonHooks(unittest.TestCase):
                 self.assertEqual(edit(source), "")
                 out = self._run("session_start.py", "claude", {"source": source, "session_id": source})
                 self.assertIn(" log lessons WORDS", json.loads(out)["hookSpecificOutput"]["additionalContext"])
-                rows = {row.conversation for row in shown_lately(date.today())}
-                self.assertNotIn(source, rows)
-                self.assertIn(f"other-{source}", rows)
+                self.assertEqual(self._conversations_told(source), 2, "a cleared conversation was still told")
                 self.assertIn(SENTENCE, edit(source))
+                self.assertEqual(self._conversations_told(source), 2, "and is counted once")
+                self.assertEqual(edit(source), "")
                 self.assertEqual(edit(f"other-{source}"), "")
 
     def test_apart_log_isolation_and_corrupt_config_fail_closed(self) -> None:
