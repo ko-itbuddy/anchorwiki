@@ -18,6 +18,7 @@ files = [
     "test_in_program",
     "test_install_archive",
     "test_install_ps1",
+    "test_launcher_replaced",
     "test_install_sh",
     "test_jev_tls",
     "test_new_wikis",
