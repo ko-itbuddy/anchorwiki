@@ -17,16 +17,18 @@ from dataclasses import replace
 from datetime import date
 from os.path import isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
+from collections.abc import Collection
 from typing import Any
 
+from gungye_wiki.adapters.vcs import annex_fill
 from gungye_wiki.adapters.vcs.git_facts import once
 from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
-from gungye_wiki.adapters.vcs.inside import source_file_name
-from gungye_wiki.adapters.vcs.source_files import content_state, files_under, read_doc_text, read_json, sha256_text
+from gungye_wiki.adapters.vcs.inside import annex_stand_in, honoured_stand_in, source_file_name
+from gungye_wiki.adapters.vcs.source_files import content_state, doc_text, files_under, read_doc_text, read_json, sha256_text
 from gungye_wiki.domain.cache_policy import check_cache_path_admission
 from gungye_wiki.domain.chunking import TITLES_MODE, RawChunk, chunk_list_lines, chunk_markdown_sections, chunk_markdown_titles, places_by_line
 from gungye_wiki.domain.redaction import mask_values
-from gungye_wiki.domain.doc_formats import EXTRA_DOC_GLOBS
+from gungye_wiki.domain.doc_formats import EXTRA_DOC_GLOBS, MOST_BYTES
 from gungye_wiki.domain.model import (
     Anchor,
     CachePolicy,
@@ -36,9 +38,10 @@ from gungye_wiki.domain.model import (
     Source,
     unsafe_relpath,
 )
-from gungye_wiki.domain.not_seen import ClosedByName
+from gungye_wiki.domain.not_seen import ClosedByName, closed_name
 from gungye_wiki.domain.signs import is_number
 from gungye_wiki.domain.source_date import NO_GIT, NOT_COMMITTED, NOT_STORED, SourceDate, since_missing, unknown
+from gungye_wiki.domain.stand_in import annex_key, annex_pointer_message, is_annex_pointer, proved
 from gungye_wiki.ports.protocols import RevisionedDocPort, SourceCache
 
 _AT_ONCE = 4  # git processes that date the lines of files
@@ -193,6 +196,58 @@ class DocEvidenceAdapter:
             raise ValueError(f"doc_id leaves the source: {doc_id!r}")
         return target
 
+    def _kept_elsewhere(self, src: Source, doc_id: str) -> str:
+        """What git-annex left in place of this document, "" when its content is here or it is not one of git-annex."""
+        if self.revision_port is not None or unsafe_relpath(doc_id) or closed_name(doc_id, src.opens_by_name):
+            return ""  # a closed name is not opened, also not to see what lies there
+        file, folder = self._place(src, doc_id)
+        if not file.parent.resolve().is_relative_to(folder.resolve()):
+            return ""
+        found = annex_stand_in(file)
+        return found if found and honoured_stand_in(folder, found) else ""
+
+    @staticmethod
+    def _place(src: Source, doc_id: str) -> tuple[Path, Path]:
+        """The file of a document, and the folder of the source that it lies in."""
+        base = Path(src.location)
+        if doc_id == base.name and not base.is_dir():  # the source is this one document
+            return base, base.parent
+        return base / doc_id, base
+
+    def _told_of(self, src: Source, doc_id: str, stand_in: str) -> tuple[str, str]:
+        """What is said of a stand-in, and why it was left when that is not only that the content is absent."""
+        file, folder = self._place(src, doc_id)
+        left = annex_fill.why_left(file)
+        return annex_pointer_message(doc_id, stand_in, why=left, folder=annex_fill.real_place(folder)), left
+
+    def _proved(self, src: Source, doc_id: str, stand_in: str, block: str) -> str:
+        """What the history of the document says of content that is not here: see `stand_in.proved`."""
+        if not (key := annex_key(stand_in)):
+            return "the key of git-annex has no SHA256"
+        place, path_of = self._as_files(src, {doc_id})
+
+        def read() -> list[tuple[int, str, Collection[str]] | None]:
+            found: list[tuple[int, str, Collection[str]] | None] = [None] if self.vcs.is_shallow(place) else []
+            for data in self.vcs.file_versions(place, self.vcs.head(place, "HEAD"), path_of[doc_id]):
+                if data is None or len(data) > MOST_BYTES:
+                    found.append(None)
+                    continue
+                if is_annex_pointer(data.decode("utf-8", "replace")):
+                    continue  # a version that only says where its content is holds no content to compare
+                try:
+                    blocks = self._blocks(src, doc_id, doc_text(Path(doc_id).name, data))
+                except ValueError:
+                    found.append(None)  # these bytes cannot be read: the history is incomplete
+                    continue
+                found.append((len(data), hashlib.sha256(data).hexdigest(), blocks.by_sha.keys()))
+            return found
+
+        try:
+            versions = once((f"{self.kind}_versions", src.name, src.location, doc_id), read)
+        except (RuntimeError, OSError, ValueError):
+            return "git cannot show the history of the document"
+        return proved(versions, key[1], key[2], block)
+
     def document_of(self, src: Source, loc: Locator, gye: Anchor) -> str:
         doc_id = str(loc.data.get("doc_id") or "")
         if self.revision_port is not None and (gye.data.get("revision") or self.revision_port.current_revision(src, doc_id) is not None):
@@ -246,6 +301,8 @@ class DocEvidenceAdapter:
     def anchor(self, src: Source, loc: Locator) -> Anchor:
         doc_id = str(loc.data["doc_id"])
         rev = self.current_revision(src, doc_id)
+        if stand_in := self._kept_elsewhere(src, str(doc_id)):
+            raise ValueError(self._told_of(src, str(doc_id), stand_in)[0])
         anc_stub = Anchor(kind=self.kind, data={"doc_id": doc_id, "revision": rev} if rev else {})
         snippet = self.read(src, loc, anc_stub)
         data: dict[str, Any] = {"sha256": sha256_text(snippet)}
@@ -263,6 +320,18 @@ class DocEvidenceAdapter:
         expected_rev = str(gye.data["revision"]) if gye.data.get("revision") else None
         section = str(loc.data.get("section", "root"))
         para = int(loc.data.get(self.number, 1))
+        if stand_in := self._kept_elsewhere(src, doc_id):
+            if fault := annex_fill.fault_left(self._place(src, doc_id)[0]):
+                return Drift(status=DriftStatus.UNCHECKED, detail=fault)
+            said, left = self._told_of(src, doc_id, stand_in)
+            verdict = self._proved(src, doc_id, stand_in, expected_sha)
+            if verdict == "same":
+                return Drift(status=DriftStatus.UNCHECKED, detail=said, kept_elsewhere=True)
+            if verdict == "changed":
+                return Drift(status=DriftStatus.CHANGED, detail=f"text changed in {doc_id}; the new content is not here", unread_change=True)
+            way = "" if left else ": get the content, then run the check again"
+            why = f"{said}; cannot be told whether it still says this ({verdict}){way}"
+            return Drift(status=DriftStatus.UNCHECKED, detail=why, kept_elsewhere=True, unproved=True)
 
         cur_rev = self.current_revision(src, doc_id)
         # Only a real revision port may vouch for text without reading it; a local

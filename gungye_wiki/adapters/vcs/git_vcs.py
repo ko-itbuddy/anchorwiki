@@ -13,10 +13,12 @@ from dataclasses import replace
 from pathlib import Path
 from typing import IO
 
+from gungye_wiki.adapters.vcs import annex_fill
 from gungye_wiki.adapters.fs import is_closed, within_reach
 from gungye_wiki.adapters.vcs import git_facts
 from gungye_wiki.adapters.vcs.commit_date import from_printed, from_seconds
 from gungye_wiki.adapters.vcs.git_env import repository_at, run_git, stream_git
+from gungye_wiki.adapters.vcs.inside import honoured_stand_in
 from gungye_wiki.adapters.vcs.submodules import pins
 from gungye_wiki.adapters.vcs.trust import shown
 from gungye_wiki.domain.roblox_project import opaque_asset
@@ -26,6 +28,7 @@ from gungye_wiki.domain.not_seen import ClosedByName, closed_name, handed_on, on
 from gungye_wiki.domain.shell_words import quoted
 from gungye_wiki.domain.signs import is_commit, is_hex
 from gungye_wiki.domain.source_date import EXACT, IGNORE_LIST, NO_GIT, OR_EARLIER, SHALLOW, UNREADABLE, SourceDate, unknown
+from gungye_wiki.domain.stand_in import annex_pointer_message
 
 
 _FETCH_NOTHING = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}  # a git that does not know the first may use no protocol
@@ -507,6 +510,26 @@ class GitVersionControl:
                     yield from_printed(at), None
                 except UnicodeDecodeError:
                     continue  # nobody can say what this version held
+
+    def annex_message(self, src: Source, rel_path: str, stand_in: str, from_a_file: bool) -> str:
+        base = Path(src.location)
+        folder, file = (base.parent, base) if base.is_file() else (base, base / rel_path)
+        said = annex_pointer_message(rel_path, stand_in, from_a_file, annex_fill.why_left(file), annex_fill.real_place(folder))
+        return said if honoured_stand_in(folder, stand_in) else str(said)
+
+    def file_versions(self, src: Source, sha: str, rel_path: str) -> Iterator[bytes | None]:
+        """The bytes of each version of a file on the way to `sha`, the newest first; None where git does not have them."""
+        repo_root, _ = self._repo_and_prefix(src)
+        args = ["log", "--first-parent", "-m", "--no-renames", "--format=%H"]
+        for commit in self._read(repo_root, [*args, self._at(src, sha), "--", self._path_at(src, sha, rel_path)]).split():
+            try:
+                self.blob_sha(src, commit, rel_path)
+            except FileNotFoundError:
+                continue  # the file was not there
+            try:
+                yield self.show_bytes(src, commit, rel_path)
+            except FileNotFoundError:
+                yield None
 
     def went(self, src: Source, paths: Collection[str]) -> dict[str, str | None]:
         """Path -> its new path in the source, or None when a commit deleted it or took it out of the source.
