@@ -530,6 +530,63 @@ class TestKeptElsewhereIsProved(_RecordedFact):
         self.assertEqual((codes[0], codes[2]), (1, 1), said)
 
 
+def _verifies_remotes() -> bool:
+    """Whether the git-annex here has `verifyremote`, which the guide asks for in a fresh clone."""
+    return bool(shutil.which("git-annex")) and subprocess.run(
+        ["git", "annex", "verifyremote", "--help"], capture_output=True).returncode == 0
+
+
+class TestTheCommandsOfTheGuide(_RecordedFact):
+    """docs/guide/large-files.md, in its written order, with a remote that is a folder on this computer."""
+
+    def annex(self, *args: str, fails: bool = False) -> str:
+        done = subprocess.run(["git", "-C", str(self.repo), "annex", *args], capture_output=True, text=True)
+        self.assertEqual(done.returncode != 0, fails, f"{args}: {done.stdout}{done.stderr}")
+        return done.stdout + done.stderr
+
+    @unittest.skipUnless(_verifies_remotes(), "git-annex with verifyremote is not installed")
+    def test_from_the_move_to_a_fresh_clone(self) -> None:
+        hub, store = self.tmp / "hub.git", self.tmp / "store"
+        store.mkdir()
+        _git(self.tmp, "init", "-q", "--bare", str(hub))
+        _git(self.repo, "remote", "add", "origin", str(hub))
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-qm", "docs")
+        _git(self.repo, "push", "-q", "origin", "HEAD")
+        self.assertEqual(_run(init.main, "--pack", str(ROOT / "packs" / "code-repo"), "--kb", self.wiki)[0], 0)
+        self.assertEqual(_run(add_source.main, "docs", str(self.docs), "--kind", "doc", "--kb", self.wiki)[0], 0)
+        self.accepted(update.main, "--kb", self.wiki)
+        row = {"id": "module.refund", "type": "module", "label": "Refund rule", "summary": "Refunds are paid in seven days",
+               "attrs_json": {"path": "guide.md"}, "origin": "agent", "confidence": "heuristic"}
+        self.accepted(record.main, "node", "--kb", self.wiki, "--json", json.dumps(row), "--evidence", "docs:guide.md:Refund rule",
+                      "--alone", "the only rule", "--ask", "when is a refund paid?", "--say", "money back")
+
+        self.annex("init", "first")
+        self.annex("initremote", "store", "type=directory", f"directory={store}", "encryption=none")
+        _git(self.repo, "rm", "-q", "--cached", "docs/guide.md")
+        self.annex("add", "docs/guide.md")
+        self.annex("lookupkey", "docs/guide.md")
+        _git(self.repo, "commit", "-qm", "move")
+        self.annex("copy", "--to", "store", "docs/guide.md")
+        self.annex("find", "--not", "--in", "store", "docs/guide.md")
+        self.annex("fsck", "--from", "store", "docs/guide.md")
+        self.annex("drop", "docs/guide.md")
+        _git(self.repo, "push", "-q", "origin", "HEAD", "git-annex")
+
+        fresh = self.tmp / "fresh"
+        _git(self.tmp, "clone", "-q", str(hub), str(fresh))
+        shutil.move(self.repo, self.tmp / "first")  # the fresh clone stands where the repository stood, as on another computer
+        shutil.move(fresh, self.repo)
+        self.annex("init", "second")
+        self.annex("enableremote", "store", f"directory={store}")
+        self.assertIn("verifyremote", self.annex("get", "--from", "store", "docs/guide.md", fails=True))
+        number = self.annex("verifyremote", "store").split("--safe ")[1].split()[0]
+        self.annex("verifyremote", "store", "--safe", number)
+        self.annex("get", "--from", "store", "docs/guide.md")
+        self.accepted(update.main, "--kb", self.wiki)
+        self.accepted(check.main, "--kb", self.wiki)
+
+
 class TestAnnexContentPutIntoSnapshot(Case):
     """What git committed names the object; only an object that is exactly that content is read. git-annex is not needed."""
 
