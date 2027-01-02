@@ -5,7 +5,7 @@ Two fresh clones of the commit, so nothing uncommitted takes part: the tests run
 process of its own and slow files are split. Nothing stops at the first failure; the last line sums up.
 To stop it, press Ctrl-C or end the process id of its first line: it ends what it started itself.
 `--all` runs every test file instead of only those for changes since `--base` (or when dependencies changed or `--load` is set).
-`--load` runs load and scale tests with heavy datasets (for performance releases).
+`--load` runs load and scale tests with heavy datasets (for performance releases). `--load` and `--perf` start only on Linux.
 `--no-tests` leaves the tests out, for a change of text alone.
 `--record DIR` writes down that this commit passed on this system, for tests/check_release.py.
 
@@ -54,7 +54,7 @@ from gungye_wiki.adapters.cache._paths import default_cache_dir  # noqa: E402
 from gungye_wiki.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 from check_release import SYSTEMS, private_words, record_file, write_record  # noqa: E402
 from check_release import CannotStart as CannotRun  # noqa: E402
-from perf_areas import load_test_files_for_areas, normalize_perf_areas  # noqa: E402
+from perf_areas import load_refusal, load_test_files_for_areas, normalize_perf_areas  # noqa: E402
 from list_tests import groups  # noqa: E402
 
 SECONDS = "test-seconds.json"  # what each file took on Windows; for a file that is not in it, its size stands in
@@ -65,6 +65,7 @@ MARKER = "gungye-wiki-verify.json"  # in the folder of a run: which folder, and 
 KEPT = 200_000  # bytes of a failed log, from its end
 RUNS = "GUNGYE_WIKI_SCRIPT_RUNS"  # set for all that a script of ours starts, see docs/maintainers/scripts.md
 ENDINGS = [getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]  # Windows has no SIGHUP
+SHOWN = "SHOWN "  # a line of a test that starts so is repeated beside its file
 CHOSEN_JOBS = 3  # chosen tests run while others work on the same computer
 
 _LIST = """
@@ -353,6 +354,8 @@ def run_part(part: str, jobs: int, logs: Path, since: str = "", *, load: bool = 
         said = f"{'ok  ' if good else 'FAIL'} {took:.1f}s {Path(file).stem} {wanted}/{len(names[file])}"
         if not good:
             said += f"\nexit={code}, {ran} of {wanted} tests ran\n{log.read_bytes()[-KEPT:].decode('utf-8', 'replace')}"
+        else:  # what a test wants seen in the log of a green run too
+            said += "".join(f"\n{line}" for line in log.read_text(encoding="utf-8", errors="replace").splitlines() if line.startswith(SHOWN))
         print(said, flush=True)
         return good, ran, took
 
@@ -689,6 +692,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.perf and (args.no_tests or args.read_times):
         parser.error("--perf needs a test run")
+    # The variable left in a shell would start the same load runs without a word.
+    if (args.load or args.perf or os.environ.get("GUNGYE_WIKI_LOAD_TESTS")) and (why := load_refusal()):
+        parser.error(why)
     try:
         perf_areas = list(normalize_perf_areas(args.perf or []))
         if args.load:

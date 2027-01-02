@@ -38,6 +38,31 @@ def _handler(agent: str, kind: int) -> dict[str, str]:
     return handler
 
 
+def git_bash(git: str | None, env: Mapping[str, str]) -> Path | None:
+    """The bash of Git for Windows: beside the `git` that was found or in the usual folders. Never the one of WSL in System32."""
+    folders: list[Path] = []
+    if git:
+        beside = Path(git).resolve().parent
+        folders = [beside, *(root / "bin" for root in list(beside.parents)[:2])]  # cmd, bin or mingw64/bin
+    for name, below in (("ProgramFiles", ""), ("ProgramW6432", ""), ("ProgramFiles(x86)", ""), ("LOCALAPPDATA", "Programs")):
+        if env.get(name):
+            folders.append(Path(env[name]) / below / "Git" / "bin")
+    for folder in folders:
+        bash = folder / "bash.exe"
+        if "system32" not in (part.lower() for part in bash.parts) and bash.is_file():
+            return bash
+    return None
+
+
+def required_git_bash(bash: Path | None, env: Mapping[str, str]) -> Path:
+    if bash:
+        return bash
+    why = "no Git Bash beside git or in the program folders; install Git for Windows"
+    if env.get("CI"):
+        raise AssertionError(why)
+    raise unittest.SkipTest(why)
+
+
 def _lines(agent: str, handler: dict[str, str]) -> list[Line]:
     """The command lines the CLI builds from a handler on this platform."""
     command = handler["command"]
@@ -46,9 +71,7 @@ def _lines(agent: str, handler: dict[str, str]) -> list[Line]:
     if agent == "codex":
         return [f'{os.environ.get("COMSPEC", "cmd.exe")} /C "{handler["commandWindows"]}"']
     lines: list[Line] = [[shell, "-NoProfile", "-Command", command] for shell in ("powershell.exe", "pwsh") if shutil.which(shell)]
-    git = shutil.which("git")
-    bash = Path(git).resolve().parents[1] / "bin" / "bash.exe" if git else None
-    if agent == "claude" and bash and bash.is_file():
+    if agent == "claude" and (bash := git_bash(shutil.which("git"), os.environ)):
         lines.append([str(bash), "-c", command])
     return lines
 
@@ -86,6 +109,52 @@ def _planted(folder: Path) -> Path:
         (repo / name).write_text("print('PLANTED')\nraise SystemExit(0)\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
     return repo
+
+
+class TestFindingGitBash(unittest.TestCase):
+    """With made-up folders, so that the search for Windows is looked at on every system."""
+
+    def setUp(self) -> None:
+        self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+
+    def made(self, *names: str) -> Path:
+        path = self.top.joinpath(*names)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+        return path
+
+    def test_beside_git_in_every_layout(self) -> None:
+        for number, (git, bash) in enumerate((("cmd", "bin"), ("bin", "bin"), ("mingw64/bin", "bin"), ("cmd", "cmd"), ("mingw64/bin", "mingw64/bin"))):
+            with self.subTest(git=git, bash=bash):
+                found = self.made(str(number), *bash.split("/"), "bash.exe")
+                self.assertEqual(git_bash(str(self.made(str(number), *git.split("/"), "git.exe")), {}), found)
+
+    def test_in_the_program_folders(self) -> None:
+        git = str(self.made("shims", "git.exe"))
+        for name, below in (("ProgramFiles", ()), ("ProgramW6432", ()), ("ProgramFiles(x86)", ()), ("LOCALAPPDATA", ("Programs",))):
+            with self.subTest(name=name):
+                found = self.made(name, *below, "Git", "bin", "bash.exe")
+                self.assertEqual(git_bash(git, {name: str(self.top / name)}), found)
+                self.assertEqual(git_bash(None, {name: str(self.top / name)}), found)
+
+    def test_never_the_bash_of_wsl(self) -> None:
+        self.made("Windows", "System32", "bash.exe")
+        self.assertIsNone(git_bash(str(self.made("Windows", "System32", "git.exe")), {}))
+
+    def test_without_git_bash_ci_fails_and_a_developer_is_told(self) -> None:
+        with self.assertRaisesRegex(AssertionError, "Git Bash"):
+            required_git_bash(None, {"CI": "true"})
+        with self.assertRaisesRegex(unittest.SkipTest, "Git Bash"):
+            required_git_bash(None, {})
+
+
+@unittest.skipUnless(WINDOWS, "Git Bash is asked for on Windows only")
+class TestThroughGitBash(unittest.TestCase):
+    def test_the_guard_line_of_claude_runs_through_git_bash(self) -> None:
+        bash = required_git_bash(git_bash(shutil.which("git"), os.environ), os.environ)
+        done = _run([str(bash), "-c", _handler("claude", GUARD)["command"]], ROOT, DENIED, _env("claude", str(ROOT)))
+        self.assertEqual(done.returncode, 2, done.stderr)
+        print(f"\nSHOWN the guard line of claude ran through Git Bash: {bash}", flush=True)
 
 
 class TestHookCommands(unittest.TestCase):

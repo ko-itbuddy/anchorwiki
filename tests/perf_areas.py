@@ -1,5 +1,6 @@
 """Shared performance labels for development, measurement and release evidence."""
 
+import platform
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -63,6 +64,17 @@ def perf_labels_from_github(labels: Iterable[str]) -> tuple[str, ...]:
 
 def bench_names_for_areas(areas: Iterable[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(n for tag in normalize_perf_areas(areas) for n in PERF_AREAS[tag].bench_names))
+
+
+LOAD_SYSTEM = "Linux"
+
+
+def load_refusal() -> str:
+    """Why a load or speed run does not start on this computer; "" on the one system where it does."""
+    here = platform.system()
+    if here == LOAD_SYSTEM:
+        return ""
+    return f"load and speed runs do not start on {here}: run this on a {LOAD_SYSTEM} computer, after the functional tests are green"
 
 
 def load_test_files_for_areas(areas: Iterable[str]) -> tuple[str, ...]:
