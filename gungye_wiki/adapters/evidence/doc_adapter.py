@@ -38,7 +38,7 @@ from gungye_wiki.domain.model import (
     Source,
     unsafe_relpath,
 )
-from gungye_wiki.domain.not_seen import ClosedByName, closed_name
+from gungye_wiki.domain.not_seen import ClosedByName, closed_name, closed_to_record
 from gungye_wiki.domain.signs import is_number
 from gungye_wiki.domain.source_date import NO_GIT, NOT_COMMITTED, NOT_STORED, SourceDate, since_missing, unknown
 from gungye_wiki.domain.stand_in import annex_key, annex_pointer_message, is_annex_pointer, line_end_forms, proved
@@ -160,7 +160,7 @@ class DocEvidenceAdapter:
         if self.revision_port is not None:
             full_text = self.revision_port.fetch_doc(src, doc_id, revision)
         else:
-            full_text = read_doc_text(self._doc_path(src, doc_id))
+            full_text = read_doc_text(self._doc_path(src, doc_id), src.opens_by_name)
 
         cache_ok = True
         if self.cache is not None:
@@ -267,7 +267,7 @@ class DocEvidenceAdapter:
         path = self._doc_path(src, doc_id)
         if not path.is_file():
             raise FileNotFoundError(f"doc not found: {path}")
-        return read_doc_text(path)
+        return read_doc_text(path, src.opens_by_name)
 
     def _load_chunks(
         self, src: Source, doc_id: str, revision: str | None = None
@@ -301,6 +301,8 @@ class DocEvidenceAdapter:
 
     def anchor(self, src: Source, loc: Locator) -> Anchor:
         doc_id = str(loc.data["doc_id"])
+        if part := closed_name(doc_id, src.opens_by_name):
+            raise ValueError(closed_to_record(part, doc_id))  # before the file is looked at: it may not even be here
         rev = self.current_revision(src, doc_id)
         if stand_in := self._kept_elsewhere(src, str(doc_id)):
             raise ValueError(self._told_of(src, str(doc_id), stand_in)[0])
@@ -464,7 +466,7 @@ class DocEvidenceAdapter:
             for p in files_under(base, "*.md", "*.txt", *EXTRA_DOC_GLOBS):
                 doc = p.name if isfile(base) else p.relative_to(base).as_posix()
                 try:
-                    found.update(self._blocks(src, doc, read_doc_text(p)).by_sha)
+                    found.update(self._blocks(src, doc, read_doc_text(p, src.opens_by_name)).by_sha)
                 except (ClosedByName, OSError, UnicodeDecodeError, ValueError):
                     continue
             return found

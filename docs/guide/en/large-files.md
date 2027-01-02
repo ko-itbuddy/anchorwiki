@@ -112,6 +112,29 @@ git annex get assets/demo-video.mp4                  # fetch it again when neede
 
 `git annex drop` asks the remote only whether the file is there, not what it holds. Do not drop unless `git annex fsck --from <remote>` ends 0.
 
+### Upload from the computer that moved them, fetch in a fresh clone
+
+On the computer that moved the files, upload them to the remote, commit, then push the branch with the links together with the `git-annex` branch. A fresh clone learns the remote and where each file is from the `git-annex` branch.
+
+```sh
+git push origin HEAD git-annex
+```
+
+In a fresh clone, enable the remote, look at its settings and approve them, then fetch the file.
+
+```sh
+git annex init
+git annex enableremote <remote>                   # type=directory also needs directory=<folder>
+git annex verifyremote <remote>                   # shows the remote's settings and prints `--safe <number>`
+git annex verifyremote <remote> --safe <number>   # only when the settings name a storage you know
+git annex get --from <remote> assets/demo-video.mp4
+```
+
+- `get` fails before `verifyremote` (checked with git-annex 10.20261221). The official description is [git-annex verifyremote](https://git-annex.branchable.com/git-annex-verifyremote/).
+- Each call of `verifyremote` prints a new number. Use the one of the settings you just looked at.
+- A remote made with `autoenable=true` is enabled without `enableremote`, but uploading (`copy --to`) and pushing stay blocked until it is verified.
+- In a repository the wiki reads, the first `gye update` after `git annex init` stops with exit code 4. The person looks at the new settings, runs `gye trust --kb <KB path>` once in a terminal, then `gye update --kb <KB path>` and `gye check --kb <KB path>`.
+
 ### Notes for Unity and Game Engines
 
 - **Do not run `git annex drop` on unlocked files inside `Assets/`:** Dropping replaces the asset with a ~100B pointer file, causing Unity import errors. Move unused assets outside `Assets/` (for example, into `ArchiveAssets/`) before running `git annex drop` with the checks under Everyday Commands.
