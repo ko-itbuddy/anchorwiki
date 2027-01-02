@@ -20,7 +20,7 @@ from gungye_wiki.adapters.vcs.git_facts import once
 from gungye_wiki.adapters.doc_formats import extract_document_text, normalize_text_doc
 from gungye_wiki.adapters.vcs.inside import inside
 from gungye_wiki.domain.doc_formats import is_binary_doc, is_extra_doc
-from gungye_wiki.domain.not_seen import only_open, shown
+from gungye_wiki.domain.not_seen import handed_on, only_open
 
 
 def sha256_text(text: str) -> str:
@@ -32,7 +32,7 @@ def read_text(path: Path) -> str:
     names = str(path), str(path.resolve())
     only_open(*names)
     names_here.refuse(path)
-    return shown(once(("file", str(path)), lambda: path.read_text(encoding="utf-8")), *names)
+    return handed_on(once(("file", str(path)), lambda: path.read_text(encoding="utf-8")), *names)
 
 
 def read_text_limited(path: Path, most_bytes: int) -> str | None:
@@ -47,7 +47,7 @@ def read_text_limited(path: Path, most_bytes: int) -> str | None:
         return None if len(raw) > most_bytes else raw.decode("utf-8")
 
     text = once(("file_limited", str(path), most_bytes), _load)
-    return None if text is None else shown(text, *names)
+    return None if text is None else handed_on(text, *names)
 
 
 def read_bytes(path: Path) -> bytes:
@@ -55,7 +55,7 @@ def read_bytes(path: Path) -> bytes:
     names = str(path), str(path.resolve())
     only_open(*names)
     names_here.refuse(path)
-    return shown(once(("file_bytes", str(path)), lambda: path.read_bytes()), *names)
+    return handed_on(once(("file_bytes", str(path)), lambda: path.read_bytes()), *names)
 
 
 def read_doc_text(path: Path) -> str:

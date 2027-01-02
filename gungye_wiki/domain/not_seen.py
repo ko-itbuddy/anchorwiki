@@ -60,13 +60,13 @@ def closed_because(part: str, held: str = "") -> str:
     return f"a file of this name is not opened: {part!r} looks like keys or passwords by its name alone"
 
 
-_PROSE_ENDINGS = frozenset({"md", "markdown"})  # opened by such a name and looked through: see `shown`
+_PROSE_ENDINGS = frozenset({"md", "markdown"})  # opened by such a name and looked through: see `handed_on`
 
 
 def closed_name(path: str) -> str:
     """The part of a path that closes the file by its name alone to whoever reads, cites or stores its text; "" when it may be opened.
 
-    A Markdown file is not closed by a word in its name. Whoever reads it hands its text on through `shown`."""
+    A Markdown file is not closed by a word in its name. Whoever reads it hands its text on through `handed_on`."""
     return named_beside_code(path, CODE_ENDINGS | _PROSE_ENDINGS)
 
 
@@ -81,7 +81,7 @@ def only_open(*paths: str) -> None:
         raise ClosedByName(part)
 
 
-def shown(content: _Content, *paths: str) -> _Content:
+def handed_on(content: _Content, *paths: str) -> _Content:
     """`content` as whoever read it hands it on. ClosedByName for a Markdown file with such a word in its name that may hold a value."""
     for path in paths:
         if path.rpartition(".")[2].lower() in _PROSE_ENDINGS and (part := named(path)):

@@ -22,7 +22,7 @@ from gungye_wiki.adapters.vcs.trust import shown
 from gungye_wiki.domain.roblox_project import opaque_asset
 from gungye_wiki.domain.unity_project import unity_language, unity_markers, unity_project
 from gungye_wiki.domain.model import Source, SourceUnreachableError, unsafe_relpath
-from gungye_wiki.domain.not_seen import ClosedByName, closed_name, only_open, shown
+from gungye_wiki.domain.not_seen import ClosedByName, closed_name, handed_on, only_open
 from gungye_wiki.domain.shell_words import quoted
 from gungye_wiki.domain.signs import is_commit, is_hex
 from gungye_wiki.domain.source_date import EXACT, IGNORE_LIST, NO_GIT, OR_EARLIER, SHALLOW, UNREADABLE, SourceDate, unknown
@@ -69,7 +69,7 @@ _NOT_IN_REF = frozenset("~^:?*[\\\x7f")
 
 def _may_be_shown(content: bytes, path: str) -> bool:
     try:
-        shown(content, path)
+        handed_on(content, path)
     except ClosedByName:
         return False
     return True
@@ -602,7 +602,7 @@ class GitVersionControl:
         if cp.returncode != 0:
             raise FileNotFoundError(f"git cannot read {sha}:{full_rel}: {cp.stderr.strip()}")
         text = cp.stdout
-        return shown(text if text.isascii() else text.encode("utf-8", "surrogateescape").decode("utf-8"), rel_path, full_rel)
+        return handed_on(text if text.isascii() else text.encode("utf-8", "surrogateescape").decode("utf-8"), rel_path, full_rel)
 
     def show_limited(self, src: Source, sha: str, rel_path: str, most_bytes: int) -> str | None:
         """Read a blob at a commit only when its raw byte size stays within `most_bytes`; None otherwise."""
@@ -630,7 +630,7 @@ class GitVersionControl:
         if cp.returncode != 0:
             err = cp.stderr.decode("utf-8", "replace").strip()
             raise FileNotFoundError(f"git cannot read {sha}:{full_rel}: {err}")
-        return shown(cp.stdout, rel_path, full_rel)
+        return handed_on(cp.stdout, rel_path, full_rel)
 
     def show_doc(self, src: Source, sha: str, rel_path: str) -> str:
         """Read a document at a commit, extracting Markdown text for supported education and office formats."""
