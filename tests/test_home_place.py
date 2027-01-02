@@ -19,9 +19,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401
+from gungye_wiki.adapters import own_log  # noqa: E402
 from gungye_wiki.adapters.cache import roblox_asset_cache  # noqa: E402
 from gungye_wiki.adapters.codec import document_cache  # noqa: E402
 from gungye_wiki.adapters.connectors import amplitude  # noqa: E402
+from gungye_wiki.adapters.system import home_place, passing_places  # noqa: E402
 from gungye_wiki.adapters.system.home_place import under_home  # noqa: E402
 from scripts import gye  # noqa: E402
 from scripts._log_lessons import from_home  # noqa: E402
@@ -153,6 +155,54 @@ class TestWhatUsesTheHome(_Tree):
 
     def test_a_path_is_shown_from_the_home(self) -> None:
         self.assertEqual(from_home(self.home / "notes.md"), "~/notes.md")
+
+
+# a place, asked about the folder `real/users/ab`: does it lie below it? The refusals rest on this answer
+_BELOW: tuple[tuple[str, str, bool], ...] = (
+    ("the folder itself", "real/users/ab", True),
+    ("a folder not there yet", "real/users/ab/new/deeper", True),
+    ("through a link above it", "link/users/ab/x", True),
+    ("a link from outside into it", "into", True),
+    ("a neighbour that begins the same", "real/users/abc", False),
+    ("the folder above it", "real/users", False),
+    ("another existing place", "other", False),
+)
+
+
+class TestWhatRefusalsRestOn(_Tree):
+    def test_the_same_answers_for_the_log_and_for_places_that_go_away(self) -> None:
+        for name, written, below in _BELOW:
+            with self.subTest(name):
+                place = self.top / written
+                self.assertIs(passing_places.lies_within(place, self.home), below)
+                self.assertIs(own_log.is_below(place, [str(self.home)]), below)
+        with self.subTest("a folder that is not there"):
+            self.assertFalse(own_log.is_below(self.top / "other", [str(self.top / "nobody")]))
+
+
+class TestOurPlaces(_Tree):
+    def test_where_they_lie_in_the_home(self) -> None:
+        self.with_home(self.home)
+        names = ("GUNGYE_WIKI_CONFIG_DIR", "GUNGYE_WIKI_CACHE_DIR", "GUNGYE_WIKI_HOME")
+        with mock.patch.dict(os.environ):
+            for name in names:
+                os.environ.pop(name, None)
+            self.assertEqual(home_place.command_file(False), self.home / ".local" / "bin" / "gye")
+            self.assertEqual(home_place.command_file(True), self.home / ".local" / "bin" / "gye.cmd")
+            self.assertEqual(home_place.settings_folder(), self.home / ".config" / "gungye-wiki")
+            self.assertEqual(home_place.cache_folder(), self.home / ".cache" / "gungye-wiki")
+            self.assertEqual(home_place.usual_data_folder(), self.home / ".local" / "share" / "gungye-wiki")
+            os.environ.update({name: str(self.top / "other") for name in names})
+            self.assertEqual(home_place.settings_folder(), self.top / "other")
+            self.assertEqual(home_place.cache_folder(), self.top / "other")
+            self.assertEqual(home_place.data_setting(), str(self.top / "other"))
+
+    def test_whether_a_folder_holds_the_home(self) -> None:
+        self.with_home(self.top / "link" / "users" / "ab")
+        for folder, holds in ((self.home, True), (self.home.parent, True), (self.home.parent / "abc", False),
+                              (self.home / "x", False)):
+            with self.subTest(str(folder)):
+                self.assertIs(home_place.holds_home(folder), holds)
 
 
 class TestTheGuard(_Tree):
