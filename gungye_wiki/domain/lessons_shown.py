@@ -14,7 +14,7 @@ from gungye_wiki.domain.signs import is_date
 
 KEPT_DAYS = 90
 LISTED = "listed:"  # before the id of a lesson that a batch for moving has listed: kept for good, one line for each
-CLEARED = " cleared"  # stands as the helper agent once the conversation forgot the lesson. No name begins with a space (`history_cell`)
+CLEARED = " cleared"  # stands as the helper agent once the conversation forgot the lesson. `history_cell` returns no name with a space in front
 _LONGEST = 200  # letters. A conversation is named by the program that runs it
 
 
@@ -31,7 +31,7 @@ def history_cell(text: str) -> str:
 
 
 def written(shown: Iterable[Shown]) -> str:
-    return "".join("\t".join(history_cell(cell) for cell in astuple(one)) + "\n" for one in shown)
+    return "".join("\t".join(cell if cell == CLEARED else history_cell(cell) for cell in astuple(one)) + "\n" for one in shown)
 
 
 def read_shown(text: str) -> list[Shown]:
