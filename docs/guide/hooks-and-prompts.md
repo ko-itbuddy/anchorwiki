@@ -16,7 +16,7 @@ flowchart LR
 
 | 훅 | 언제 실행되나 | 하는 일 | 보안·비용 특징 |
 |---|---|---|---|
-| **시작 알림** (`session_start.py`) | `SessionStart` | 연결 상태를 배너로 표시하고 드리프트·새 소식을 알림. 대화가 압축되거나 초기화되면 세션의 `shown.tsv` 기록을 초기화하고 교훈을 다시 읽도록 안내 | 네트워크·서브프로세스 없이 동작 · 실패 시 통과 |
+| **시작 알림** (`session_start.py`) | `SessionStart` | 연결 상태를 배너로 표시하고 드리프트·새 소식을 알림. 대화가 압축되거나 초기화되면 세션의 `shown.tsv` 기록을 초기화하고, 교훈을 찾는 명령을 한 줄로 안내 | 네트워크·서브프로세스 없이 동작 · 실패 시 통과 |
 | **작업·소요 시간 표시** (`activity.py`) | `gye` 명령·`kb-*` 서브에이전트 실행 직후 (`PostToolUse`) | 지금/방금 실행한 작업과 대상 위키(`@이름`), 소요 시간(`0.4s`, `1m23s`)을 화면에 표시 (`agy`는 다음 `PreInvocation` 인라인 `user_markdown`, Claude/Codex는 `systemMessage`) | 명령 원문·질문·프롬프트 저장 안 함 · 실패 시 조용히 통과 |
 | **스킬·교훈 힌트** (`skill_hint.py`) | 메시지를 보낼 때마다 (`UserPromptSubmit` / `BeforeAgent` / `PreInvocation`) | 스킬을 최대 1개 제안하고, 질문과 맞는 프로젝트·공용 교훈 원문을 함께 전달. 클론에서는 프로젝트 범위를 자동으로 선택하고 교정 표현이 있으면 교훈 기록을 안내 | 도구 실행을 차단하지 않음 · 2,000자 초과 긴 붙여넣기는 생략 |
 | **도구 가드** (`guard.py` · `plugin_guard.py`) | `PreToolUse` / `BeforeTool` | 파일을 읽거나 고치기 전에 해당 파일의 교훈을 전달하고, `dumps/*.sql`·`kb.db` 직접 수정, `gye trust` 대리 실행, `git push --no-verify`, 보호 설정 변경 등을 차단 | `ApartLog`로 교훈 범위를 격리. Windows 하위 프로세스에서는 표준 라이브러리만 사용 (Codex CLI는 `/hooks`에서 1회 허락 필요) |

@@ -16,7 +16,7 @@ flowchart LR
 
 | Hook | When it runs | What it does | Safety & cost |
 |---|---|---|---|
-| **Startup notice** (`session_start.py`) | `SessionStart` | Shows the attachment banner and drift or news notices. After compaction or clear, resets the session's `shown.tsv` history and prompts the agent to reload lessons | No network or subprocesses · fail-open |
+| **Startup notice** (`session_start.py`) | `SessionStart` | Shows the attachment banner and drift or news notices. After compaction or clear, resets the session's `shown.tsv` history and says in one line how to search the lessons | No network or subprocesses · fail-open |
 | **Activity & elapsed time** (`activity.py`) | After `gye` commands or `kb-*` subagents (`PostToolUse`) | Reports the action, short KB label (`@name`), completion status, and elapsed time (`0.4s`, `1m23s`) via `systemMessage` (Claude/Codex) or inline `user_markdown` (`agy`) | Stores no raw commands, queries, or prompts · fail-open |
 | **Skill & lesson hint** (`skill_hint.py`) | On every prompt (`UserPromptSubmit` / `BeforeAgent` / `PreInvocation`) | Suggests at most one skill and includes matching project and shared lessons verbatim. Selects the project scope automatically in a clone and prompts the agent to record corrections | Never blocks · skips pastes over 2,000 chars |
 | **Tool guard** (`guard.py` / `plugin_guard.py`) | `PreToolUse` / `BeforeTool` | Shows file-scoped lessons before file reads or edits. Blocks direct writes to `dumps/*.sql` and `kb.db`, agent-side `gye trust`, `git push --no-verify`, and edits to protected settings | Applies `ApartLog` isolation and uses only the standard library in the Windows child process (approve once under `/hooks` in Codex CLI) |

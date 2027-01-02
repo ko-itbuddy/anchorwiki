@@ -601,6 +601,7 @@ files = [
     "test_lesson_folding",
     "test_lesson_held_by",
     "test_lesson_hooks",
+    "test_lesson_move",
     "test_lesson_source",
     "test_log_ask",
     "test_log_checked_by_an_ai",

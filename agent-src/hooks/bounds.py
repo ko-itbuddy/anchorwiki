@@ -115,6 +115,19 @@ def plain_name(name: str) -> str:
     return name.partition("::")[0].rstrip(". ").lower()
 
 
+_DASHES = ("\u2013", "\u2014", "\u2015")  # Windows PowerShell takes each of them for `-`
+
+
+def powershell_option(word: str) -> str:
+    """A word as PowerShell reads it as an option: `-name` for each spelling of what stands in front. Any other word as it is."""
+    if word[:1] not in ("-", "/", *_DASHES):
+        return word
+    rest = word[1:]
+    if word[0] != "/" and rest[:1] == word[0]:
+        rest = rest[1:]
+    return "-" + rest.lower()
+
+
 def program_name(name: str) -> str:
     """The name of a program or script without its path, as it is compared: other spellings are treated alike."""
     plain = plain_name(name)

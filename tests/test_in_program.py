@@ -86,6 +86,12 @@ class NothingIsKeptTest(unittest.TestCase):
 
 
 class BothWaysTest(GitKBCase):
+    def setUp(self) -> None:
+        # An answer tells how old a commit is. With a date of long ago both ways tell the same, however long the first one takes.
+        long_ago = "2001-02-03T04:05:06+00:00"
+        self.enterContext(mock.patch.dict(os.environ, GIT_AUTHOR_DATE=long_ago, GIT_COMMITTER_DATE=long_ago))
+        super().setUp()
+
     def _both(self, script: str, *args: str) -> None:
         with mock.patch.dict(os.environ, {in_program.OWN_PROCESS: ""}):
             here = self.cli(script, *args)

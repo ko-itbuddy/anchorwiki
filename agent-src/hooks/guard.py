@@ -24,6 +24,7 @@ Output contract:
 
 from __future__ import annotations
 
+import os
 import sys
 
 if __name__ == "__main__" and "--plugin" in sys.argv:
@@ -113,6 +114,11 @@ _SECRET_FILE_PATTERNS = _SECRET_PATTERNS[:-2]  # names of files; the two words a
 def _basename(path: str) -> str:
     norm = path.replace("\\", "/")
     return norm.rsplit("/", 1)[-1]
+
+
+def _script_name(path: str) -> str:
+    """The file a command starts, as it is compared: other spellings of a name are treated alike."""
+    return bounds.plain_name(_basename(path))
 
 
 def _is_secret_path(path: str) -> str | None:
@@ -355,8 +361,14 @@ _WRITE_IT_PLAIN = "an encoded command cannot be read by the user who is asked ab
 def _is_encoded(words: list[str]) -> bool:
     """`pwsh -EncodedCommand ...`, which PowerShell also takes shortened."""
     start = next((i for i, word in enumerate(words) if re.fullmatch(r"(?:pwsh|powershell)(?:\.exe)?", _basename(word), re.IGNORECASE)), len(words))
-    options = itertools.takewhile(lambda word: word.lower() not in ("-file", "-f", "-command", "-c"), words[start + 1:])
-    return words[0] not in _TALKERS and any(len(word) > 1 and "-encodedcommand".startswith(word.lower()) or word.lower() == "-ec" for word in options)
+    after = words[start + 1:]
+    read = [bounds.powershell_option(word) for word in after]  # asked as written and as PowerShell reads it
+    return words[0] not in _TALKERS and (_asks_encoded(after) or _asks_encoded(read))
+
+
+def _asks_encoded(words: list[str]) -> bool:
+    options = itertools.takewhile(lambda word: word.lower() not in ("-file", "-f", "-command", "-c"), words)
+    return any(len(word) > 1 and "-encodedcommand".startswith(word.lower()) or word.lower() == "-ec" for word in options)
 
 
 def _inner_texts(words: list[str]) -> list[str]:
@@ -425,11 +437,11 @@ def _answers_for_the_user(command: str) -> bool:
         paths = [token.replace("\\", "/") for token in tokens]
         if not paths or paths[0] in (_READERS | _TALKERS):
             continue
-        if any(bounds.plain_name(_basename(p)) == "trust.py" and not p.endswith("vcs/trust.py") for p in paths):
+        if any(_script_name(p) == "trust.py" and not p.endswith("vcs/trust.py") for p in paths):
             return True
         if any(re.fullmatch(r"(?:-\w*m)?scripts\.trust", p) for p in paths):
             return True  # python -m scripts.trust
-        if any(_basename(p) in _OURS and after == "trust" for p, after in zip(paths, paths[1:])):
+        if any(_script_name(p) in _OURS and after == "trust" for p, after in zip(paths, paths[1:])):
             return True
         if any(flag.startswith("-") and flag.endswith("c") and _answers_for_the_user(p) for flag, p in zip(paths, paths[1:])):
             return True  # sh -c '...'
@@ -479,7 +491,7 @@ _CHANGERS_OF_POWERSHELL = frozenset({"remove-item", "ri", "del", "erase", "rd", 
                                      "set-content", "sc", "add-content", "ac", "clear-content", "clc", "out-file", "new-item", "ni", "tee-object"})
 _STARTERS = frozenset({"env", "sudo", "doas", "nice", "nohup", "time", "command", "exec", "builtin"})
 _EDITORS = frozenset({"sed", "perl"})
-_OURS = ("gye", "gye.py", "gye.cmd")
+_OURS = ("gye", "gye.py", "gye.cmd", "gye.ps1")
 _KNOWN = _TALKERS | _SHELLS | _COPIERS | _FILE_CHANGERS | _CHANGERS_OF_POWERSHELL | _STARTERS | _EDITORS | {"git", "tee", "eval", "more", *_OURS}
 _CHECK_FILE_RE = re.compile(r"(?:^|[/\\=])(?:\.git[/\\](?:.*[/\\])?hooks[/\\]pre-push|gungye-wiki-pre-push|push-check\.txt)$", re.IGNORECASE)
 
@@ -615,7 +627,7 @@ def _shell_commands(text: str, depth: int = 0, seen: _Seen | None = None) -> Ite
 def _started(words: list[str], name: str) -> list[str] | None:
     """What is given to scripts/<name>.py when these words start it."""
     for i, word in enumerate(words):
-        base = _basename(word)
+        base = _script_name(word)
         if base == f"{name}.py" or re.fullmatch(rf"(?:-\w*m)?scripts\.{name}", word):
             return words[i + 1:]
         if base in _OURS and words[i + 1:i + 2] == [name]:

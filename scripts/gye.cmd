@@ -35,7 +35,13 @@ if not defined python for %%P in (python.exe) do if not "%%~$PATH:P"=="" "%%~$PA
 if not defined python if defined uv "%uv%" python install 3.13 >nul 2>nul && call :find_uv_python
 popd
 if not defined python goto :missing_python
+if defined GUNGYE_WIKI_SAY_PYTHON goto :say_python
 "%python%" %version% -I -X utf8 "%~dp0gye.py" %*
+exit /b %errorlevel%
+
+:say_python
+rem For gye.ps1, which passes the user's arguments itself: the Python found and the PATH kept, said by that Python.
+"%python%" %version% -I -X utf8 -c "import os, sys; print(sys.executable); print(os.environ['PATH'])"
 exit /b %errorlevel%
 
 :find_uv_python

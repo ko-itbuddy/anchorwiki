@@ -18,14 +18,17 @@ from gungye_wiki.adapters.lesson_folder import LessonFolder
 from gungye_wiki.adapters.lesson_places import files_for, read_lesson_places
 from gungye_wiki.adapters.lessons_shown import claim_shown, clear_session_shown as _clear_shown, shown_lately
 from gungye_wiki.adapters.own_log import read_own_log
+from gungye_wiki.adapters.program import starter
 from gungye_wiki.adapters.system.any_link import is_link
 from gungye_wiki.adapters.vcs.trust import only_mine
 from gungye_wiki.domain.lesson_files import Lesson, read_lessons
 from gungye_wiki.domain.lesson_list import ListedFiles
 from gungye_wiki.domain.lesson_page import Holding
+from gungye_wiki.domain.lessons_shown import history_cell
 from gungye_wiki.domain.not_seen import only_open
 
 _CACHE_FORM = 1
+_ROOT = Path(__file__).resolve().parents[2]  # the copy of the program that runs
 _LESSON_FIELDS = {field.name: field.type for field in fields(Lesson)}
 _SCALAR_TYPES = {"str": str, "int": int, "bool": bool}
 
@@ -172,14 +175,22 @@ class LocalLessonHookStore:
     def current_session(self) -> str:
         return session_here()
 
-    def shown(self, today: date, session_id: str) -> set[str]:
-        return {row.id for row in shown_lately(today) if row.conversation == session_id}
+    def shown(self, today: date, session_id: str, helper: str) -> set[str]:
+        who = (session_id, history_cell(helper))
+        return {row.id for row in shown_lately(today) if (row.conversation, row.agent) == who}
 
-    def claim(self, ids: Sequence[str], today: date, session_id: str) -> set[str]:
-        return claim_shown(ids, today, session_id)
+    def claim(self, ids: Sequence[str], today: date, session_id: str, helper: str) -> set[str]:
+        return claim_shown(ids, today, session_id, helper)
 
     def held(self, lessons: Sequence[Lesson], agent: str, cwd: str) -> Mapping[str, Sequence[Holding]]:
         return holders(lessons, agent, Path(cwd), [Path(one.place) for one in lessons])
+
+    def told(self, mark: str, today: date) -> int:
+        return sum(row.id == mark for row in shown_lately(today))
+
+    def log_command(self) -> str:
+        """By the starter of this copy, never by a name of PATH: there may be none, or an older one that does not know what this one says."""
+        return f"{starter(_ROOT)} log"
 
     def clear(self, session_id: str) -> None:
         _clear_shown(session_id)
