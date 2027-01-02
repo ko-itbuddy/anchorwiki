@@ -14,7 +14,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 from gungye_wiki.adapters.cache._paths import default_cache_dir
-from gungye_wiki.adapters.system.home_place import user_home
+from gungye_wiki.adapters.system.home_place import config_folder, user_home
 from gungye_wiki.adapters.vcs.trust import only_mine
 from gungye_wiki.domain.lesson_files import Lesson, named_in
 from gungye_wiki.domain.lesson_page import Holding
@@ -290,7 +290,7 @@ def skills_kept_out(place: Path, home: Path | None = None) -> tuple[KeptOut, ...
 
 def _skills_here(place: Path, home: Path | None, shut: int) -> Iterator[tuple[SkillSource, tuple[Path, ...]]]:
     home = (home or user_home()).resolve()
-    shared = home / ".config" / "skillshare"
+    shared = config_folder(home) / "skillshare"
     project = _project_of(place.resolve(), home)
     roots = [(shared, "skills", _SKILL, True)]
     if project:

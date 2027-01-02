@@ -5,6 +5,7 @@ same table runs against them, and the guard hook, which also stands alone, has i
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import os
@@ -215,6 +216,61 @@ class TestTheGuard(_Tree):
                 self.assertTrue(guard._is_settings_folder(asked.as_posix()))
         with mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(plain)}):
             self.assertFalse(guard._is_settings_folder((self.home / "settings-old").as_posix()))
+
+
+_THE_MODULE = "gungye_wiki/adapters/system/home_place.py"
+_OUR_NAMES = ("HOME", "USERPROFILE", "GUNGYE_WIKI_CONFIG_DIR", "GUNGYE_WIKI_CACHE_DIR", "GUNGYE_WIKI_HOME")
+_OUR_PARTS = (".local", ".config", ".cache", "gye.cmd", "~/.config/gungye-wiki")
+# file -> why it may do by itself what the module does. The hooks and installers stand alone and are not read here
+_MAY: dict[str, str] = {
+    "scripts/gye.py": "says where the bytecode goes before the package may be imported; writes gye.cmd",
+    "gungye_wiki/domain/log_lessons.py": "the domain imports no adapter; it names folders as text a person reads",
+}
+
+
+def _by_itself(source: str) -> list[str]:
+    """Where a module asks for the home or joins one of our paths, as `line what`."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        what = None
+        if isinstance(node, ast.Attribute) and node.attr == "expanduser":
+            what = node.attr
+        elif isinstance(node, ast.Attribute) and node.attr == "home" and isinstance(node.value, ast.Name) \
+                and node.value.id in ("Path", "PurePath", "pathlib"):
+            what = "Path.home"
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" \
+                and node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value in _OUR_NAMES:
+            what = node.args[0].value
+        elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) \
+                and isinstance(node.slice, ast.Constant) and node.slice.value in _OUR_NAMES:
+            what = node.slice.value
+        elif isinstance(node, ast.Constant) and node.value in _OUR_PARTS:
+            what = node.value
+        if what:
+            found.append(f"{node.lineno} {what}")
+    return found
+
+
+class TestNobodyElseAsks(unittest.TestCase):
+    def test_the_home_and_our_paths_are_asked_in_one_module(self) -> None:
+        found = {}
+        for top in ("gungye_wiki", "scripts"):
+            for file in sorted((ROOT / top).rglob("*.py")):
+                name = file.relative_to(ROOT).as_posix()
+                if name != _THE_MODULE and (asks := _by_itself(file.read_text(encoding="utf-8"))):
+                    found[name] = asks
+        self.assertEqual({name: asks for name, asks in found.items() if name not in _MAY}, {},
+                         f"ask {_THE_MODULE} instead")
+        self.assertEqual(sorted(set(_MAY) - set(found)), [], "an exception that is no longer needed")
+
+    def test_what_counts_as_asking(self) -> None:
+        for source in ("Path.home()", "p.expanduser()", "os.path.expanduser(x)", "os.environ.get('HOME')",
+                       "env['GUNGYE_WIKI_HOME']", "a / '.local' / 'bin'"):
+            with self.subTest(source):
+                self.assertTrue(_by_itself(source))
+        for source in ("installer.home(server)", "env['HOME'] = x", "{'GUNGYE_WIKI_HOME': x}", "ready.home"):
+            with self.subTest(source):
+                self.assertEqual(_by_itself(source), [])
 
 
 @unittest.skipUnless(os.name == "nt", "not run: Windows names only")

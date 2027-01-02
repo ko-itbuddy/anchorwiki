@@ -39,6 +39,11 @@ def moved_home(variable: str) -> Path:
     return Path(os.environ.get(variable) or user_home())
 
 
+def config_folder(home: Path) -> Path:
+    """Where programs keep their settings in a home, ours and other programs' alike."""
+    return home / ".config"
+
+
 def settings_setting(env: Mapping[str, str] | None = None) -> str | None:
     """The settings folder as the variable names it, when it is set."""
     return (os.environ if env is None else env).get("GUNGYE_WIKI_CONFIG_DIR")
@@ -50,7 +55,7 @@ def settings_folder(env: Mapping[str, str] | None = None, home: Path | None = No
 
 
 def usual_settings_folder(home: Path | None = None) -> Path:
-    return (user_home() if home is None else home) / ".config" / "gungye-wiki"
+    return config_folder(user_home() if home is None else home) / "gungye-wiki"
 
 
 def cache_folder() -> Path:

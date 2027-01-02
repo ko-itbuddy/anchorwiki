@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from gungye_wiki.adapters.system.home_place import home_of
+from gungye_wiki.adapters.system.home_place import config_folder, home_of
 
 _ORIGINS: dict[str, None] = {}  # settings files that git has named in this process, beside those of a repository
 
@@ -45,7 +45,7 @@ def _home(env: dict[str, str]) -> Path:
 
 
 def _of_the_user(env: dict[str, str]) -> list[Path]:
-    return [_home(env) / ".gitconfig", Path(env.get("XDG_CONFIG_HOME") or _home(env) / ".config") / "git/config"]
+    return [_home(env) / ".gitconfig", Path(env.get("XDG_CONFIG_HOME") or config_folder(_home(env))) / "git/config"]
 
 
 def proof(cwd: Path, env: dict[str, str]) -> object | None:
