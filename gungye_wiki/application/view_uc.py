@@ -658,6 +658,7 @@ class _Inspection:
             drift = Drift(DriftStatus.UNCHECKED, f"{src.name}: {FOLDER_AWAY}") if absent else adapter.is_current(src, loc, gye)
             drift, not_shown = screened_drift(adapter_name, adapter, src, loc, gye, drift, self.stored_pieces)
             status, detail = drift.status, drift.detail
+            not_shown = detail if drift.kept_elsewhere else not_shown
             if status == DriftStatus.MOVED and drift.new_locator and drift.new_anchor:
                 again = adapter.is_current(src, drift.new_locator, drift.new_anchor)
                 again, not_shown = screened_drift(adapter_name, adapter, src, drift.new_locator, drift.new_anchor, again, self.stored_pieces)

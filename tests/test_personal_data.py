@@ -1219,7 +1219,7 @@ class ScreenedReadTest(unittest.TestCase):
         from gungye_wiki.domain.model import Source
 
         with tempfile.TemporaryDirectory() as folder:
-            page = Path(folder) / "private.txt"
+            page = Path(folder).resolve() / "private.txt"
             page.write_text("Refund", encoding="utf-8")
             meta = Path(f"{page}.meta.json")
             meta.write_text("{}", encoding="utf-8")

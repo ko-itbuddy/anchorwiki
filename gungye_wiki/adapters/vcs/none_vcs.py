@@ -12,21 +12,12 @@ from gungye_wiki.adapters.fs import is_closed
 from gungye_wiki.adapters.system import names_here
 from gungye_wiki.adapters.system.any_link import is_link
 from gungye_wiki.adapters.system.may_open import can_list
-from gungye_wiki.adapters.vcs.inside import inside
+from gungye_wiki.adapters.vcs import annex_fill
+from gungye_wiki.adapters.vcs.inside import annex_link_target, honoured_stand_in, inside
 from gungye_wiki.adapters.vcs.source_files import read_bytes, read_text, read_text_limited
 from gungye_wiki.domain.model import Source
 from gungye_wiki.domain.not_seen import FOLDER_CLOSED
-from gungye_wiki.domain.stand_in import is_annex_pointer
-
-
-def _annex_link_target(path: Path) -> str:
-    if not path.is_symlink() or path.exists():
-        return ""
-    try:
-        target = os.readlink(path)
-    except OSError:
-        return ""
-    return target if is_annex_pointer(target) else ""
+from gungye_wiki.domain.stand_in import annex_pointer_message
 
 
 class NoneVersionControl:
@@ -106,19 +97,27 @@ class NoneVersionControl:
         if not isfile(base):
             raw = base / rel_path
             names_here.refuse(raw)  # Windows gives the resolved path in the letters of the file that is there
-            if raw.parent.resolve().is_relative_to(base) and (link_target := _annex_link_target(raw)):
+            if why := annex_fill.fault_left(raw):
+                raise RuntimeError(why)
+            if raw.parent.resolve().is_relative_to(base) and (link_target := annex_link_target(raw)):
                 return link_target
         target = base if isfile(base) else (base / rel_path).resolve()
         if not target.is_relative_to(base):
             raise ValueError(f"path leaves the source: {rel_path!r}")
         return read_text(target, src.opens_by_name)
 
+    def annex_message(self, src: Source, rel_path: str, stand_in: str, from_a_file: bool) -> str:
+        base = self._base(src)
+        folder, file = (base.parent, base) if isfile(base) else (base, base / rel_path)
+        said = annex_pointer_message(rel_path, stand_in, from_a_file, annex_fill.why_left(file), annex_fill.real_place(folder))
+        return said if honoured_stand_in(folder, stand_in) else str(said)
+
     def show_limited(self, src: Source, sha: str, rel_path: str, most_bytes: int) -> str | None:
         base = self._base(src)
         if not isfile(base):
             raw = base / rel_path
             names_here.refuse(raw)
-            if raw.parent.resolve().is_relative_to(base) and (link_target := _annex_link_target(raw)):
+            if raw.parent.resolve().is_relative_to(base) and (link_target := annex_link_target(raw)):
                 return None if len(link_target.encode("utf-8")) > most_bytes else link_target
         target = base if isfile(base) else (base / rel_path).resolve()
         if not target.is_relative_to(base):
@@ -194,7 +193,7 @@ class NoneVersionControl:
         annex: list[Path] = []
         rest: list[Path] = []
         for p in entries:
-            if "__pycache__" not in p.parts and p.name != ".git" and p.parent.resolve().is_relative_to(base) and _annex_link_target(p):
+            if "__pycache__" not in p.parts and p.name != ".git" and p.parent.resolve().is_relative_to(base) and annex_link_target(p):
                 annex.append(p)
             else:
                 rest.append(p)

@@ -129,6 +129,10 @@ def snapshot_sources(
         for raw in rows
         if str(raw["kind"]) not in ("web", LESSONS) and not str(raw["location"]).startswith(("http://", "https://"))
     ]
+    settings = fs.join_path(kb_dir, "kb.toml")
+    allowed = fs.read_kb_config(kb_dir).open_by_name if fs.exists(settings) else ()
+    # sources that read one folder and branch share one snapshot; each still asks for itself before it reads
+    opened = {(resolved, branch) for name, _, resolved, branch in places if name in allowed}
     # No state survives a request. Only a successful redirected checkout can serve a second name.
     checkouts = dict.fromkeys((resolved, branch) for _, _, resolved, branch in places)
     snapshotter.prepare(kb_dir, list(checkouts), list(dict.fromkeys(_in_use(fs, kb_dir, rows))))
@@ -141,7 +145,8 @@ def snapshot_sources(
             names.add(name)
             continue
         try:
-            path = snapshotter.snapshot(name, resolved, branch, kb_dir=kb_dir, require_path=require_path)
+            path = snapshotter.snapshot(name, resolved, branch, kb_dir=kb_dir, require_path=require_path,
+                                        opens_by_name=(resolved, branch) in opened)
             if path is not None and require_path:
                 checked[resolved, branch] = name
         except SourceUnreachableError as exc:
