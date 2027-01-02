@@ -439,8 +439,9 @@ class SourceAt:
 
 def cut_files(
     cutting: Cutting, stored: StoredPieces, src: Source, kind: str, rules: Sequence[ChunkerRule], vcs: VersionControl,
-    adapters: Mapping[str, EvidenceAdapter], *, location: str | None = None, on_disk: bool = False,
+    adapters: Mapping[str, EvidenceAdapter], *, location: str | None = None, on_disk: bool = False, only: Collection[str] | None = None,
 ) -> None:
+    """`only`: these files of the source and no others are read."""
     cache = stored.cache if kind in LOCAL_DOCUMENTS else None
     try:
         commit = "" if cache and on_disk and all(rule.strategy != "code_symbols" for rule in rules) else vcs.head(src)
@@ -455,7 +456,7 @@ def cut_files(
     for folder in vcs.closed_folders(src):
         cutting.unread[(src.name, f"{folder}/")] = FOLDER_CLOSED
     indexed = wally_roots(files)
-    chosen = [(file, rule) for file in files if (rule := rule_of(file, rules))]
+    chosen = [(file, rule) for file in files if (only is None or file in only) and (rule := rule_of(file, rules))]
     not_here = {
         real: IN_THE_CLOUD for file in files
         if (real := in_the_cloud(file)) and real not in files and rule_of(real, rules)

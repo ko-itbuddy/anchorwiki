@@ -513,6 +513,13 @@ class DocumentReader(Protocol):
 
 
 @runtime_checkable
+class FileSizes(Protocol):
+    def file_size(self, src: Source, rel_path: str) -> int:
+        """Bytes of the file, without reading it. OSError or ValueError when that cannot be told."""
+        ...
+
+
+@runtime_checkable
 class RealPathReader(Protocol):
     def real_path(self, src: Source, rel_path: str) -> str: ...
 

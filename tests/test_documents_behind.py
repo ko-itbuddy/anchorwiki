@@ -8,10 +8,13 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
+from gungye_wiki.application import cut_files, documents_behind_uc
 from scripts import add_source, check, init
 from tests.hosted import HOST, use_host
+from tests.living_codec import WikiCodec, read_rows, write_rows
 from tests.test_doc_formats import _sample_docx
 from tests.test_documents import GUIDE, Wiki
 from tests.test_map_kb import run as run_script
@@ -95,6 +98,88 @@ class InGit(Behind):
         _, line = self.merge()
         self.assertNotEqual(line.split()[0], "FAIL", line)
         self.assertIn("source 'docs' was not compared", line)
+        self.assertNotIn("still in the wiki", line)
+
+    def test_a_deleted_document_stops_a_merge_until_the_wiki_lets_it_go(self) -> None:
+        (self.docs / "ship" / "fees.md").unlink()
+        self.assert_nothing_behind()  # not committed yet
+        self.commit()
+        code, line = self.merge()
+        self.assertEqual((code, line.split()[0]), (1, "FAIL"), line)
+        self.assertIn("docs: 1 deleted committed document(s) are still in the wiki: ship/fees.md", line)
+        self.assertIn("update.py --kb ", line)
+        _, out, err = run_script(check.main, "--kb", self.kb)
+        self.assertIn("WARN C15_sources_indexed", out + err)
+        self.update()
+        self.assert_nothing_behind()
+
+    def test_all_documents_deleted_beside_another_file_are_named(self) -> None:
+        self.write("note.txt.bak", "not a document\n")
+        for file in sorted(self.docs.rglob("*.md")):
+            file.unlink()
+        self.commit()
+        code, line = self.merge()
+        self.assertEqual(code, 1, line)
+        self.assertIn("docs: 6 deleted committed document(s)", line)
+
+    def test_a_folder_that_is_gone_is_never_called_deleted(self) -> None:
+        shutil.rmtree(self.docs)
+        self.commit()
+        _, line = self.merge()
+        self.assertNotEqual(line.split()[0], "FAIL", line)
+        self.assertNotIn("still in the wiki", line)
+        self.assertIn("'docs'", line)
+
+    def test_a_deleted_document_whose_passages_are_all_reviewed_does_not_stop_a_merge_for_good(self) -> None:
+        rows = read_rows(WikiCodec(), f"{self.kb}/dumps")
+        fees = [str(c["chunk_id"]) for c in rows.table("chunk") if "ship/fees.md" in str(c["locator_json"])]
+        self.assertTrue(fees)
+        node = next(str(n["id"]) for n in rows.table("node"))
+        rows.set_table("chunk_node", [*rows.table("chunk_node"),
+                                      *({"chunk_id": chunk, "node_id": node, "origin": "owner", "confidence": "confirmed"} for chunk in fees)])
+        self.assertEqual(write_rows(WikiCodec(), f"{self.kb}/dumps", rows), ())
+        (self.docs / "ship" / "fees.md").unlink()
+        self.commit()
+        _, line = self.merge()
+        self.assertNotIn("still in the wiki", line)
+
+
+class Bounded(Behind):
+    def limit(self, documents: int = 200, size: int = 32 * 1024 * 1024) -> None:
+        for name, value in (("MOST_DOCUMENTS", documents), ("MOST_BYTES", size)):
+            patched = mock.patch.object(documents_behind_uc, name, value, create=True)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def test_more_documents_than_the_gate_reads_are_named_as_skipped(self) -> None:
+        self.limit(documents=1)
+        for name in ("a.md", "b.md", "c.md"):
+            self.write(name, NEW)
+        self.commit()
+        code, line = self.merge()
+        self.assertEqual(code, 1, line)  # what was read is behind
+        self.assertIn("docs: 1 new and 0 changed", line)
+        self.assertIn("source 'docs': 2 committed document(s) were not compared", line)
+        self.assertIn("b.md", line)
+        self.assertIn("c.md", line)
+
+    def test_a_document_larger_than_the_gate_reads_is_named_as_skipped(self) -> None:
+        self.limit(size=1000)
+        self.write("big.md", "# 큰 안내\n\n" + "교환은 14일 안에 받는다.\n" * 100)
+        self.write("small.md", NEW)
+        self.commit()
+        code, line = self.merge()
+        self.assertEqual(code, 1, line)
+        self.assertIn("docs: 1 new and 0 changed", line)
+        self.assertIn("source 'docs': 1 committed document(s) were not compared", line)
+        self.assertIn("big.md", line)
+
+    def test_only_documents_that_are_not_as_read_are_read(self) -> None:
+        self.write("exchange.md", NEW)
+        self.commit()
+        with mock.patch.object(cut_files, "_cut_document", wraps=cut_files._cut_document) as read:
+            _, line = self.merge()
+        self.assertEqual([call.args[3] for call in read.call_args_list], ["exchange.md"], line)
 
 
 class NotOnlyPlainText(Behind):

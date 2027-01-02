@@ -125,14 +125,20 @@ class NoneVersionControl:
             raise ValueError(f"path leaves the source: {rel_path!r}")
         return read_text_limited(target, most_bytes)
 
+    def file_size(self, src: Source, rel_path: str) -> int:
+        return self._target(src, rel_path).stat().st_size
+
     def show_bytes(self, src: Source, sha: str, rel_path: str) -> bytes:
+        return read_bytes(self._target(src, rel_path))
+
+    def _target(self, src: Source, rel_path: str) -> Path:
         base = self._base(src)
         if not isfile(base):
             names_here.refuse(base / rel_path)
         target = base if isfile(base) else (base / rel_path).resolve()
         if not target.is_relative_to(base):
             raise ValueError(f"path leaves the source: {rel_path!r}")
-        return read_bytes(target)
+        return target
 
     def show_doc(self, src: Source, sha: str, rel_path: str) -> str:
         """Read a document from disk, extracting Markdown text for supported education and office formats."""
