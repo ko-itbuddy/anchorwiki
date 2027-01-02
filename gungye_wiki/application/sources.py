@@ -47,7 +47,9 @@ def resolve_source(raw: Mapping[str, Any], kb_dir: str, fs: WorkspaceFS) -> Sour
     if raw["kind"] == PEER_KIND:  # its empty location would be the folder of this KB itself
         raise ValueError(f"{raw['name']} is another knowledge base and has no folder to read as a source")
     location = str(raw["location"])
+    settings = fs.join_path(kb_dir, "kb.toml")
     return Source(
+        opens_by_name=fs.exists(settings) and str(raw["name"]) in fs.read_kb_config(kb_dir).open_by_name,
         name=str(raw["name"]),
         kind=str(raw["kind"]),
         location=location if location.startswith(("http://", "https://")) else source_place(raw, kb_dir, fs),

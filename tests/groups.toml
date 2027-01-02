@@ -98,6 +98,7 @@ files = [
     "test_terminal",
     "test_trust",
     "test_untrusted_folders",
+    "test_word_named_documents",
 ]
 
 [subjects.store]
@@ -229,6 +230,7 @@ files = [
     "test_code_that_is_not_utf8",
     "test_committed_only",
     "test_crossrepo_provenance_hardening",
+    "test_deferred_promotion",
     "test_doc_formats",
     "test_doc_passages_not_dumped",
     "test_documents",
