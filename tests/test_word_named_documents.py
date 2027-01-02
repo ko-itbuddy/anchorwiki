@@ -6,6 +6,7 @@ All values here are invented.
 
 from __future__ import annotations
 
+import json
 import random
 import subprocess
 import tempfile
@@ -20,7 +21,7 @@ from gungye_wiki.adapters.vcs.source_files import read_bytes, read_text, sha256_
 from gungye_wiki.domain.may_hold_value import why_held
 from gungye_wiki.domain.model import Anchor, Locator, Source
 from gungye_wiki.domain.not_seen import ClosedByName, closed_name
-from scripts import query, update
+from scripts import check, query, record, update
 from tests.living_codec import WikiCodec, read_rows
 from tests.test_documents import Wiki
 from tests.test_map_kb import run as run_script
@@ -236,6 +237,31 @@ class InAWiki(Wiki):
         self.assertIn(NAMED[0], said)
         self.assertIn("[[open_by_name]]", said)
         self.assertIn("does not find every password", said)
+
+    def record_from_it(self) -> tuple[int, str]:
+        row = {"id": "policy_rule.rotation", "type": "policy_rule", "label": "rotation", "summary": "rotated the next day",
+               "origin": "agent", "confidence": "heuristic", "attrs_json": json.dumps({"doc_id": NAMED[0]})}
+        code, out, err = run_script(record.main, "node", "--kb", self.kb, "--json", json.dumps(row), "--evidence",
+                                    f"docs:{NAMED[0]}#{ABOUT.splitlines()[0][2:]}:1", "--alone", "the only rule",
+                                    "--ask", "when was it rotated?", "--say", "rotation")
+        return code, out + err
+
+    def test_an_allowed_file_is_read_cited_and_checked(self) -> None:
+        self.write(NAMED[0], ABOUT)
+        self.commit()
+        self.update_said()
+        code, said = self.record_from_it()
+        self.assertEqual(code, 1, said)  # nobody allowed it yet
+        self.assertIn("is not opened", said)
+        self.allow()
+        self.update_said()
+        self.assertGreater(self.passages_of(NAMED[0]), 0)
+        code, said = self.record_from_it()
+        self.assertEqual(code, 0, said)
+        code, out, err = run_script(check.main, "--kb", self.kb)
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("warnings", next(line for line in out.splitlines() if "C7_evidence_current" in line))
+        self.assertIn("ok C8_evidence_servable", out)
 
     def test_an_empty_reason_does_not_count(self) -> None:
         self.write(NAMED[0], ABOUT)

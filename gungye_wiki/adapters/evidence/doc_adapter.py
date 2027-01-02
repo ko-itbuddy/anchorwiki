@@ -160,7 +160,7 @@ class DocEvidenceAdapter:
         if self.revision_port is not None:
             full_text = self.revision_port.fetch_doc(src, doc_id, revision)
         else:
-            full_text = read_doc_text(self._doc_path(src, doc_id))
+            full_text = read_doc_text(self._doc_path(src, doc_id), src.opens_by_name)
 
         cache_ok = True
         if self.cache is not None:
@@ -267,7 +267,7 @@ class DocEvidenceAdapter:
         path = self._doc_path(src, doc_id)
         if not path.is_file():
             raise FileNotFoundError(f"doc not found: {path}")
-        return read_doc_text(path)
+        return read_doc_text(path, src.opens_by_name)
 
     def _load_chunks(
         self, src: Source, doc_id: str, revision: str | None = None
@@ -464,7 +464,7 @@ class DocEvidenceAdapter:
             for p in files_under(base, "*.md", "*.txt", *EXTRA_DOC_GLOBS):
                 doc = p.name if isfile(base) else p.relative_to(base).as_posix()
                 try:
-                    found.update(self._blocks(src, doc, read_doc_text(p)).by_sha)
+                    found.update(self._blocks(src, doc, read_doc_text(p, src.opens_by_name)).by_sha)
                 except (ClosedByName, OSError, UnicodeDecodeError, ValueError):
                     continue
             return found
