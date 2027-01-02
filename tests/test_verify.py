@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "tests")]
 
 import tests  # noqa: E402, F401 - settings of its own
+import bench  # noqa: E402
 import ready_for_pr  # noqa: E402
 import verify  # noqa: E402
 
@@ -118,6 +119,53 @@ class TestVerify(unittest.TestCase):
         self.assertEqual(len(verify.plan(names, {"test_a.py": 3 * verify.SPLIT_OVER}, split=True)), 3)
         self.assertEqual(verify.plan(names, {"test_a.py": 3 * verify.SPLIT_OVER}, split=False), [(3 * verify.SPLIT_OVER, "test_a.py", [])])
 
+    def test_load_runs_start_only_on_linux(self) -> None:
+        started: list[dict[str, object]] = []
+
+        def start(*_: object, **kwargs: object) -> int:
+            started.append(kwargs)
+            return 0
+
+        def run(system: str, *args: str, env: dict[str, str] | None = None) -> tuple[int | str | None, str]:
+            said = io.StringIO()
+            with mock.patch.dict(os.environ, env or {}), mock.patch("platform.system", return_value=system), \
+                    mock.patch.object(verify, "verify", start), mock.patch.object(verify, "run_checkout", start), \
+                    mock.patch.object(verify, "clear_left_behind"), mock.patch.object(verify.signal, "signal"), \
+                    mock.patch.object(verify.os, "nice", create=True), contextlib.redirect_stderr(said):
+                os.environ.pop(verify.RUNS, None)
+                if not env:
+                    os.environ.pop("GUNGYE_WIKI_LOAD_TESTS", None)
+                try:
+                    return verify.main(["HEAD", "--record", str(ROOT.parent), *args]), said.getvalue()
+                except SystemExit as stop:
+                    return stop.code, said.getvalue()
+
+        for system in ("Darwin", "Windows"):
+            for args, env in ((["--load"], None), (["--perf", "search"], None), ([], {"GUNGYE_WIKI_LOAD_TESTS": "1"})):
+                with self.subTest(system=system, args=args, env=env):
+                    code, said = run(system, *args, env=env)
+                    self.assertEqual(code, 2, said)
+                    self.assertIn("run this on a Linux computer", said)
+                    self.assertEqual(started, [])
+        for system, args in (("Darwin", ["--all"]), ("Linux", ["--load"]), ("Linux", ["--perf", "search"])):
+            with self.subTest(system=system, args=args):
+                code, said = run(system, *args)
+                self.assertEqual(code, 0, said)
+                self.assertEqual(len(started), 1)
+                started.clear()
+
+    def test_the_benchmark_measures_only_on_linux(self) -> None:
+        for system, reached in (("Darwin", False), ("Windows", False), ("Linux", True)):
+            with self.subTest(system=system), mock.patch("platform.system", return_value=system), \
+                    mock.patch.object(bench, "measure", side_effect=bench.CannotMeasure("stand-in")) as measure, \
+                    contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(bench.main(["--list"]), 0)  # naming is no measuring
+                try:
+                    bench.main([])
+                except SystemExit as stop:
+                    self.assertEqual(stop.code, 2)
+                self.assertEqual(measure.called, reached)
+
     @unittest.skipIf(os.name == "nt", "a whole run on Windows is in the checkout itself")
     def test_base_runs_changed_scope_while_all_runs_every_file_and_load_sets_env(self) -> None:
         repo, _, commit, run = self.small_repository()
@@ -130,7 +178,7 @@ class TestVerify(unittest.TestCase):
         )
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "add", "tests/test_extra.py"], cwd=repo, check=True)
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "add extra"], cwd=repo, check=True)
-        with mock.patch.object(ready_for_pr, "ROOT", repo):
+        with mock.patch.object(ready_for_pr, "ROOT", repo), mock.patch.object(verify, "load_refusal", return_value=""):
             code, said = run("HEAD", "--base", base_sha, "--load")
             self.assertEqual(code, 0, said)
             self.assertIn("files=2 tests=2/2", said)

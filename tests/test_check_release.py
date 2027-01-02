@@ -61,14 +61,24 @@ class TestCheckRelease(unittest.TestCase):
             return list(script._in_public("1.2.0", COMMIT, self.records))
 
         self.assertEqual(len(problems()), 2)
-        script.write_record(self.records, COMMIT, "macos", "ok", perf_areas=["perf:cli", "perf:search"])
+        areas = ["perf:cli", "perf:search"]
+        script.write_record(self.records, COMMIT, "macos", "ok", perf_areas=areas)
+        self.assertIn("linux.json", problems()[0])  # a record of a Mac counts for no load run
+        linux = script.write_record(self.records, COMMIT, "linux", "ok", perf_areas=areas)
+        good = linux.read_text(encoding="utf-8")
+        for unreadable in ("{", "[]", good.replace(COMMIT, OTHER)):
+            linux.write_text(unreadable, encoding="utf-8")
+            self.assertIn("linux.json", problems()[0])
+        linux.write_text(good, encoding="utf-8")
         path = self.records / COMMIT / "bench.json"
         rows: list[dict[str, object]] = [{"name": n, "new": {}, "old": {}} for n in ("ask", "look", "record")]
         for against, measured, expected in [(COMMIT, rows, 1), (OTHER, rows[:2], 1), (OTHER, rows, 0)]:
-            path.write_text(json.dumps({"against": against, "measured": measured}), encoding="utf-8")
+            path.write_text(json.dumps({"machine": "Linux 6.8", "against": against, "measured": measured}), encoding="utf-8")
             self.assertEqual(len(problems()), expected)
         path.write_text(path.read_text(encoding="utf-8").replace('"old": {}', '"old": {"wrong": "failed"}'), encoding="utf-8")
         self.assertEqual(len(problems()), 3)
+        path.write_text(json.dumps({"machine": "Darwin 27.2", "against": OTHER, "measured": rows}), encoding="utf-8")
+        self.assertIn("measure on Linux", problems()[0])
         path.write_text("{", encoding="utf-8")
         self.assertIn("bench.json", problems()[0])
 
