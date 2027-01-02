@@ -1355,7 +1355,9 @@ def _written(path: str, cwd: str, added: str, given: dict[str, Any] | None = Non
             ways = [_edited(given, before), *bounds.readings(given, before)] if given else [None]
         except bounds.TooMuch:
             return _TOO_MUCH
-        if any(_DEFERRAL in added + taken if after is None else _deferral(after) != _deferral(before) for after in ways):
+        # Of a value on several lines a patch names no key, so there a patch that cannot be followed is not let through.
+        unsure = _DEFERRAL in added + taken or _deferral(before) is not None and ('"""' in before or "'''" in before)
+        if any(unsure if after is None else _deferral(after) != _deferral(before) for after in ways):
             return _DEFERRED
         if not _is_public(before) and any(_declares(added) if after is None else _is_public(after) for after in ways):  # one bad way is enough
             return _PUBLIC

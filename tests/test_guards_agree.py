@@ -115,6 +115,11 @@ class AgreeTest(_Both):
                 self.toml.write_text(PRIVATE + (f"\n[check]\n{line}\n" if declared else ""), encoding="utf-8")
                 self.assertEqual(self.both(tool, given), [wanted, wanted])
 
+    def test_a_patch_and_a_reason_written_on_several_lines(self) -> None:
+        self.toml.write_text(PRIVATE + '''\n[check]\ndefer_promotion = """\nnot before\nthe move\n"""\n''', encoding="utf-8")
+        patch = f"*** Begin Patch\n*** Update File: {self.toml}\n@@\n-the move\n+ever\n*** End Patch"
+        self.assertEqual(self.both("apply_patch", {"input": patch}), [True, True])
+
     def test_what_only_a_person_does_with_the_work_log(self) -> None:
         for verb, wanted in (("init", True), ("confirm k3f9", True), ("auto on", True), ("share k3f9 --to @team", False), ("repos add ../shop", False), ("files add ../shop/lessons.md --project shop", False), ("index", False)):
             given = {"command": f"uv run {OURS}/log.py {verb}"}

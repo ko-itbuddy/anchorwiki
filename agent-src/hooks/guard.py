@@ -716,7 +716,9 @@ def _written_for_a_person(paths: list[str], tool_input: dict[str, Any], told: bo
             return _TOO_MUCH
         new = "\n".join(lines if patched else texts)
         touched = "\n".join([new, *taken.get(path, [])])
-        if any(_DEFERRAL in touched if after is None else _deferral(after) != _deferral(before) for after in ways):
+        # Of a value on several lines a patch names no key, so there a patch that cannot be followed is not let through.
+        unsure = _DEFERRAL in touched or _deferral(before) is not None and ('"""' in before or "'''" in before)
+        if any(unsure if after is None else _deferral(after) != _deferral(before) for after in ways):
             return _ONLY_DEFERRED_BY_A_PERSON
         if _declares(before):
             continue  # a person has said so already
