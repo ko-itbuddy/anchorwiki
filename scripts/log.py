@@ -1406,7 +1406,10 @@ def _move_lessons(args: argparse.Namespace, now: date) -> int:
     if args.to_move:
         print(move_page(*moves.to_move(os.getcwd(), now), f"{starter(ROOT)} log"))
         return 0
-    ids, skill = _comma(args.moved[0]), args.moved[1]
+    *named, skill = args.moved
+    ids = [one for word in named for one in _comma(word)]
+    if not ids:
+        raise CannotIndex("--moved takes the ids of the lessons and then the skill")
     results = moves.moved(ids, skill, os.getcwd())
     for one, why in results:
         print(f"NOT moved {shown(one)}: {why}" if why else f"ok log lessons: {one} is marked as held by {shown(skill)}")
@@ -1717,7 +1720,7 @@ def _parser() -> argparse.ArgumentParser:
     other.add_argument("--clusters", action="store_true", help="show files or projects with >=3 active lessons (graduation candidates)")
     other.add_argument("--audit-skills", action="store_true")
     other.add_argument("--to-move", action="store_true", help=f"the next {MOVE_AT_ONCE} lessons that no skill holds, and how to move them into one")
-    other.add_argument("--moved", nargs=2, metavar=("ID[,ID]", "SKILL"), help="mark lessons as held by a skill whose source has them")
+    other.add_argument("--moved", nargs="+", metavar="ID SKILL", help="mark lessons as held by a skill whose source has them: the ids, then the skill")
     other.add_argument("--promote", nargs=2, metavar=("LESSON", "SKILL"))
     lessons.add_argument("--apply", action="store_true")
     lessons.add_argument("--yes", action="store_true")

@@ -1058,6 +1058,9 @@ class _Shell:
     def _ours(self, words: list[str]) -> tuple[str, list[str]] | None:
         """(name of our command, what is given to it) when these words start one: found by its file, not by its name."""
         name, rest = _name(words[0]) if words else "", words[1:]
+        if name in ("powershell", "pwsh"):  # `... -File <folder>/scripts/gye.ps1 ...`
+            at = next((number for number, word in enumerate(rest) if word.lower() in ("-file", "-f")), None)
+            return None if at is None else self._ours(rest[at + 1 :])
         if name == "uv" and rest[:1] == ["run"] or name == "uvx":
             rest = rest[1:]
             while rest and rest[0].startswith("-") and rest[0] not in ("-m", "--module"):

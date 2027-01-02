@@ -314,7 +314,7 @@ def _answers_for_the_user(command: str) -> bool:
             return True
         if any(re.fullmatch(r"(?:-\w*m)?scripts\.trust", p) for p in paths):
             return True  # python -m scripts.trust
-        if any(_basename(p) in ("gye", "gye.py", "gye.cmd") and after == "trust" for p, after in zip(paths, paths[1:])):
+        if any(_basename(p) in ("gye", "gye.py", "gye.cmd", "gye.ps1") and after == "trust" for p, after in zip(paths, paths[1:])):
             return True
         if any(flag.startswith("-") and flag.endswith("c") and _answers_for_the_user(p) for flag, p in zip(paths, paths[1:])):
             return True  # sh -c '...'
@@ -466,7 +466,7 @@ def _started(words: list[str], name: str) -> list[str] | None:
         base = _basename(word)
         if base == f"{name}.py" or re.fullmatch(rf"(?:-\w*m)?scripts\.{name}", word):
             return words[i + 1:]
-        if base in ("gye", "gye.py", "gye.cmd") and words[i + 1:i + 2] == [name]:
+        if base in ("gye", "gye.py", "gye.cmd", "gye.ps1") and words[i + 1:i + 2] == [name]:
             return words[i + 2:]
     return None
 

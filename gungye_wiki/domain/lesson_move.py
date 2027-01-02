@@ -42,7 +42,7 @@ _STEPS = """For each of them:
 1. Choose the skill or rule that it belongs to and open its source, not an installed plugin, a cache or a generated copy. Where there is only such a copy, leave the lesson and say so.
 2. Write there what still holds, as a rule, with <!-- lesson:ID --> behind it. Never copy the `because` line, and no name, path or data of a project.
 3. Take out an instruction that the lesson made outdated only in a file that git keeps and that had no uncommitted change before you started; elsewhere say so and leave it.
-4. Then: {log} lessons --moved ID[,ID] SKILL
+4. Then: {log} lessons --moved ID [ID ...] SKILL
 Do not commit or push: the changes stay in the work folder for the user."""
 _PRIVATE = "  private: git does not keep this file. Into a skill that git keeps goes only a rule that says nothing of the project."
 

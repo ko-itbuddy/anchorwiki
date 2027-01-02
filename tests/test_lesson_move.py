@@ -38,7 +38,7 @@ class TestMovingLessons(unittest.TestCase):
         self.lessons = self._write_lessons(120)
 
     def _write_lessons(self, number: int) -> list:
-        lessons = [new_lesson(f"Rule number {n} about the refund ledger.", FILLER[:180], f"2026-01-{1 + n // 10:02d}") for n in range(number)]
+        lessons = [new_lesson(f"Rule number {n} about the refund ledger (환불).", FILLER[:180], f"2026-01-{1 + n // 10:02d}") for n in range(number)]
         self.source.write_text("".join(one.raw + "\n" for one in lessons), encoding="utf-8")
         return lessons
 
@@ -59,7 +59,7 @@ class TestMovingLessons(unittest.TestCase):
     def test_the_line_that_is_printed_runs_as_it_stands_where_no_gye_is_on_the_path(self) -> None:
         repo = base.HOOKS.parent.parent
         plugin = stage_plugin_bundle(repo, self.home / ".claude" / "plugins" / "cache" / "a market")
-        clone = stage_plugin_bundle(repo, self.home / "my clone")
+        clone = stage_plugin_bundle(repo, self.home / "my 한글 clone")
         (clone / ".git").mkdir()
         system = [str(Path(os.environ["SystemRoot"]) / part) for part in ("System32", "System32/WindowsPowerShell/v1.0")] if os.name == "nt" else [
             "/usr/bin", "/bin"]
@@ -72,8 +72,17 @@ class TestMovingLessons(unittest.TestCase):
         def start(argv: list[str], given: str = "") -> subprocess.CompletedProcess[str]:
             return subprocess.run(argv, input=given, capture_output=True, text=True, encoding="utf-8", cwd=self.project, env=env, check=False)
 
-        def shell(line: str) -> subprocess.CompletedProcess[str]:
-            return start(["powershell", "-NoProfile", "-Command", line] if os.name == "nt" else ["sh", "-c", line])
+        shells: list[str] = ["powershell", "cmd", "bash"] if os.name == "nt" else ["sh"]  # whichever of them an AI tool hands the line to
+
+        def shell(line: str, name: str = shells[0]) -> subprocess.CompletedProcess[str]:
+            if name == "powershell":
+                return start(["powershell", "-NoProfile", "-Command", line])
+            if name == "cmd":
+                return subprocess.run(f'cmd /d /s /c "{line}"', capture_output=True, text=True, encoding="utf-8", cwd=self.project,
+                                      env=env, check=False, stdin=subprocess.DEVNULL)
+            if name == "bash":  # of Git for Windows: the one of System32 is another system
+                return start([str(Path(shutil.which("git") or "").parents[1] / "bin" / "bash.exe"), "-s"], line + "\n")
+            return start(["sh", "-c", line])
 
         def hook(copy: Path, name: str, *mode: str, **data: object) -> str:
             payload = json.dumps({"session_id": str(copy), "cwd": str(self.project), **data})
@@ -89,11 +98,13 @@ class TestMovingLessons(unittest.TestCase):
                 first = shell(line.removesuffix("lessons --to-move") + 'add done "[shop] started"')
                 self.assertEqual(first.returncode, 0, first.stderr)
                 self.config_file.write_bytes(listed_for_the_hooks)
-                listed = shell(line)
-                self.assertEqual((listed.returncode, listed.stdout.count(f"original: {self.source}:")), (0, MOVE_AT_ONCE), listed.stderr)
-                then = listed.stdout.partition("4. Then: ")[2].partition("\n")[0]
-                marked = shell(then.replace("ID[,ID] SKILL", "ffffff refunds"))
-                self.assertIn("NOT moved ffffff", marked.stdout, marked.stderr)
+                for name in shells:
+                    listed = shell(line, name)
+                    self.assertEqual((listed.returncode, listed.stdout.count(f"original: {self.source}:")), (0, MOVE_AT_ONCE), (name, listed.stderr))
+                    self.assertIn("(환불)", listed.stdout, name)
+                    then = listed.stdout.partition("4. Then: ")[2].partition("\n")[0]
+                    marked = shell(then.replace("ID [ID ...] SKILL", "ffffff eeeeee refunds"), name)
+                    self.assertIn("NOT moved eeeeee", marked.stdout, (name, marked.stderr))
                 for command in (line, then):
                     said = hook(copy, "guard.py", *mode, tool_name="Bash", tool_input={"command": command})
                     self.assertNotIn("deny", said)

@@ -125,6 +125,12 @@ class AgreeTest(_Both):
         self.toml.write_text(PRIVATE.replace("private", "public"), encoding="utf-8")  # a person said so before
         self.assertEqual(self.both("Edit", {"file_path": toml, "old_string": "wiki", "new_string": "team"}), [False, False])
 
+    def test_the_windows_starter_hides_nothing_from_the_guards(self) -> None:
+        kb = self.kb.as_posix()
+        start = f'powershell -NoProfile -ExecutionPolicy Bypass -File "{OURS}/gye.ps1"'
+        self.lines(True, f"{start} peers add {kb} --trust", f"{start} trust --kb {kb}")
+        self.lines(False, f"{start} peers list", f"{start} log lessons --to-move", f"{start} log lessons --moved ab12cd ef34ab refunds")
+
     def test_whom_the_user_trusts(self) -> None:
         kb, work = self.kb.as_posix(), self.work.as_posix()
         self.lines(
