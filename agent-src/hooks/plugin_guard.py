@@ -864,7 +864,7 @@ class _Shell:
     def _shell_of_windows(self, rest: list[str], given: str, depth: int, shell: str) -> str | None:
         """`powershell -Command ...` and `cmd /c ...`, from any shell."""
         while rest:
-            if shell != "cmd" and re.fullmatch(r"/[A-Za-z]+", rest[0]):  # Windows PowerShell takes `/File` for `-File`
+            if shell != "cmd" and rest[0][:1] == "/" and rest[0][1:].isalpha() and rest[0].isascii():  # Windows PowerShell takes `/File` for `-File`
                 rest = ["-" + rest[0][1:], *rest[1:]]
             if not (rest[0].startswith("-") or re.fullmatch(r"//?[A-Za-z](?::\w+)?", rest[0])):
                 break
