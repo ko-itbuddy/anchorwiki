@@ -1219,7 +1219,7 @@ class ScreenedReadTest(unittest.TestCase):
         from gungye_wiki.domain.model import Source
 
         with tempfile.TemporaryDirectory() as folder:
-            page = Path(folder) / "private.txt"
+            page = Path(folder).resolve() / "private.txt"
             page.write_text("Refund", encoding="utf-8")
             meta = Path(f"{page}.meta.json")
             meta.write_text("{}", encoding="utf-8")
@@ -1933,8 +1933,8 @@ class CodeIsNotLookedAtTest(unittest.TestCase):
         ev = [{"source": "docs", "kind": "doc", "locator_json": '{"doc_id": "p.md", "section": "A", "paragraph": 1}',
                "anchor_json": '{"sha256": "0"}'}]
         with mock.patch.object(rows, "table", wraps=rows.table) as seen:
-            stale_items(mock.Mock(load_kb_config=mock.Mock()), rows, pack, {"doc": adapter}, ev, kb_dir="/invented", stored_pieces=pieces)
-            stale_items(mock.Mock(load_kb_config=mock.Mock()), rows, pack, {"doc": adapter}, ev, kb_dir="/invented", stored_pieces=pieces)
+            stale_items(mock.Mock(load_kb_config=mock.Mock(), exists=mock.Mock(return_value=False)), rows, pack, {"doc": adapter}, ev, kb_dir="/invented", stored_pieces=pieces)
+            stale_items(mock.Mock(load_kb_config=mock.Mock(), exists=mock.Mock(return_value=False)), rows, pack, {"doc": adapter}, ev, kb_dir="/invented", stored_pieces=pieces)
         self.assertEqual(sum(1 for c in seen.call_args_list if c.args == ("chunk",)), 1)
 
 

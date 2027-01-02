@@ -40,6 +40,7 @@ from scripts._wiring import (  # noqa: E402
     exit_4,
 )
 from gungye_wiki.adapters.accepted_lines import advice, comment_spans, read_accepted  # noqa: E402
+from gungye_wiki.domain.stand_in import KeptElsewhere  # noqa: E402
 
 
 @closes_snapshots("ingest")
@@ -85,15 +86,20 @@ def main(argv: list[str] | None = None) -> int:
     unseen = ctx.unseen() if res.away else {}
     for name, had in res.away.items():
         print(f"FAIL ingest source {name!r} was not read: {unseen.get(name, FOLDER_CLOSED)}. The {had} piece(s) read before stay", file=sys.stderr)
+    failed = False
     for (name, place), why in res.unread.items():
+        if isinstance(why, KeptElsewhere):
+            print(f"note ingest: source {name!r}: {one_line(place)} was not read: {why}. What was read from it before stays")
+            continue
+        failed = True
         print(f"FAIL ingest source {name!r}: {one_line(place)} cannot be read: {why}. What was read from it before stays", file=sys.stderr)
     tell_personal(res.personal)
     tell_cleared(ctx, "ingest", res.gone, res.held)
-    print(f"{'FAIL' if res.refused or res.lost or res.away or res.unread or res.personal else 'ok'} ingest chunks={res.chunks_written} refused={len(res.refused)}")
+    print(f"{'FAIL' if res.refused or res.lost or res.away or failed or res.personal else 'ok'} ingest chunks={res.chunks_written} refused={len(res.refused)}")
     refused = report_refused(res.refused)
     if res.away and not res.lost:
         return exit_4(SOURCE_NOT_READ)
-    return GIVES_NONE_NOW if res.lost else refused or int(bool(res.unread or res.personal))
+    return GIVES_NONE_NOW if res.lost else refused or int(bool(failed or res.personal))
 
 
 if __name__ == "__main__":

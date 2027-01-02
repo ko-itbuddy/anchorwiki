@@ -20,23 +20,25 @@ from gungye_wiki.adapters.vcs.git_facts import once
 from gungye_wiki.adapters.doc_formats import extract_document_text, normalize_text_doc
 from gungye_wiki.adapters.vcs.inside import inside
 from gungye_wiki.domain.doc_formats import is_binary_doc, is_extra_doc
-from gungye_wiki.domain.not_seen import only_open
+from gungye_wiki.domain.not_seen import handed_on, only_open
 
 
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
 
 
-def read_text(path: Path) -> str:
+def read_text(path: Path, opens: bool = False) -> str:
     """The text of a file of a source on this disk. ClosedByName when its name, or that of the file a link leads to, says that nobody may read it."""
-    only_open(str(path), str(path.resolve()))
+    names = str(path), str(path.resolve())
+    only_open(*names, opens=opens)
     names_here.refuse(path)
-    return once(("file", str(path)), lambda: path.read_text(encoding="utf-8"))
+    return handed_on(once(("file", str(path)), lambda: path.read_text(encoding="utf-8")), *names)
 
 
-def read_text_limited(path: Path, most_bytes: int) -> str | None:
+def read_text_limited(path: Path, most_bytes: int, opens: bool = False) -> str | None:
     """Read at most `most_bytes` UTF-8 bytes from a file on disk; None when the file exceeds that limit."""
-    only_open(str(path), str(path.resolve()))
+    names = str(path), str(path.resolve())
+    only_open(*names, opens=opens)
     names_here.refuse(path)
 
     def _load() -> str | None:
@@ -44,23 +46,30 @@ def read_text_limited(path: Path, most_bytes: int) -> str | None:
             raw = fh.read(most_bytes + 1)
         return None if len(raw) > most_bytes else raw.decode("utf-8")
 
-    return once(("file_limited", str(path), most_bytes), _load)
+    text = once(("file_limited", str(path), most_bytes), _load)
+    return None if text is None else handed_on(text, *names)
 
 
-def read_bytes(path: Path) -> bytes:
+def read_bytes(path: Path, opens: bool = False) -> bytes:
     """The raw bytes of a file of a source on this disk with the same name and link guards as `read_text`."""
-    only_open(str(path), str(path.resolve()))
+    names = str(path), str(path.resolve())
+    only_open(*names, opens=opens)
     names_here.refuse(path)
-    return once(("file_bytes", str(path)), lambda: path.read_bytes())
+    return handed_on(once(("file_bytes", str(path)), lambda: path.read_bytes()), *names)
+
+
+def doc_text(name: str, data: bytes) -> str:
+    """The Markdown text of the bytes of a document: the only way a document becomes text, today's file and an
+    old version in git alike. ValueError when they cannot be read."""
+    if is_binary_doc(name):
+        return extract_document_text(name, data)
+    text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    return normalize_text_doc(name, text) if is_extra_doc(name) else text
 
 
 def read_doc_text(path: Path) -> str:
     """Read a document file, extracting Markdown text for supported education and office formats."""
-    name = path.name
-    if is_binary_doc(name):
-        return extract_document_text(name, read_bytes(path))
-    text = read_text(path)
-    return normalize_text_doc(name, text) if is_extra_doc(name) else text
+    return doc_text(path.name, read_bytes(path))
 
 
 def text_sha256(text: str) -> str:

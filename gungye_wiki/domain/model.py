@@ -259,6 +259,9 @@ class Drift:
     detail: str = ""
     new_locator: Locator | None = None
     new_anchor: Anchor | None = None
+    kept_elsewhere: bool = False  # the content is not on this computer; `detail` says how to get it
+    unproved: bool = False  # kept elsewhere, and nothing shows that it still says this: no merge on that
+    unread_change: bool = False  # other content than quoted, which is not here to be read
 
 
 @dataclass(frozen=True)
@@ -277,6 +280,8 @@ class KBConfig:
     grouper: str = "none"
     # source -> why it may be read by parsing alone, without a language server
     fallback_ok: Mapping[str, str] = field(default_factory=dict)
+    open_by_name: Mapping[str, str] = field(default_factory=dict)  # `[[open_by_name]]`: source -> why a person allows it
+    defer_promotion: str = ""  # `[check]`: why a person confirms nothing here for now; "" = C9 fails as ever
     own_reader: Mapping[str, str] = field(default_factory=dict)  # source -> the program of the user that reads it, and why
     identity: Identity = Identity()
     identity_problems: tuple[str, ...] = ()
@@ -303,6 +308,7 @@ class Source:
     location: str
     main_branch: str | None = None
     settings_json: str = "{}"
+    opens_by_name: bool = False  # `kb.toml` [[open_by_name]]: a person allowed its Markdown files that a word in their name closes
 
     @property
     def settings(self) -> dict[str, Any]:

@@ -7,13 +7,12 @@ from pathlib import Path
 from typing import Any
 
 from gungye_wiki.adapters.doc_formats import every_text, extract_document_text, pages_without_text
-from gungye_wiki.domain.doc_formats import extension_of, is_binary_doc
+from gungye_wiki.domain.doc_formats import MOST_BYTES, extension_of, is_binary_doc
 from gungye_wiki.domain.key_files import named
 from gungye_wiki.domain.model import Source
 from gungye_wiki.ports.originals import NOT_TEXT, Listing, ReadFile
 
 _AT_ONCE = 500  # files whose bytes are held at the same time
-MOST_BYTES = 20_000_000  # of one text file
 _ELSEWHERE = (b"version https://git-lfs.github.com/spec/", b"/annex/objects/")
 _NO_READER = frozenset({".doc", ".xls", ".ppt", ".odt", ".ods", ".odp"})  # they hold words that nothing here takes out
 

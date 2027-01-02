@@ -13,19 +13,22 @@ from dataclasses import replace
 from pathlib import Path
 from typing import IO
 
+from gungye_wiki.adapters.vcs import annex_fill
 from gungye_wiki.adapters.fs import is_closed, within_reach
 from gungye_wiki.adapters.vcs import git_facts
 from gungye_wiki.adapters.vcs.commit_date import from_printed, from_seconds
 from gungye_wiki.adapters.vcs.git_env import repository_at, run_git, stream_git
+from gungye_wiki.adapters.vcs.inside import honoured_stand_in
 from gungye_wiki.adapters.vcs.submodules import pins
 from gungye_wiki.adapters.vcs.trust import shown
 from gungye_wiki.domain.roblox_project import opaque_asset
 from gungye_wiki.domain.unity_project import unity_language, unity_markers, unity_project
 from gungye_wiki.domain.model import Source, SourceUnreachableError, unsafe_relpath
-from gungye_wiki.domain.not_seen import ClosedByName, closed_name, only_open
+from gungye_wiki.domain.not_seen import ClosedByName, closed_name, handed_on, only_open
 from gungye_wiki.domain.shell_words import quoted
 from gungye_wiki.domain.signs import is_commit, is_hex
 from gungye_wiki.domain.source_date import EXACT, IGNORE_LIST, NO_GIT, OR_EARLIER, SHALLOW, UNREADABLE, SourceDate, unknown
+from gungye_wiki.domain.stand_in import annex_pointer_message
 
 
 _FETCH_NOTHING = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}  # a git that does not know the first may use no protocol
@@ -65,6 +68,14 @@ def _newest(lines: list[tuple[int, bool, str]]) -> SourceDate:
 
 
 _NOT_IN_REF = frozenset("~^:?*[\\\x7f")
+
+
+def _may_be_shown(content: bytes, path: str) -> bool:
+    try:
+        handed_on(content, path)
+    except ClosedByName:
+        return False
+    return True
 
 
 def _is_ref(name: str) -> bool:
@@ -500,6 +511,26 @@ class GitVersionControl:
                 except UnicodeDecodeError:
                     continue  # nobody can say what this version held
 
+    def annex_message(self, src: Source, rel_path: str, stand_in: str, from_a_file: bool) -> str:
+        base = Path(src.location)
+        folder, file = (base.parent, base) if base.is_file() else (base, base / rel_path)
+        said = annex_pointer_message(rel_path, stand_in, from_a_file, annex_fill.why_left(file), annex_fill.real_place(folder))
+        return said if honoured_stand_in(folder, stand_in) else str(said)
+
+    def file_versions(self, src: Source, sha: str, rel_path: str) -> Iterator[bytes | None]:
+        """The bytes of each version of a file on the way to `sha`, the newest first; None where git does not have them."""
+        repo_root, _ = self._repo_and_prefix(src)
+        args = ["log", "--first-parent", "-m", "--no-renames", "--format=%H"]
+        for commit in self._read(repo_root, [*args, self._at(src, sha), "--", self._path_at(src, sha, rel_path)]).split():
+            try:
+                self.blob_sha(src, commit, rel_path)
+            except FileNotFoundError:
+                continue  # the file was not there
+            try:
+                yield self.show_bytes(src, commit, rel_path)
+            except FileNotFoundError:
+                yield None
+
     def went(self, src: Source, paths: Collection[str]) -> dict[str, str | None]:
         """Path -> its new path in the source, or None when a commit deleted it or took it out of the source.
 
@@ -586,22 +617,22 @@ class GitVersionControl:
 
     def show(self, src: Source, sha: str, rel_path: str) -> str:
         """The text of a file at a commit. UnicodeDecodeError when it is not UTF-8, ClosedByName when its name says that nobody may read it."""
-        only_open(rel_path)
+        only_open(rel_path, opens=src.opens_by_name)
         repo_root, _ = self._repo_and_prefix(src)
         full_rel = self._path_at(src, sha, rel_path)
-        only_open(full_rel)
+        only_open(full_rel, opens=src.opens_by_name)
         cp = self._run(repo_root, ["cat-file", "blob", f"{self._at(src, sha)}:{full_rel}"])
         if cp.returncode != 0:
             raise FileNotFoundError(f"git cannot read {sha}:{full_rel}: {cp.stderr.strip()}")
         text = cp.stdout
-        return text if text.isascii() else text.encode("utf-8", "surrogateescape").decode("utf-8")
+        return handed_on(text if text.isascii() else text.encode("utf-8", "surrogateescape").decode("utf-8"), rel_path, full_rel)
 
     def show_limited(self, src: Source, sha: str, rel_path: str, most_bytes: int) -> str | None:
         """Read a blob at a commit only when its raw byte size stays within `most_bytes`; None otherwise."""
-        only_open(rel_path)
+        only_open(rel_path, opens=src.opens_by_name)
         repo_root, _ = self._repo_and_prefix(src)
         full_rel = self._path_at(src, sha, rel_path)
-        only_open(full_rel)
+        only_open(full_rel, opens=src.opens_by_name)
         target = f"{self._at(src, sha)}:{full_rel}"
         size_cp = self._run(repo_root, ["cat-file", "-s", target])
         if size_cp.returncode != 0:
@@ -612,17 +643,17 @@ class GitVersionControl:
 
     def show_bytes(self, src: Source, sha: str, rel_path: str) -> bytes:
         """The raw bytes of a file at a commit, with the same name guards as `show`."""
-        only_open(rel_path)
+        only_open(rel_path, opens=src.opens_by_name)
         repo_root, _ = self._repo_and_prefix(src)
         full_rel = self._path_at(src, sha, rel_path)
-        only_open(full_rel)
+        only_open(full_rel, opens=src.opens_by_name)
         target = f"{self._at(src, sha)}:{full_rel}"
         cp = git_facts.once(("answer_bytes", str(repo_root), target),
                             lambda: run_git(repo_root, ["cat-file", "blob", target], offline=self._offline))
         if cp.returncode != 0:
             err = cp.stderr.decode("utf-8", "replace").strip()
             raise FileNotFoundError(f"git cannot read {sha}:{full_rel}: {err}")
-        return cp.stdout
+        return handed_on(cp.stdout, rel_path, full_rel)
 
     def show_doc(self, src: Source, sha: str, rel_path: str) -> str:
         """Read a document at a commit, extracting Markdown text for supported education and office formats."""
@@ -716,7 +747,7 @@ class GitVersionControl:
         except RuntimeError:
             return []
         paths = (prefix,) if isfile(src.location) else self._readings(prefix, rel_path)
-        if any(map(closed_name, (rel_path, *paths))):
+        if any(closed_name(path, src.opens_by_name) for path in (rel_path, *paths)):
             return []
         log = self._run(repo_root, ["log", "-n30", "--format=%H", "--", *filter(None, paths)])
         shown = (
@@ -783,7 +814,7 @@ class GitVersionControl:
                       for sha, paths in files.items() for path in sorted(set(paths))]
             places = [
                 (sha, full, asset) for sha, full, asset in places
-                if "\n" not in full and "\n" not in sha and not closed_name(full)
+                if "\n" not in full and "\n" not in sha and not closed_name(full, src.opens_by_name)
                 and not all(git_facts.known(("answer", str(repo_root), *args))
                             for args in _asked_of(sha, full)[1 if asset else 0:])
             ]
@@ -864,11 +895,12 @@ class GitVersionControl:
             meta, tab, path = entry.partition(b"\t")
             if tab and meta.startswith(b"100"):  # regular files only
                 blobs[path.decode("utf-8", "replace")] = meta.split()[2]
-        wanted = [(p, blobs[full]) for p in paths if (full := self._path_at(src, sha, p)) in blobs and not closed_name(full)]
+        wanted = [(p, blobs[full]) for p in paths if (full := self._path_at(src, sha, p)) in blobs and not closed_name(full, src.opens_by_name)]
         ids = sorted({blob for _, blob in wanted})
         contents = (self._contents(repo_root, ids) if most_bytes is None else
                     self._limited_contents(repo_root, ids, most_bytes))
-        return {path: contents.get(blob) for path, blob in wanted}
+        found = {path: contents.get(blob) for path, blob in wanted}
+        return {path: content for path, content in found.items() if content is None or _may_be_shown(content, path)}
 
     def _limited_contents(
         self, repo_root: Path, blobs: list[bytes], most_bytes: int,
@@ -909,7 +941,7 @@ class GitVersionControl:
         ref = self._ref(repo_root, src, sha)
         by_full = {
             full: path for path in paths
-            if (full := self._path_at(src, sha, path)) and not closed_name(full)
+            if (full := self._path_at(src, sha, path)) and not closed_name(full, src.opens_by_name)
         }
         found = {}
         for entry in self._listing(repo_root, ref, prefix).split(b"\0"):

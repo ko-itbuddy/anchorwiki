@@ -20,7 +20,7 @@ from typing import NoReturn
 from gungye_wiki.adapters.cache.passing_folder import let_go, make_folder
 from gungye_wiki.adapters.fs import within_reach
 from gungye_wiki.adapters.system import names_here
-from gungye_wiki.adapters.vcs import auto_pull, git_facts, server_turns
+from gungye_wiki.adapters.vcs import annex_fill, auto_pull, git_facts, server_turns
 from gungye_wiki.adapters.vcs.commit_date import from_seconds
 from gungye_wiki.adapters.vcs.github_tip import GitHubTipLookup
 from gungye_wiki.adapters.vcs.git_env import (
@@ -94,6 +94,7 @@ class GitWorktreeSnapshotter:
         self._trees: dict[tuple[Path, str], tuple[Path, str, str]] = {}
         self._default_branches: dict[Path, str] = {}
         self._created: list[tuple[Path, Path]] = []
+        self._annex_copied: dict[Path, dict[str, tuple[Path, str]]] = {}  # snapshot -> see `annex_fill.fill`
         self._pinned: dict[Path, str] = {}
         self._kb_repo: Path | None = None
         self._kb_notes: dict[str, str | None] = {}
@@ -169,6 +170,21 @@ class GitWorktreeSnapshotter:
         return any(_there(d / ".git") for d in (probe, *probe.parents))
 
     def snapshot(
+        self, name: str, location: str, branch: str | None, *, kb_dir: str, require_path: bool, opens_by_name: bool = False
+    ) -> str | None:
+        """As `_wanted_state`, with the content git-annex holds in the clone put into the snapshot.
+
+        `opens_by_name`: what a person allowed in `kb.toml` for a source read from this folder."""
+        path = self._wanted_state(name, location, branch, kb_dir=kb_dir, require_path=require_path)
+        if path is not None:
+            for repo, tree in self._created:
+                if Path(path).is_relative_to(tree):
+                    annex_fill.read_instead(Path(path), Path(location))
+                    annex_fill.fill(Path(path), Path(self._common_dir(repo)), self._warn, tree,
+                                    self._annex_copied.setdefault(tree, {}), opens_by_name)
+        return path
+
+    def _wanted_state(
         self, name: str, location: str, branch: str | None, *, kb_dir: str, require_path: bool
     ) -> str | None:
         """The path to read instead of `location`, or None when the folder itself is read: no git keeps it, or

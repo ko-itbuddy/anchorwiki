@@ -116,7 +116,7 @@ def asked(question: str, follow: tuple[str, ...] = told.ALL, start: str = told.O
     from types import SimpleNamespace
 
     sources = [{"name": name, "kind": "code", "location": name, "main_branch": "main", "settings_json": "{}"} for name in told.NAMES]
-    fs = SimpleNamespace(resolve_path=lambda base, path: f"{base}/{path}")
+    fs = SimpleNamespace(resolve_path=lambda base, path: f"{base}/{path}", join_path=lambda *parts: "/".join(parts), exists=lambda path: False)
     asks = AskedValues(follow, None, COMMANDS.to_follow, "READ", "CLOSE", COMMANDS.to_judge, check_query)
     named = [{"id": start, "type": start.partition(".")[0], "label": "orders.name"}, {"id": told.FILL, "type": "function", "label": "fill"}]
     return values_asked(told.view_of(told.STORY), PACK, named, question, asks, sources, told.Git(), fs, "kb")

@@ -95,6 +95,8 @@ def source_states(
     """source -> (hash, commit); a source is unchanged when its hash is the one in `known`.
     Sources in `leave` are not opened; one that cannot be read is put into `broken` with the reason."""
     stored = _stored(rows)
+    settings = fs.join_path(kb_dir, "kb.toml")
+    allowed = fs.read_kb_config(kb_dir).open_by_name if fs.exists(settings) else {}
     found = {}
     for raw in own_sources(rows.table("source")):
         name = str(raw["name"])
@@ -107,7 +109,10 @@ def source_states(
                 raise
             broken[name] = str(exc)
             continue
-        found[name] = (_digest(program, pack.raw_fingerprint, content, sorted(canonical_json(row) for row in stored[name])), commit)
+        said = sorted(canonical_json(row) for row in stored[name])
+        if name in allowed:  # giving or taking back the permission changes what is read of it
+            said.append("open_by_name")
+        found[name] = (_digest(program, pack.raw_fingerprint, content, said), commit)
     return found
 
 
