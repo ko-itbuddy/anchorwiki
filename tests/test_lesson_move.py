@@ -58,12 +58,13 @@ class TestMovingLessons(unittest.TestCase):
     def _batch(self) -> list[str]:
         return [one.id for one, _ in self.moves.to_move(str(self.project), date.today())[0]]
 
-    def test_the_page_says_that_the_later_one_counts(self) -> None:
+    def test_the_page_says_that_evidence_decides_before_a_date_and_asks_when_nothing_does(self) -> None:
         lesson = new_lesson("Refunds take a day", "seen", "2026-01-01")
         page = move_page([(lesson, False)], 1, "gye log")
-        for said in ("the later one counts", "git log -L", "blame", "no new date", "leave the skill", "do not mark the lesson", "change nothing and say so"):
+        for said in ("decide by evidence", "newer is no reason by itself", "official documentation", "the user's own words", "only between two sayings of the user", "ask one question", "do not mark the lesson", "by which evidence"):
             self.assertIn(said, page)
-        self.assertLess(page.index("the later one counts"), page.index("Take out"), "nothing is taken out before the dates were compared")
+        self.assertLess(page.index("decide by evidence"), page.index("later one count"), "evidence stands before any date")
+        self.assertLess(page.index("ask one question"), page.index("Take out"), "nothing is taken out before it was decided")
 
     def test_the_line_that_is_printed_runs_as_it_stands_where_no_gye_is_on_the_path(self) -> None:
         repo = base.HOOKS.parent.parent
@@ -158,6 +159,23 @@ class TestMovingLessons(unittest.TestCase):
         self.assertEqual(first[:4], [ids[15], ids[12], ids[3], ids[0]])
         note_shown([ids[15]], date.today(), session_id="d")
         self.assertNotIn(ids[15], self._batch())  # what never was listed still goes before it
+
+    def test_a_lesson_whose_instruction_holds_leaves_the_list_and_the_instruction_is_what_is_shown(self) -> None:
+        lesson = self._write_lessons(1)[0]
+
+        def context(session: str) -> str:
+            raw = self._run("skill_hint.py", "claude", {"session_id": session, "prompt": "Help reconcile the refund ledger"}).strip()
+            return json.loads(raw)["hookSpecificOutput"]["additionalContext"]
+
+        self.assertIn("Rule number 0 about", context("before"))
+        skill = self._skill([], ".claude/skills/refunds/SKILL.md")
+        skill.write_text(skill.read_text(encoding="utf-8") + f"Refunds now take a week. <!-- lesson:{lesson.id} -->\n", encoding="utf-8")
+        self.assertEqual(self.moves.moved([lesson.id], "refunds", str(self.project)), [(lesson.id, "")])
+        self.assertEqual(self._batch(), [])
+        said = context("after")
+        self.assertIn(str(skill), said)
+        self.assertNotIn("Rule number 0 about", said)
+        self.assertIn("Rule number 0 about", self.source.read_text(encoding="utf-8"))
 
     def test_a_mark_is_set_only_where_the_source_of_the_skill_has_the_lesson(self) -> None:
         one, other = self.lessons[0].id, self.lessons[1].id
