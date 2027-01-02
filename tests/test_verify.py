@@ -119,6 +119,21 @@ class TestVerify(unittest.TestCase):
         self.assertEqual(len(verify.plan(names, {"test_a.py": 3 * verify.SPLIT_OVER}, split=True)), 3)
         self.assertEqual(verify.plan(names, {"test_a.py": 3 * verify.SPLIT_OVER}, split=False), [(3 * verify.SPLIT_OVER, "test_a.py", [])])
 
+    def test_a_green_part_repeats_what_a_test_wants_seen(self) -> None:
+        top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        (top / "tests").mkdir()
+        (top / "logs").mkdir()
+        (top / "tests" / "test_shown.py").write_text(
+            "import unittest\n\nclass T(unittest.TestCase):\n    def test_it(self):\n"
+            "        print('\\nSHOWN through here\\nand not this', flush=True)\n",
+            encoding="utf-8",
+        )
+        with mock.patch.object(verify, "ROOT", top), mock.patch.dict(os.environ), contextlib.redirect_stdout(io.StringIO()) as said:
+            os.environ.pop("GITHUB_OUTPUT", None)  # the plan of the run around this one
+            self.assertEqual(verify.run_part("1/1", 1, top / "logs"), 0, said.getvalue())
+        self.assertIn("\nSHOWN through here\n", said.getvalue())
+        self.assertNotIn("and not this", said.getvalue())
+
     def test_load_runs_start_only_on_linux(self) -> None:
         started: list[dict[str, object]] = []
 
