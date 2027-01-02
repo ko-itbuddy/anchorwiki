@@ -58,7 +58,7 @@ if __name__ == "__main__" and sys.argv[1:] and sys.argv[1] not in ("-h", "--help
     stop_if_too_old()  # before an import that such a Python cannot do; `doctor` tells it by itself
 
 from gungye_wiki.adapters import installation, parser_packages  # noqa: E402
-from gungye_wiki.adapters.system.home_place import command_file, command_folder, under_home, user_home, usual_settings_folder  # noqa: E402
+from gungye_wiki.adapters.system.home_place import command_file, command_folder, config_folder, under_home, user_home  # noqa: E402
 from gungye_wiki.adapters.system.kind import windows_shells  # noqa: E402
 from gungye_wiki.adapters.system.on_path import FULL_FOLDERS, entries, on_path  # noqa: E402
 from gungye_wiki.adapters.program import SHIM_IS_SAFE  # noqa: E402
@@ -216,8 +216,8 @@ def retire_legacy_setup() -> int:
         except OSError as exc:
             print(f"FAIL could not remove legacy shim {retired}: {exc}", file=sys.stderr)
             return 1
-    settings = usual_settings_folder(home)
-    if (settings.parent / "anchorwiki").is_dir() and not settings.exists():
+    config = config_folder(home)
+    if (config / "anchorwiki").is_dir() and not (config / "gungye-wiki").exists():
         print(
             "note: legacy settings remain in ~/.config/anchorwiki\n"
             "  On POSIX, create the destination directory with mode 700 using install -d -m 700 ~/.config/gungye-wiki.\n"

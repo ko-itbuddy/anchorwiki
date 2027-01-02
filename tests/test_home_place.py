@@ -1,4 +1,4 @@
-"""The home folder by another name: one table of cases for everything that asks where a path lies (#632).
+"""The home folder by another name: one table of cases for everything that asks where a path lies.
 
 The program asks `under_home`. `install.sh` and `install.ps1` run alone and carry their own few lines, so the
 same table runs against them, and the guard hook, which also stands alone, has its own case here."""

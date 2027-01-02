@@ -14,6 +14,7 @@ files = [
     "test_entry_point_paths",
     "test_first_steps",
     "test_gye_speed",
+    "test_home_place",
     "test_hook_commands",
     "test_in_program",
     "test_install_archive",

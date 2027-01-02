@@ -20,6 +20,7 @@ UNDER = {
         gungye_wiki/application/query_uc.py:execute_query
     """,
     "cache": """
+        gungye_wiki/adapters/cache/_paths.py:_say_unused
         gungye_wiki/adapters/program.py:_hash_of
         gungye_wiki/adapters/libraries/registry.py:declared
         gungye_wiki/adapters/libraries/registry.py:known

@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path, PurePath
 
 from gungye_wiki import __version__
-from gungye_wiki.adapters.system.home_place import command_file, settings_setting, user_home
+from gungye_wiki.adapters.system.home_place import command_folder, settings_setting, user_home
 from gungye_wiki.adapters.system.kind import windows_shells
 from gungye_wiki.domain.shell_words import quoted
 
@@ -263,7 +263,7 @@ def shim_is_safe(path: Path) -> bool:
 
 def legacy_shim(*, windows: bool | None = None, home_dir: Path | None = None) -> Path:
     home = user_home() if home_dir is None else home_dir
-    return command_file(windows_shells(windows), home, "anc")
+    return command_folder(home) / ("anc.cmd" if windows_shells(windows) else "anc")
 
 
 def is_legacy_shim(path: Path) -> bool:

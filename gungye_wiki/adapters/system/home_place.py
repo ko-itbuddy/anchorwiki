@@ -51,11 +51,7 @@ def settings_setting(env: Mapping[str, str] | None = None) -> str | None:
 
 def settings_folder(env: Mapping[str, str] | None = None, home: Path | None = None) -> Path:
     base = settings_setting(env)
-    return Path(base) if base else usual_settings_folder(home)
-
-
-def usual_settings_folder(home: Path | None = None) -> Path:
-    return config_folder(user_home() if home is None else home) / "gungye-wiki"
+    return Path(base) if base else config_folder(user_home() if home is None else home) / "gungye-wiki"
 
 
 def cache_folder() -> Path:
@@ -76,9 +72,9 @@ def command_folder(home: Path | None = None) -> Path:
     return (user_home() if home is None else home) / ".local" / "bin"
 
 
-def command_file(windows: bool, home: Path | None = None, name: str = "gye") -> Path:
+def command_file(windows: bool, home: Path | None = None) -> Path:
     """Where the command that a person types lies."""
-    return command_folder(home) / (f"{name}.cmd" if windows else name)
+    return command_folder(home) / ("gye.cmd" if windows else "gye")
 
 
 def holds_home(folder: Path) -> bool:
