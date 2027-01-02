@@ -38,7 +38,7 @@ from gungye_wiki.domain.model import (
     Source,
     unsafe_relpath,
 )
-from gungye_wiki.domain.not_seen import ClosedByName, closed_name
+from gungye_wiki.domain.not_seen import ClosedByName, closed_name, closed_to_record
 from gungye_wiki.domain.signs import is_number
 from gungye_wiki.domain.source_date import NO_GIT, NOT_COMMITTED, NOT_STORED, SourceDate, since_missing, unknown
 from gungye_wiki.domain.stand_in import annex_key, annex_pointer_message, is_annex_pointer, line_end_forms, proved
@@ -301,6 +301,8 @@ class DocEvidenceAdapter:
 
     def anchor(self, src: Source, loc: Locator) -> Anchor:
         doc_id = str(loc.data["doc_id"])
+        if part := closed_name(doc_id, src.opens_by_name):
+            raise ValueError(closed_to_record(part, doc_id))  # before the file is looked at: it may not even be here
         rev = self.current_revision(src, doc_id)
         if stand_in := self._kept_elsewhere(src, str(doc_id)):
             raise ValueError(self._told_of(src, str(doc_id), stand_in)[0])

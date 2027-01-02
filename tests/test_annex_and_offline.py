@@ -253,6 +253,26 @@ class TestContentKeptElsewhere(_RecordedFact):
         for inner in ("[Errno", "kag-snapshot-"):
             self.assertNotIn(inner, said)
 
+    def test_recording_from_an_annexed_file_with_a_closed_name_says_why_and_what_to_do(self) -> None:
+        _git(self.repo, "add", "-A")
+        self.read()
+        name = "creden" + "tials.md"
+        key = f"SHA256E-s3--{'a' * 64}.md"
+        (self.repo / ".git" / "annex" / "objects").mkdir(parents=True, exist_ok=True)
+        (self.docs / name).symlink_to(f"../.git/annex/objects/aa/bb/{key}/{key}")
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-qm", "kept elsewhere")
+        row = {"id": "module.keys", "type": "module", "label": "Keys", "summary": "Where keys are",
+               "attrs_json": {"path": name}, "origin": "agent", "confidence": "heuristic"}
+        code, out, err = _run(record.main, "node", "--kb", self.wiki, "--json", json.dumps(row), "--evidence", f"docs:{name}:Keys",
+                              "--alone", "a second rule", "--ask", "what does the login page open with?", "--say", "sign in")
+        said = out + err
+        self.assertEqual(code, 1, said)
+        for words in (f"'{name}' looks like keys or passwords", "[[open_by_name]]"):
+            self.assertIn(words, said)
+        for inner in ("[Errno", "kag-snapshot-", "doc block not found"):
+            self.assertNotIn(inner, said)
+
     def test_a_closed_name_is_not_opened_to_see_what_it_holds(self) -> None:
         name = "id_rsa.md"
         (self.docs / name).write_text(f"/annex/objects/SHA256E-s3--{'a' * 64}.md\n", encoding="utf-8")

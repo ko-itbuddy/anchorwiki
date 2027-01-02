@@ -60,6 +60,14 @@ def closed_because(part: str, held: str = "") -> str:
     return f"a file of this name is not opened: {part!r} looks like keys or passwords by its name alone"
 
 
+def closed_to_record(part: str, path: str) -> str:
+    """Why nothing can be quoted from the file, and what a person or the one who records can do."""
+    way = "cite another file, or give this one a name without such a word"
+    if not closed_name(path, opens=True):
+        way = "a person who has read it can allow the Markdown files of this source with [[open_by_name]] in kb.toml"
+    return f"{closed_because(part)}; it was not read. To record from it, {way}"
+
+
 _PROSE_ENDINGS = frozenset({"md", "markdown"})  # what a person can allow by such a name: see `handed_on`
 
 
