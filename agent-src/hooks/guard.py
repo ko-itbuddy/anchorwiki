@@ -215,7 +215,8 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
 
 def _by_program_name(words: list[str]) -> list[str]:
     """The words with the programs in them named one way. Options, subcommands and what follows a program stay."""
-    first = next((i for i, word in enumerate(words) if not re.match(r"\w+=", word)), len(words))
+    first = next((i for i, word in enumerate(words)
+                  if "=" not in word or not word.partition("=")[0].replace("_", "a").isalnum()), len(words))
     started = first < len(words) and bounds.program_name(_basename(words[first])) in _STARTERS
     named = list(words)
     for i, word in enumerate(words):
