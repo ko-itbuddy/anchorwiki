@@ -213,6 +213,19 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
     return None
 
 
+def _by_program_name(words: list[str]) -> list[str]:
+    """The words with the programs in them named one way. Options, subcommands and what follows a program stay."""
+    first = next((i for i, word in enumerate(words) if not re.match(r"\w+=", word)), len(words))
+    started = first < len(words) and bounds.program_name(_basename(words[first])) in _STARTERS
+    named = list(words)
+    for i, word in enumerate(words):
+        if i == first or word.lower().endswith(".py") or i > first and (
+                started and not word.startswith("-") or words[i - 1] in ("-exec", "-execdir")):
+            path, slash, last = word.rpartition("/")
+            named[i] = path + slash + bounds.program_name(last)
+    return named
+
+
 def _run(tool_name: str, cmd: str, depth: int = 0) -> str | None:
     """Why this command is refused: for itself, or for a command that runs inside of it."""
     if why := _judged(tool_name, cmd):
@@ -223,6 +236,7 @@ def _run(tool_name: str, cmd: str, depth: int = 0) -> str | None:
         for words in _shell_commands(cmd):
             if _is_encoded(words):
                 return _WRITE_IT_PLAIN
+            words = _by_program_name(words)
             plain = " ".join({_REDIRECT: ">", _GIVEN: "<<"}.get(word) or shlex.quote(word) for word in words)
             if why := _judged(tool_name, plain):
                 return why
@@ -426,7 +440,7 @@ def _shell_commands(text: str, depth: int = 0) -> Iterator[list[str]]:
         ):
             if len(ends) == _DEEPEST:
                 raise _TooDeep
-            ends.append((found[2], any(_basename(w) in _SHELLS for w in words)))
+            ends.append((found[2], any(bounds.program_name(_basename(w)) in _SHELLS for w in words)))
             if word is not None:
                 words.append(word)
                 word = None

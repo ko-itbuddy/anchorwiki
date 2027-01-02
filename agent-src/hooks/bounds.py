@@ -115,6 +115,12 @@ def plain_name(name: str) -> str:
     return name.partition("::")[0].rstrip(". ").lower()
 
 
+def program_name(name: str) -> str:
+    """The name of a program or script without its path, as it is compared: other spellings are treated alike."""
+    plain = plain_name(name)
+    return (plain[:-4] if plain.endswith(".exe") else plain) or name  # `.` is a command too
+
+
 def is_kb_toml(name: str) -> bool:
     return plain_name(name) == "kb.toml"
 

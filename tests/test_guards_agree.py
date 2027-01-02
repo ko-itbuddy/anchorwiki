@@ -165,6 +165,26 @@ class AgreeTest(_Both):
                 self.assertEqual(self.both("Write", {"file_path": str(path), "content": "x\n"}), [True, True])
         self.lines(True, f"uv run {OURS}/Trust.py --kb {self.kb.as_posix()}")
 
+    def test_other_spellings_of_a_command_name(self) -> None:
+        """The whole hook of a clone refuses each; the plugin says what it says to the usual spelling."""
+        kb = self.kb.as_posix()
+        for usual, other in (
+            ("git show HEAD:id_rsa", "GIT show HEAD:id_rsa"), ("git show HEAD:id_rsa", "Git show HEAD:id_rsa"),
+            ("git push --no-verify", "GIT push --no-verify"), ("git push --no-verify", "/usr/bin/GIT push --no-verify"),
+            ("git push --no-verify", "GIT.EXE push --no-verify"), ("bash -c 'git push --no-verify'", "BASH -c 'GIT push --no-verify'"),
+            ("bash <<E\ngit push --no-verify\nE", "BASH <<E\nGIT push --no-verify\nE"),
+            ("cat id_rsa", "CAT id_rsa"), ("cat id_rsa", "/bin/CAT id_rsa"), ("cat id_rsa", "sudo CAT id_rsa"),
+            (f"sed -i 's/private/public/' {kb}/kb.toml", f"SED -i 's/private/public/' {kb}/kb.toml"),
+            (f"uv run {OURS}/trust.py --kb {kb}", f"uv run {OURS}/trust.PY --kb {kb}"),
+        ):
+            with self.subTest(line=other):
+                self.assertTrue(self.whole_clone_hook(usual))
+                self.assertTrue(self.whole_clone_hook(other))
+                self.assertEqual(*[bool(plugin_guard.judge("Bash", {"command": line}, str(self.kb))) for line in (usual, other)])
+        for line in ("git status", "GIT status", "git PUSH --no-verify", "CAT notes.md", "echo CAT id_rsa is a file name"):
+            with self.subTest(line=line):
+                self.assertFalse(self.whole_clone_hook(line))
+
     def test_a_command_that_changes_who_is_allowed(self) -> None:
         toml = self.toml.as_posix()
         entry = '\n[[open_by_name]]\nsource = "docs"\nreason = "read before"\n'

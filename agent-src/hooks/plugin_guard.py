@@ -1195,7 +1195,7 @@ def _parameters(words: list[str]) -> tuple[dict[str, list[str]], list[str]]:
 
 
 def _name(word: str) -> str:
-    return re.sub(r"\.(?:exe|cmd)$", "", word.replace("\\", "/").rsplit("/", 1)[-1])
+    return re.sub(r"\.cmd$", "", bounds.program_name(word.replace("\\", "/").rsplit("/", 1)[-1]))
 
 
 def _option(given: list[str], option: str, shortest: int) -> list[str]:
