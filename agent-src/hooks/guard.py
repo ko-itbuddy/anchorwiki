@@ -233,17 +233,53 @@ def _stands_alone(text: str, begin: int, end: int) -> bool:
 _BESIDE_A_NOTE = frozenset({"cat", "echo", "printf", "test", "[", "ls", "wc", "head", "tail", "grep", "true"})
 
 
-def _into_a_note(words: list[str]) -> bool:
-    """Whether the only redirect of this command goes to one file of notes."""
-    if words.count(_REDIRECT) != 1 or words.index(_REDIRECT) + 1 == len(words):
+def _is_a_note(name: str) -> bool:
+    """One file of notes, written out: nothing in the name that the shell fills in or matches."""
+    return name.lower().endswith((".md", ".txt")) and not set(name) & set("$`*?[]{}()\\'\"")
+
+
+def _opens_notes(line: str, notes: int) -> bool:
+    """Whether the line is `cat > note.md <<'END'`, in either order, `;` between several, and nothing else."""
+    lexer = shlex.shlex(line, posix=False, punctuation_chars=True)
+    lexer.whitespace_split, lexer.commenters = True, ""
+    try:
+        tokens = list(lexer)
+    except ValueError:
         return False
-    target = words[words.index(_REDIRECT) + 1]
-    return "$" not in target and target.lower().endswith((".md", ".txt"))
+    parts = [list(group) for ends, group in itertools.groupby(tokens, ";".__eq__) if not ends]
+    for part in parts:
+        if part[:1] != ["cat"] or part.count("<<") != 1:
+            return False
+        at = part.index("<<")
+        mark = "".join(part[at + 1:] if at > 1 else part[at + 1:-2]).removeprefix("-")
+        redirect = part[1:at] if at > 1 else part[-2:]
+        if len(redirect) != 2 or redirect[0] not in (">", ">>") or not _is_a_note(redirect[1]):
+            return False
+        if mark[:1] not in ("'", '"') or mark[-1] != mark[0] or not mark[1:-1].isidentifier():
+            return False
+    return len(parts) == notes
+
+
+def _printed_into_a_note(cmd: str, words: list[str], seen: _Seen) -> list[tuple[int, int, int]]:
+    """Where the sentences stand, and which argument each is, when the whole command is `echo` or `printf` with quoted
+    text and one redirect to a note; else nothing."""
+    quoted = [(begin, end, at) for begin, end, whose, at in seen.texts if whose is words]
+    if words[0] not in ("echo", "printf") or not quoted or [at for *_, at in quoted] != list(range(1, len(words) - 2)):
+        return []
+    gaps = [cmd[left[1]:right[0]] for left, right in zip(quoted, quoted[1:])]
+    tail = cmd[quoted[-1][1]:].split()
+    if (cmd[:quoted[0][0]].strip(" \t") != words[0] or any(gap.strip(" \t") for gap in gaps)
+            or len(tail) != 2 or tail[0] not in (">", ">>") or tail[1] != words[-1] or not _is_a_note(words[-1])):
+        return []
+    texts = [(begin, end, at, cmd[begin + 1:end - 1]) for begin, end, at in quoted]
+    if any("$" in raw or "`" in raw for *_, raw in texts):
+        return []
+    return [(begin, end, at) for begin, end, at, raw in texts if " " in raw]
 
 
 def _without_plain_texts(cmd: str) -> str | None:
-    """This command without the texts that only go into a note, or None where nothing is left out: every doubt."""
-    if "\r" in cmd or "$'" in cmd or _POWERSHELL_WRITE_RE.search(cmd):
+    """This command without the texts that only go into a note, or None: only exact shapes are left out."""
+    if "\r" in cmd or "\\\n" in cmd or "$'" in cmd or _POWERSHELL_WRITE_RE.search(cmd):
         return None
     seen = _Seen()
     try:
@@ -253,23 +289,21 @@ def _without_plain_texts(cmd: str) -> str | None:
     if seen.doubt:
         return None
     cuts: list[tuple[int, int, str]] = []
-    for begin, end, words in seen.bodies:
-        # `cat`, its `<<`, and `>` with the file, in either order
-        if words[:1] != ["cat"] or len(words) != 4 or _GIVEN not in words or not _into_a_note(words):
+    printed: list[tuple[int, int, int]] = []
+    if seen.bodies:
+        first = cmd.partition("\n")[0]
+        if seen.bodies[0][0] != len(first) + 1 or not _opens_notes(first, len(seen.bodies)):
             return None
-        cuts.append((begin, end, ""))
-    plain: list[tuple[list[str], int]] = []
-    for begin, end, words, at in seen.texts:
-        raw = cmd[begin + 1:end - 1]
-        if (words[:1] in (["echo"], ["printf"]) and at and _GIVEN not in words and _into_a_note(words) and words[at - 1] != _REDIRECT
-                and " " in raw and "$" not in raw and "`" not in raw):
-            cuts.append((begin, end, "''"))
-            plain.append((words, at))
+        cuts = [(begin, end, "") for begin, end in seen.bodies]
+    elif len(commands) == 1:
+        printed = _printed_into_a_note(cmd, commands[0], seen)
+        cuts = [(begin, end, "''") for begin, end, _ in printed]
+    sentences = {at for *_, at in printed}
     for words in commands:
         if words[0] not in _BESIDE_A_NOTE and words[:2] != ["hc", "send"]:
             return None
         for at, word in enumerate(words):
-            if any(words is one and at == which for one, which in plain):
+            if at in sentences:
                 continue
             for part in word.split():
                 name = bounds.program_name(_basename(part))
@@ -472,7 +506,7 @@ class _Seen:
 
     def __init__(self) -> None:
         self.texts: list[tuple[int, int, list[str], int]] = []  # a quoted word of its own: where, whose, which one
-        self.bodies: list[tuple[int, int, list[str]]] = []  # a here-document that the shell fills nothing into
+        self.bodies: list[tuple[int, int]] = []  # a here-document that the shell fills nothing into
         self.doubt = False
 
 
@@ -484,9 +518,9 @@ def _shell_commands(text: str, depth: int = 0, seen: _Seen | None = None) -> Ite
     words: list[str] = []
     word: str | None = None
     inner: list[str] = []
-    # the here-documents that begin on the next line: end word, whether a shell reads them, the command, whether the
-    # shell takes the body as it is, and whether leading tabs are taken off
-    ends: list[tuple[str, bool, list[str], bool, bool]] = []
+    # the here-documents that begin on the next line: end word, whether a shell reads them, whether the shell takes the
+    # body as it is, and whether leading tabs are taken off
+    ends: list[tuple[str, bool, bool, bool]] = []
     i, size = 0, len(text)
     while i <= size:
         c = text[i] if i < size else "\n"
@@ -529,7 +563,7 @@ def _shell_commands(text: str, depth: int = 0, seen: _Seen | None = None) -> Ite
                 raise _TooDeep
             shells = any(_basename(w) in _SHELLS or bounds.program_name(_basename(w)) in _SHELLS for w in words)
             as_it_is = bool(found[1]) and (found.end() == size or text[found.end()] in " \t\n;&|>")
-            ends.append((found[2], shells, words, as_it_is, text.startswith("-", i + 2)))
+            ends.append((found[2], shells, as_it_is, text.startswith("-", i + 2)))
             if word is not None:
                 words.append(word)
                 word = None
@@ -557,7 +591,7 @@ def _shell_commands(text: str, depth: int = 0, seen: _Seen | None = None) -> Ite
                 words = []
             if c == "\n":
                 body = i + 1
-                for name, for_a_shell, owner, as_it_is, tabs in ends:
+                for name, for_a_shell, as_it_is, tabs in ends:
                     closed = re.compile(rf"^[ \t]*{re.escape(name)}[ \t]*$", re.MULTILINE).search(text, i + 1)
                     if for_a_shell:
                         inner.append(text[i + 1:closed.start() if closed else size])
@@ -566,7 +600,7 @@ def _shell_commands(text: str, depth: int = 0, seen: _Seen | None = None) -> Ite
                         # The shell ends at the exact word only; a line that merely looks like it leaves a doubt.
                         line = closed[0].lstrip("\t") if closed and tabs else closed[0] if closed else ""
                         if closed and as_it_is and line == name:
-                            seen.bodies.append((body, closed.start(), owner))
+                            seen.bodies.append((body, closed.start()))
                             body = closed.end() + 1
                         else:
                             seen.doubt = True

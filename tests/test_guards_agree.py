@@ -275,6 +275,20 @@ class AgreeTest(_Both):
                 f"echo $'a\\' b' > x.md; rm {path} #'",
                 f"rm {path}",
                 f"bash -c 'rm {path}'",
+                f"cat <<<'E' > n.md\nrm {path}\nE\n",
+                f"cat > n.md <<<'E'\nrm {path}\nE\n",
+                f"(( cat > n.md <<'E' ))\nrm {path}\nE\n",
+                f"(( cat <<'E' > n.md ))\nrm {path}\nE\n",
+                f"cat <\\\n<\\E > n.md\necho \"\nE\nrm {path}\n\" > m.md",
+                f"cat > n.md <\\\n<\\E\necho \"\nE\nrm {path}\n\" > m.md",
+                f"cat <<< x; echo 'see {path} here' > n.md",
+                f"cat > n.md <<'E-1'\n{note}E-1\n",
+                f"cat > n.md <<'E.x'\n{note}E.x\n",
+                f"test -s n.md\ncat > n.md <<'E'\n{note}E\n",
+                f"cat > 'n'*.md <<'E'\n{note}E\n",
+                f"test -s n.md\necho 'see {path} here' > n.md",
+                f"(( echo 'see {path} here' > n.md ))",
+                f"echo see 'the {path} here' > n.md",
             )
             for lines, wanted in ((free, False), (held, True)):
                 for line in lines:
