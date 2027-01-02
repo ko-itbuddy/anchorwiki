@@ -61,7 +61,7 @@ HOME="$(mktemp -d)" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.useConfigOnly GIT_C
 - Why: Running every file or heavy load data on every edit wastes time and AI tokens. When changing a shared rule, list symmetric adapters and callers in one table first, fix them together, and review only the changed commit delta on follow-up rounds.
 - Batch independent fixes for the same release into one PR with separate commits to save review context and CI runs.
 
-Label the milestone issue or pinned release issue with the affected areas (`perf:search`, `perf:store`, `perf:ingest`, `perf:map`, `perf:cli`). For example, at release time use `tests/verify.py COMMIT --base PREV --record DIR --perf search cli` and `tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json`. The `performance` label selects all five.
+Label the milestone issue or pinned release issue with the affected areas (`perf:search`, `perf:store`, `perf:ingest`, `perf:map`, `perf:cli`). For example, at release time use `tests/verify.py COMMIT --base PREV --record DIR --perf search cli` and `tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json`. The `performance` label selects all five. Load runs (`--load`, `--perf`) and `tests/bench.py` start only on Windows.
 
 ```bash
 uv run python tests/verify.py --base <previous public commit>

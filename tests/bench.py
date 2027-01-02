@@ -3,7 +3,7 @@
     uv run python tests/bench.py [NAME ...] [--size small|middle|large] [--against COMMIT] [--runs N] [--json FILE] [--list]
 
 Without a name it measures what is done every day; a name of the second group, or `load`, measures what bears much.
-It measures only on Linux; `--list` and
+It measures only on the system `perf_areas.LOAD_SYSTEM` names; `--list` and
 `--list-areas` answer everywhere. It reports numbers and never judges a time. It ends with 0 when everything was measured and every result was right,
 with 1 when a result was wrong (named), with 2 when it could not measure.
 

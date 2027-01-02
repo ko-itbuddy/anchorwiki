@@ -122,13 +122,13 @@ uv run python tests/list_tests.py --not-on windows   # tests that do not run on 
 uv run python tests/verify.py --group systems.names  # run this subject alone
 ```
 
-On Windows run one file at a time with `uv run python -m unittest discover -s tests -p test_version.py`. Do not write a test runner of your own; [scripts.md](https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/maintainers/scripts.md) says why. `tests/verify.py --base <previous public commit>` runs only changed-scope functional tests without single-machine sharding (ignoring version-only `pyproject.toml`/`uv.lock` bumps) and keeps load tests in small-data mode; pass `--all --load` only for full, dependency, or performance releases.
+On Windows run one file at a time with `uv run python -m unittest discover -s tests -p test_version.py`. Do not write a test runner of your own; [scripts.md](https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/maintainers/scripts.md) says why. `tests/verify.py --base <previous public commit>` runs only changed-scope functional tests without single-machine sharding (ignoring version-only `pyproject.toml`/`uv.lock` bumps) and keeps load tests in small-data mode; pass `--all --load` only for full, dependency, or performance releases; `--load` starts only on Windows.
 
 ## Measuring speed
 
 While coding, run only 1-3 fast test files for the changed behavior. Batch independent fixes for the same release into one PR with separate commits to save review context and CI runs.
 
-Label the milestone issue or pinned release issue with the affected areas (`perf:search`, `perf:store`, `perf:ingest`, `perf:map`, `perf:cli`). For example, at release time use `tests/verify.py COMMIT --base PREV --record DIR --perf search cli` and `tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json`. The `performance` label selects all five.
+Label the milestone issue or pinned release issue with the affected areas (`perf:search`, `perf:store`, `perf:ingest`, `perf:map`, `perf:cli`). For example, at release time use `tests/verify.py COMMIT --base PREV --record DIR --perf search cli` and `tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json`. The `performance` label selects all five. Load runs (`--load`, `--perf`) and `tests/bench.py` start only on Windows.
 
 A person runs this before and after a change of storage or search. No test, CI job or release list starts it, and no time in its result makes anything pass or fail. It invents a wiki in a temporary folder and measures the daily work (build, question, record, review, delete and restore, update); load is measured only with `load` or by name. `--against` measures another commit in turn with yours. Exit code 1 means that a result was wrong, 2 that it could not measure.
 

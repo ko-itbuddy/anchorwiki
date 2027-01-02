@@ -170,13 +170,13 @@ uv run python tests/list_tests.py --not-on windows   # Windows에서 돌지 않�
 uv run python tests/verify.py --group systems.names  # 그 주제만 돌리기
 ```
 
-바뀐 범위의 검증을 직접 돌려 보고 싶으면 커밋한 뒤 `uv run python tests/verify.py --base <직전 공개 커밋>`을 실행하세요. macOS와 Linux에서 됩니다. 단일 머신에서는 파일을 잘게 나누지 않고, `pyproject.toml`/`uv.lock`의 자체 버전 번호만 바뀐 경우 전체 실행으로 넘어가지 않으며, 부하 시험도 작은 데이터로 기능·회귀만 확인합니다. 전체 파일과 대량 부하 데이터는 `--all --load`를 붙일 때(성능·의존성·메이저 릴리스)만 돕니다. 커밋을 임시 폴더에 새로 받아 돌리고, 끝나면 그 폴더를 지웁니다. 마지막 줄에 결과가 나오고, 실패한 기록은 위치를 알려 줍니다. 그 기록은 다음 실행 때 지워집니다.
+바뀐 범위의 검증을 직접 돌려 보고 싶으면 커밋한 뒤 `uv run python tests/verify.py --base <직전 공개 커밋>`을 실행하세요. macOS와 Linux에서 됩니다. 단일 머신에서는 파일을 잘게 나누지 않고, `pyproject.toml`/`uv.lock`의 자체 버전 번호만 바뀐 경우 전체 실행으로 넘어가지 않으며, 부하 시험도 작은 데이터로 기능·회귀만 확인합니다. 전체 파일과 대량 부하 데이터는 `--all --load`를 붙일 때(성능·의존성·메이저 릴리스)만 돌며, `--load`는 Windows에서만 시작합니다. 커밋을 임시 폴더에 새로 받아 돌리고, 끝나면 그 폴더를 지웁니다. 마지막 줄에 결과가 나오고, 실패한 기록은 위치를 알려 줍니다. 그 기록은 다음 실행 때 지워집니다.
 
 ## 속도 재기
 
 개발 중에는 고친 동작을 확인하는 빠른 테스트 파일 1-3개만 실행합니다. 같은 버전의 서로 독립적인 수정은 커밋을 나눠 PR 하나로 묶으면 검토할 때 같은 설명을 반복하거나 CI를 여러 번 돌릴 필요가 없습니다.
 
-마일스톤에 속한 이슈나 고정한 릴리스 이슈에 해당 영역을 표시합니다(`perf:search`, `perf:store`, `perf:ingest`, `perf:map`, `perf:cli`). 예를 들어 검색과 CLI를 바꿨다면 릴리스 직전에 `tests/verify.py COMMIT --base PREV --record DIR --perf search cli`와 `tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json`을 실행합니다. `performance` 라벨은 다섯 영역을 모두 선택합니다.
+마일스톤에 속한 이슈나 고정한 릴리스 이슈에 해당 영역을 표시합니다(`perf:search`, `perf:store`, `perf:ingest`, `perf:map`, `perf:cli`). 예를 들어 검색과 CLI를 바꿨다면 릴리스 직전에 `tests/verify.py COMMIT --base PREV --record DIR --perf search cli`와 `tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json`을 실행합니다. `performance` 라벨은 다섯 영역을 모두 선택합니다. 부하 시험(`--load`, `--perf`)과 `tests/bench.py`는 Windows에서만 시작합니다.
 
 저장이나 검색을 바꾸기 전과 후에 사람이 직접 돌립니다. 테스트, CI, 릴리스 목록은 이 명령을 부르지 않고, 결과의 시간으로 통과와 실패를 정하지 않습니다. 지어낸 위키를 임시 폴더에 만들어 매일 하는 일(빌드, 질문, 기록, 검토, 삭제와 복구, 갱신)을 재고, 부하는 `load`나 이름을 붙였을 때만 잽니다. `--against`는 다른 커밋을 번갈아 함께 잽니다. 종료 코드 1은 결과가 틀렸다는 뜻이고, 2는 재지 못했다는 뜻입니다.
 

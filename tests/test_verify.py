@@ -134,7 +134,7 @@ class TestVerify(unittest.TestCase):
         self.assertIn("\nSHOWN through here\n", said.getvalue())
         self.assertNotIn("and not this", said.getvalue())
 
-    def test_load_runs_start_only_on_linux(self) -> None:
+    def test_load_runs_start_only_on_windows(self) -> None:
         started: list[dict[str, object]] = []
 
         def start(*_: object, **kwargs: object) -> int:
@@ -155,22 +155,22 @@ class TestVerify(unittest.TestCase):
                 except SystemExit as stop:
                     return stop.code, said.getvalue()
 
-        for system in ("Darwin", "Windows"):
+        for system in ("Darwin", "Linux"):
             for args, env in ((["--load"], None), (["--perf", "search"], None), ([], {"GUNGYE_WIKI_LOAD_TESTS": "1"})):
                 with self.subTest(system=system, args=args, env=env):
                     code, said = run(system, *args, env=env)
                     self.assertEqual(code, 2, said)
-                    self.assertIn("run this on a Linux computer", said)
+                    self.assertIn("run this on a Windows computer", said)
                     self.assertEqual(started, [])
-        for system, args in (("Darwin", ["--all"]), ("Linux", ["--load"]), ("Linux", ["--perf", "search"])):
+        for system, args in (("Darwin", ["--all"]), ("Linux", ["--all"]), ("Windows", ["--load"]), ("Windows", ["--perf", "search"])):
             with self.subTest(system=system, args=args):
                 code, said = run(system, *args)
                 self.assertEqual(code, 0, said)
                 self.assertEqual(len(started), 1)
                 started.clear()
 
-    def test_the_benchmark_measures_only_on_linux(self) -> None:
-        for system, reached in (("Darwin", False), ("Windows", False), ("Linux", True)):
+    def test_the_benchmark_measures_only_on_windows(self) -> None:
+        for system, reached in (("Darwin", False), ("Linux", False), ("Windows", True)):
             with self.subTest(system=system), mock.patch("platform.system", return_value=system), \
                     mock.patch.object(bench, "measure", side_effect=bench.CannotMeasure("stand-in")) as measure, \
                     contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):

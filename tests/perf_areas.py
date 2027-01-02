@@ -66,7 +66,7 @@ def bench_names_for_areas(areas: Iterable[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(n for tag in normalize_perf_areas(areas) for n in PERF_AREAS[tag].bench_names))
 
 
-LOAD_SYSTEM = "Linux"
+LOAD_SYSTEM = "Windows"
 
 
 def load_refusal() -> str:
