@@ -28,6 +28,7 @@ class TestRecordGapNewItems(unittest.TestCase):
     def setUp(self) -> None:
         self.ctx = Mock(kb_dir="wiki", dump_dir="wiki/dumps", pack=TomlPackLoader().load("packs/code-repo"))
         self.ctx.fs.resolve_path.return_value = "api"
+        self.ctx.fs.exists.return_value = False
         self.src = new_id("function", "api", "load.py", "load")
         self.gap = gap_id("api", "load.py", "load", "table", {"rel": "reads", "raw": "dynamic"})
         self.edge = {"src": self.src, "rel": "reads", "dst": "orders", "origin": "agent", "confidence": "heuristic"}

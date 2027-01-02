@@ -231,7 +231,7 @@ class StepsOfAValueTest(unittest.TestCase):
             writers = writers_in(pack, view, value_steps.SCORE, [value_steps.FILL])
             named = [{"id": value_steps.SCORE, "type": "column", "label": "score.name"}]
             sources = [{"name": name, "kind": "code", "location": name, "main_branch": "main", "settings_json": "{}"} for name in value_steps.NAMES]
-            fs = SimpleNamespace(resolve_path=lambda base, path: f"{base}/{path}")
+            fs = SimpleNamespace(resolve_path=lambda base, path: f"{base}/{path}", join_path=lambda *parts: "/".join(parts), exists=lambda path: False)
             verdict, = values_asked(view, pack, named, "can score.name be empty?", asked, sources, value_steps.Git(), fs, "kb")
         self.assertGreater(watch.statements, before + 5)
         self.assertEqual(verdict["can_be"]["said"], "unknown")
