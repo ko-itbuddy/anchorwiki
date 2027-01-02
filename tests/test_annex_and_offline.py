@@ -25,12 +25,14 @@ import tests  # noqa: E402, F401 - settings of its own
 from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from gungye_wiki.adapters.codec.sqldump import _read_dump  # noqa: E402
 from gungye_wiki.adapters.ddl.files import load_sql_files  # noqa: E402
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
 from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from gungye_wiki.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from gungye_wiki.adapters.vcs import all_settings, annex_fill  # noqa: E402
 from gungye_wiki.application.build_uc import build_kb  # noqa: E402
 from gungye_wiki.application.gateway import init_kb, record_row  # noqa: E402
+from gungye_wiki.domain.model import Source  # noqa: E402
 from gungye_wiki.domain import stand_in  # noqa: E402
 from gungye_wiki.domain.doc_formats import MOST_BYTES  # noqa: E402
 from gungye_wiki.domain.stand_in import annex_pointer_message  # noqa: E402
@@ -126,6 +128,28 @@ class TestAnnexPointer(unittest.TestCase):
 _LINK = "../.git/annex/objects/ab/cd/SHA256E-s10--{0}/SHA256E-s10--{0}"
 
 
+class TestCommandThatIsNamed(unittest.TestCase):
+    """A command is printed only for a name that no shell reads between double quotes."""
+
+    STAND_IN = f"/annex/objects/SHA256E-s3--{'a' * 64}.md"
+
+    def told(self, path: str, folder: str = "/home/me/docs") -> str:
+        return str(stand_in.annex_pointer_message(path, self.STAND_IN, folder=folder))
+
+    def test_a_plain_name(self) -> None:
+        for path in ("a b.md", "-guide.md", "sub/안내 문서.md"):
+            with self.subTest(path=path):
+                self.assertIn(f'get it with git -C "/home/me/docs" annex get -- "{path}"', self.told(path))
+
+    def test_a_name_that_a_shell_reads(self) -> None:
+        for path in ("a;b.md", "a$(b).md", "a`b`.md", "a&b.md", 'a"b.md', "a'b.md", "a\nb.md"):
+            for said in (self.told(path), self.told("guide.md", f"/home/me/{path[:-3]}")):
+                with self.subTest(said=said):
+                    self.assertIn("no command is given; get it with git annex get in /home/me", said)
+                    self.assertNotIn("annex get --", said)
+                    self.assertNotIn("git -C", said)
+
+
 class _RecordedFact(Case):
     """A wiki of one folder of documents, with one fact that a person recorded."""
 
@@ -181,6 +205,33 @@ class TestContentKeptElsewhere(_RecordedFact):
             self.assertIn('annex get -- "guide.md"', said)
             self.assertNotIn("cited document(s) are not there", said)
         self.assertIn("module.refund", said)
+
+    def test_recording_from_a_dropped_document_says_how_to_get_it(self) -> None:
+        guide = self.docs / "guide.md"
+        _git(self.repo, "add", "-A")
+        self.read()
+        key = f"SHA256E-s{guide.stat().st_size}--{hashlib.sha256(guide.read_bytes()).hexdigest()}.md"
+        (self.repo / ".git" / "annex" / "objects").mkdir(parents=True, exist_ok=True)
+        guide.unlink()
+        guide.symlink_to(f"../.git/annex/objects/aa/bb/{key}/{key}")
+        _git(self.repo, "commit", "-qam", "dropped")
+        row = {"id": "module.paid", "type": "module", "label": "Paid", "summary": "Paid in seven days",
+               "attrs_json": {"path": "guide.md"}, "origin": "agent", "confidence": "heuristic"}
+        code, out, err = _run(record.main, "node", "--kb", self.wiki, "--json", json.dumps(row), "--evidence", "docs:guide.md:Refund rule",
+                              "--alone", "a second rule", "--ask", "when is it paid?", "--say", "payout")
+        said = out + err
+        self.assertNotEqual(code, 0, said)
+        self.assertIn('annex get -- "guide.md"', said)
+        for inner in ("[Errno", "kag-snapshot-"):
+            self.assertNotIn(inner, said)
+
+    def test_a_closed_name_is_not_opened_to_see_what_it_holds(self) -> None:
+        name = "id_rsa.md"
+        (self.docs / name).write_text(f"/annex/objects/SHA256E-s3--{'a' * 64}.md\n", encoding="utf-8")
+        adapter = DocEvidenceAdapter()
+        src = Source("docs", "doc", str(self.docs))
+        with mock.patch.object(Path, "open", side_effect=AssertionError("opened")):
+            self.assertEqual(adapter._kept_elsewhere(src, name), "")
 
     def test_a_link_and_a_pointer_without_content(self) -> None:
         for name in ("link", "pointer"):

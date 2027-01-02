@@ -39,7 +39,7 @@ from gungye_wiki.domain.model import (
     Source,
     unsafe_relpath,
 )
-from gungye_wiki.domain.not_seen import ClosedByName
+from gungye_wiki.domain.not_seen import ClosedByName, closed_name
 from gungye_wiki.domain.signs import is_number
 from gungye_wiki.domain.source_date import NO_GIT, NOT_COMMITTED, NOT_STORED, SourceDate, since_missing, unknown
 from gungye_wiki.domain.stand_in import annex_key, annex_pointer_message, is_annex_pointer, proved
@@ -199,17 +199,27 @@ class DocEvidenceAdapter:
 
     def _kept_elsewhere(self, src: Source, doc_id: str) -> str:
         """What git-annex left in place of this document, "" when its content is here or it is not one of git-annex."""
-        if self.revision_port is not None or unsafe_relpath(doc_id):
+        if self.revision_port is not None or unsafe_relpath(doc_id) or closed_name(doc_id, src.opens_by_name):
+            return ""  # a closed name is not opened, also not to see what lies there
+        file, folder = self._place(src, doc_id)
+        if not file.parent.resolve().is_relative_to(folder.resolve()):
             return ""
-        base = Path(src.location)
-        if doc_id == base.name and not base.is_dir():  # the source is this one document
-            file, folder = base, base.parent
-        else:
-            file, folder = base / doc_id, base
-            if not file.parent.resolve().is_relative_to(base.resolve()):
-                return ""
         found = annex_stand_in(file)
         return found if found and honoured_stand_in(folder, found) else ""
+
+    @staticmethod
+    def _place(src: Source, doc_id: str) -> tuple[Path, Path]:
+        """The file of a document, and the folder of the source that it lies in."""
+        base = Path(src.location)
+        if doc_id == base.name and not base.is_dir():  # the source is this one document
+            return base, base.parent
+        return base / doc_id, base
+
+    def _told_of(self, src: Source, doc_id: str, stand_in: str) -> tuple[str, str]:
+        """What is said of a stand-in, and why it was left when that is not only that the content is absent."""
+        file, folder = self._place(src, doc_id)
+        left = annex_fill.why_left(file)
+        return annex_pointer_message(doc_id, stand_in, why=left, folder=annex_fill.real_place(folder)), left
 
     def _proved(self, src: Source, doc_id: str, stand_in: str, block: str) -> str:
         """What the history of the document says of content that is not here: see `stand_in.proved`."""
@@ -289,6 +299,8 @@ class DocEvidenceAdapter:
     def anchor(self, src: Source, loc: Locator) -> Anchor:
         doc_id = str(loc.data["doc_id"])
         rev = self.current_revision(src, doc_id)
+        if stand_in := self._kept_elsewhere(src, str(doc_id)):
+            raise ValueError(self._told_of(src, str(doc_id), stand_in)[0])
         anc_stub = Anchor(kind=self.kind, data={"doc_id": doc_id, "revision": rev} if rev else {})
         snippet = self.read(src, loc, anc_stub)
         data: dict[str, Any] = {"sha256": sha256_text(snippet)}
@@ -307,13 +319,9 @@ class DocEvidenceAdapter:
         section = str(loc.data.get("section", "root"))
         para = int(loc.data.get(self.number, 1))
         if stand_in := self._kept_elsewhere(src, doc_id):
-            base = Path(src.location)
-            one = doc_id == base.name and not base.is_dir()
-            file, folder = base if one else base / doc_id, base.parent if one else base
-            if fault := annex_fill.fault_left(file):
+            if fault := annex_fill.fault_left(self._place(src, doc_id)[0]):
                 return Drift(status=DriftStatus.UNCHECKED, detail=fault)
-            left = annex_fill.why_left(file)
-            said = annex_pointer_message(doc_id, stand_in, why=left, folder=annex_fill.real_place(folder))
+            said, left = self._told_of(src, doc_id, stand_in)
             verdict = self._proved(src, doc_id, stand_in, expected_sha)
             if verdict == "same":
                 return Drift(status=DriftStatus.UNCHECKED, detail=said, kept_elsewhere=True)
