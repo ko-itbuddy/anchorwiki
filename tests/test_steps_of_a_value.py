@@ -82,7 +82,7 @@ def view_of(told: Told, *, gaps: list[dict[str, Any]] | None = None, read: dict[
 def look(told: Told = STORY, start: str = ORDER, *, follow: tuple[str, ...] = ALL, git: Git | None = None, limit: int = LIMIT,
          view: SimpleNamespace | None = None, **how: Any) -> ValueTable:
     sources = [{"name": name, "kind": "code", "location": name, "main_branch": "main", "settings_json": "{}"} for name in NAMES]
-    fs = SimpleNamespace(resolve_path=lambda base, path: f"{base}/{path}")
+    fs = SimpleNamespace(resolve_path=lambda base, path: f"{base}/{path}", join_path=lambda *parts: "/".join(parts), exists=lambda path: False)
     found = steps_of_value(view or view_of(told, **how), PACK, {"id": start, "type": start.partition(".")[0]}, follow, sources, git or Git(), fs, "kb", limit)
     assert found is not None
     return found

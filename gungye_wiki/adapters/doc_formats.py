@@ -27,6 +27,7 @@ from gungye_wiki.domain.doc_formats import MOST_EXTRACTED_LETTERS, extension_of
 _MAX_ENTRIES = 2000
 _MAX_ENTRY_BYTES = 16 * 1024 * 1024
 _MAX_TOTAL_BYTES = 64 * 1024 * 1024
+_MAX_PDF_CONTENT = 16 * 1024 * 1024  # of all pages together, unpacked: the time to read a PDF grows with it, not with the file
 
 
 class _Room:
@@ -749,6 +750,12 @@ def _extract_pdf(data: bytes) -> str:
     import pypdf  # type: ignore[import-not-found]
 
     reader = pypdf.PdfReader(io.BytesIO(data))
+    content = 0
+    for page in reader.pages:
+        if (stream := page.get_contents()) is not None:
+            content += len(stream.get_data())
+        if content > _MAX_PDF_CONTENT:
+            raise ValueError(f"the pages of this PDF hold more than {_MAX_PDF_CONTENT // (1024 * 1024)} MB of content, too much to read")
     pages: list[str] = []
     room = _Room()
     for idx, page in enumerate(reader.pages, start=1):

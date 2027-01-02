@@ -90,7 +90,7 @@ def look(start: str = "table.main/orders", *, read: dict[str, dict[str, str]] | 
     view = SimpleNamespace(full=store, current=current, stale=Known(stale or {}), refuted=Known(dict.fromkeys(refuted, True)), links=[SimpleNamespace(kb=kb) for kb in links],
                            by_person=Known(dict.fromkeys(by_person, True)), addresses=[])
     sources = [{"name": name, "kind": "code", "location": name, "main_branch": "main", "settings_json": "{}"} for name in names]
-    fs = SimpleNamespace(resolve_path=lambda base, path: f"{base}/{path}")
+    fs = SimpleNamespace(resolve_path=lambda base, path: f"{base}/{path}", join_path=lambda *parts: "/".join(parts), exists=lambda path: False)
     return breaks_of(view, PACK, {"id": start, "type": NODES[start]}, sources, git or Git(), fs, "kb", **more)
 
 

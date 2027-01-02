@@ -109,6 +109,22 @@ def ask_child(raw: bytes, args: List[str]) -> Tuple[int, bytes, bytes]:
     return (child.returncode, *said[0])
 
 
+def plain_name(name: str) -> str:
+    """The name of the file that is opened by this name. macOS and Windows ignore case; Windows opens the same file when
+    dots or spaces follow the name, or `::$DATA`. Where case matters, comparing this only refuses more."""
+    return name.partition("::")[0].rstrip(". ").lower()
+
+
+def program_name(name: str) -> str:
+    """The name of a program or script without its path, as it is compared: other spellings are treated alike."""
+    plain = plain_name(name)
+    return (plain[:-4] if plain.endswith(".exe") else plain) or name  # `.` is a command too
+
+
+def is_kb_toml(name: str) -> bool:
+    return plain_name(name) == "kb.toml"
+
+
 def swapped(before: str, old: str, new: str, most: int = -1) -> str:
     """`str.replace`, but `TooMuch` instead of a text that grows without end."""
     times = before.count(old) if most < 0 else min(most, before.count(old))
