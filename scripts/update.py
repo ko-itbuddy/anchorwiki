@@ -74,6 +74,7 @@ from gungye_wiki.adapters.vcs.trust import in_powershell, may_read, quoted  # no
 from gungye_wiki.application.evidence_gate_uc import stale_items  # noqa: E402
 from gungye_wiki.application.read_from_uc import fill_read_from  # noqa: E402
 from gungye_wiki.application.sources import own_sources, resolve_source  # noqa: E402
+from gungye_wiki.domain.stand_in import KeptElsewhere  # noqa: E402
 from gungye_wiki.application.build_uc import build_kb  # noqa: E402
 from gungye_wiki.application.changed_evidence_uc import Piece, changed_rows  # noqa: E402
 from gungye_wiki.application.document_items_uc import what_waits  # noqa: E402
@@ -247,6 +248,7 @@ class Update:
         self.kept = PutBack(ctx.codec, self.dump_dir) if stoppable else None
         self.ctx = replace(ctx, codec=SoundCodec(ctx.codec, self.kept))
         self.failures: list[Failure] = []
+        self.waiting: set[str] = set()  # sources with content kept elsewhere: not saved, so they are read again
         self.emptied = False  # a source gives no text any more; it keeps nothing, so it is none of the failures
         self.masked = Masked()  # what `build` wrote without a value
         self.out: dict[str, str] = {}  # sources that no later step opens, with the reason
@@ -429,7 +431,11 @@ class Update:
             for line in res.told:
                 print(one_line(f"  note: {line}"))
             for (source, file), why in res.unread.items():
-                self.fail("ingest", source, f"{file} cannot be read: {why}")
+                if isinstance(why, KeptElsewhere):  # nothing to repair: it is read again once the content is here
+                    self.waiting.add(source)
+                    print(one_line(f"  note: source {source!r}: {file} was not read: {why}"))
+                else:
+                    self.fail("ingest", source, f"{file} cannot be read: {why}")
             self._refused("ingest", res.refused)
             for source, out in res.lost.items():
                 self.emptied = True
@@ -565,7 +571,7 @@ class Update:
         states = self._states({}, "build")
         failed = {name for failure in self.failures if failure.step != "group" for name in failure.source.split(", ")}
         # What cannot be laid to one source may concern each of them.
-        save_states(self.readings, {} if "" in failed else {n: state for n, state in states.items() if n not in failed})
+        save_states(self.readings, {} if "" in failed else {n: state for n, state in states.items() if n not in failed and n not in self.waiting})
         return what
 
     def check(self) -> tuple[int, str, str]:

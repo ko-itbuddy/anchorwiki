@@ -168,8 +168,9 @@ class TestContentKeptElsewhere(Case):
         return said
 
     def assert_kept(self) -> None:
-        _, out, err = _run(ingest.main, "--kb", self.wiki)  # ends with 1: it could not read the document
-        self.assertIn("git annex get guide.md", out + err)
+        # kept elsewhere is no fault, and the source is not saved: the second update reads it again and says so
+        for command in (update.main, update.main, ingest.main):
+            self.assertIn("git annex get guide.md", self.told(command))
         for command, args in ((check.main, ()), (ask.main, ("refund rule",))):
             said = self.told(command, *args)
             self.assertIn("git annex get guide.md", said)
@@ -203,6 +204,40 @@ class TestContentKeptElsewhere(Case):
         _, out, err = _run(check.main, "--kb", self.wiki)
         self.assertIn("1 cited document(s) are not there: docs:guide.md", out + err)
         self.assertNotIn("git annex", out + err)
+
+    def test_code_that_is_kept_elsewhere_is_not_offered(self) -> None:
+        _git(self.repo, "add", "-A")
+        self.read()
+        (self.repo / "app.py").symlink_to(_LINK.format("b" * 64))
+        (self.repo / "other.py").write_text("def send() -> None:\n    pass\n", encoding="utf-8")
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-qm", "code")
+        self.assertEqual(_run(add_source.main, "code", str(self.repo), "--kind", "code", "--kb", self.wiki)[0], 0)
+        self.accepted(update.main, "--kb", self.wiki)
+        said = self.told(ingest.main)
+        self.assertIn("app.py was not read: only a git-annex pointer is here, not the content; the content is not read here", said)
+        self.assertNotIn("git annex get app.py", said)
+
+    @unittest.skipUnless(shutil.which("git-annex"), "git-annex is not installed")
+    def test_wrong_content_is_a_fault(self) -> None:
+        self.own_setting("user.name", "Test")
+        self.own_setting("user.email", "test@example.org")
+        for args in (("annex", "init", "-q"), ("annex", "add", "-q", "docs")):
+            _git(self.repo, *args)
+        _git(self.repo, "commit", "-qm", "added")
+        _git(self.repo, "annex", "unlock", "-q", "docs")
+        self.read()
+        _git(self.repo, "annex", "lock", "-q", "docs")
+        _git(self.repo, "commit", "-qm", "locked again")
+        held = (self.docs / "guide.md").resolve()
+        held.parent.chmod(0o700)
+        held.chmod(0o600)
+        held.write_text(held.read_text(encoding="utf-8").replace("seven", "eight"), encoding="utf-8")
+        code, out, err = _run(update.main, "--kb", self.wiki)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("the content here is not what git committed", out + err)
+        _, out, err = _run(check.main, "--kb", self.wiki)
+        self.assertNotIn("git annex get", out + err)
 
     @unittest.skipUnless(shutil.which("git-annex"), "git-annex is not installed")
     def test_a_repository_of_git_annex_after_approval(self) -> None:
@@ -286,7 +321,7 @@ class TestAnnexContentPutIntoSnapshot(Case):
         files = self.pointer("film.mp4", film), self.pointer("weak.md", weak)
         self.fill()
         self.assertTrue(all(f.read_text(encoding="utf-8").startswith("/annex/objects/") for f in files))
-        self.assertIn("cannot be read here", annex_pointer_message("weak.md", files[1].read_text(encoding="utf-8")))
+        self.assertIn("the content is not read here", annex_pointer_message("weak.md", files[1].read_text(encoding="utf-8")))
 
     def test_a_value_that_is_refused_in_a_document_is_refused_in_an_annexed_one(self) -> None:
         self.own_setting("user.name", "Test")

@@ -15,6 +15,7 @@ from gungye_wiki.domain.doc_formats import MOST_BYTES, READ_FROM_A_FILE, extensi
 from gungye_wiki.domain.stand_in import annex_key
 
 _PIECE = 1 << 20
+NOT_AS_COMMITTED: set[str] = set()  # files of a snapshot whose object holds other content than git committed
 
 
 def fill(snapshot: Path, git_folder: Path, warn: Callable[[str], None]) -> None:
@@ -32,6 +33,7 @@ def fill(snapshot: Path, git_folder: Path, warn: Callable[[str], None]) -> None:
         if size > MOST_BYTES or key not in held:
             continue
         if not _copy(held[key], file, size, digest):
+            NOT_AS_COMMITTED.add(_named(file))
             warn(f"{file.relative_to(snapshot).as_posix()}: the content here is not what git committed; it is not read")
 
 
@@ -78,6 +80,14 @@ def _folders(place: Path) -> list[Path]:
             return [Path(entry.path) for entry in entries if entry.is_dir(follow_symlinks=False)]
     except OSError:
         return []
+
+
+def _named(file: Path) -> str:
+    return str(file.parent.resolve() / file.name)
+
+
+def not_as_committed(file: Path) -> bool:
+    return _named(file) in NOT_AS_COMMITTED
 
 
 def _copy(source: Path, file: Path, size: int, digest: str) -> bool:

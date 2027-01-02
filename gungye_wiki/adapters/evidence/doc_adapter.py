@@ -19,6 +19,7 @@ from os.path import isfile  # those of Path stop with an error below a closed fo
 from pathlib import Path
 from typing import Any
 
+from gungye_wiki.adapters.vcs.annex_fill import not_as_committed
 from gungye_wiki.adapters.vcs.git_facts import once
 from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
 from gungye_wiki.adapters.vcs.inside import annex_stand_in, source_file_name
@@ -275,6 +276,9 @@ class DocEvidenceAdapter:
         section = str(loc.data.get("section", "root"))
         para = int(loc.data.get(self.number, 1))
         if stand_in := self._kept_elsewhere(src, doc_id):
+            base = Path(src.location)
+            if not_as_committed(base if doc_id == base.name and not base.is_dir() else base / doc_id):
+                return Drift(status=DriftStatus.UNCHECKED, detail="the content here is not what git committed")
             return Drift(status=DriftStatus.UNCHECKED, detail=annex_pointer_message(doc_id, stand_in), kept_elsewhere=True)
 
         cur_rev = self.current_revision(src, doc_id)

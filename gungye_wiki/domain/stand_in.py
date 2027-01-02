@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from gungye_wiki.domain.doc_formats import READ_FROM_A_FILE, extension_of
+
 _LFS = "version https://git-lfs.github.com/spec/v1"
 LFS_POINTER = "only a pointer of git LFS is here, not the text; get it with git lfs pull"
 IN_THE_CLOUD = "it is still in the cloud, only a placeholder is here; download it"
@@ -50,12 +52,17 @@ def annex_key(text: str) -> tuple[str, int, str] | None:
     return key, int(size), digest
 
 
-def annex_pointer_message(path: str, stand_in: str) -> str:
-    """The command is named only where the content is read once it is here."""
+class KeptElsewhere(str):
+    """Why a file was not read: its content is kept elsewhere, which is a state and no fault."""
+
+
+def annex_pointer_message(path: str, stand_in: str, from_a_file: bool = True) -> KeptElsewhere:
+    """The command is named only where the content is read once it is here. Code is read from what git committed."""
     said = "only a git-annex pointer is here, not the content"
-    if not (annex_key(stand_in) and _of_this_repository(stand_in.strip().replace("\\", "/"))):
-        return f"{said}, and it cannot be read here"
-    return f"{said}; get it with git annex get {path}"
+    read = from_a_file and extension_of(path) in READ_FROM_A_FILE
+    if not (read and annex_key(stand_in) and _of_this_repository(stand_in.strip().replace("\\", "/"))):
+        return KeptElsewhere(f"{said}; the content is not read here")
+    return KeptElsewhere(f"{said}; get it with git annex get {path}")
 
 
 def is_pointer(text: str) -> bool:
