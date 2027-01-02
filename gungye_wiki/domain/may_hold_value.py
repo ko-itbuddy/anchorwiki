@@ -6,28 +6,26 @@ Not seen: a value that is an ordinary word in running prose, neither quoted nor 
 
 from __future__ import annotations
 
-import re
+from collections.abc import Iterator
 
 from gungye_wiki.domain.redaction import find_values
 
-_LABEL = (r"(?<![a-z])(?:password|passwd|passphrase|passcode|pwd|pin|secret|token|api[ _-]?key|key|credential|login|"
-          r"비밀번호|비밀 번호|비번|암호|패스워드|인증키|시크릿|토큰|계정)s?(?![a-z])[*_`\])]*[ \t]*")
-# A label and what is said it is: after a colon, an equals sign, an arrow or a dash, in a cell, after a Korean particle, or digits.
-_LABELLED = re.compile(_LABEL + r"(?:[:=：|→—–]|[-=]>|-(?=[ \t]))(?![\s*_|]*$)|" + _LABEL + r"\d{3,}(?![\d./-])|" + _LABEL + r"(?:은|는)[ \t\"'`*]*[!-~]", re.IGNORECASE)
-_LABEL_ONLY = re.compile(_LABEL, re.IGNORECASE)
-_LABEL_AND_A_WORD = re.compile(_LABEL + r"[^\s|]+[ \t]*", re.IGNORECASE)  # all that a line holds
-_TAG = re.compile(r"</?[a-z][^<>]*>", re.IGNORECASE)
-_LINK = re.compile(r"!?\[[^\]\n]*\]\([^()\s]*\)")
-_LONG_NUMBER = re.compile(r"(?<![0-9a-z])(?:\d{6,}|[0-9a-f]{16,})(?![0-9a-z])", re.IGNORECASE)
-_SPAN = re.compile(r"`([^`\n]+)`|\"([^\"\n]+)\"|'([^'\n]{2,})'")
-_NAME_OF_A_THING = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[\w.-]*(?:/[\w.-]+)+|\d{4}-\d{2}-\d{2}|\.env(?:\.\w+)?|[\w-]+\.(?:md|ya?ml|json|toml|py|js|ts|java|env|conf|ini|xml|sql|sh|properties)")
-_COMMIT = re.compile(r"\b(?:commit|sha|커밋)[ \t]+[0-9a-f]{7,40}\b", re.IGNORECASE)
-_BETWEEN_WORDS = re.compile(r"[\s|()\[\]{}<>\"'`,;/\\._:?-]+")
-_KNOWN = frozenset("sha1 sha256 sha512 md5 base64 oauth2 utf8 ed25519 x509 log4j log4j2 ipv4 ipv6 http2 h264 p12 pkcs12 i18n l10n k8s ec2".split())
-_NUMBERED = re.compile(r"v?\d+(?:st|nd|rd|th|s|ms|mb|kb|gb|px|h|m|d)?", re.IGNORECASE)
+_LABELS = (
+    "password", "passwd", "passphrase", "passcode", "pwd", "pin", "secret", "token", "api key", "api_key", "api-key", "apikey", "key",
+    "credential", "login", "비밀번호", "비밀 번호", "비번", "암호", "패스워드", "인증키", "시크릿", "토큰", "계정",
+)
+_MARKS = "*_`])"  # of Markdown, between a label and what follows it
+_SAYS_IT_IS = (":", "=", "：", "|", "→", "—", "–", "->", "=>", "- ")
+_KOREAN_IS = ("은", "는")
+_QUOTES = " \t\"'`*"
+_BETWEEN_WORDS = str.maketrans(dict.fromkeys("|()[]{}<>\"'`,;/\\._:?-", " "))
 _SIGNS = frozenset("!@#$%^&*~+=")
-_LEAD = re.compile(r"^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?")
-_ALONE = re.compile(r"[!-~]{4,}")
+_HEX = frozenset("0123456789abcdefABCDEF")
+_BEFORE_A_COMMIT = frozenset({"commit", "sha", "커밋"})
+_KNOWN = frozenset("sha1 sha256 sha512 md5 base64 oauth2 utf8 ed25519 x509 log4j log4j2 ipv4 ipv6 http2 h264 p12 pkcs12 i18n l10n k8s ec2".split())
+_UNITS = ("", "st", "nd", "rd", "th", "s", "ms", "mb", "kb", "gb", "px", "h", "m", "d")
+_FILE_ENDINGS = frozenset("md yml yaml json toml py js ts java env conf ini xml sql sh properties".split())
+_BULLETS = ("-", "*", "+")
 
 
 def why_held(text: str) -> str:
@@ -46,31 +44,142 @@ def why_held(text: str) -> str:
 
 
 def _rule(before: str, line: str, after: str) -> str:
-    indented = not before.strip() and line.startswith(("    ", "\t")) and _LEAD.sub("", line) == line.lstrip()  # no item of a list
+    item = _after_the_mark(line)
+    indented = not before.strip() and line.startswith(("    ", "\t")) and item == line.strip()  # no item of a list
     if line.lstrip().startswith(("```", "~~~")) or indented:
         return "a code block"
-    plain = _TAG.sub("", line).replace("**", "").replace("__", "")
-    if _LABELLED.search(plain) or _LABEL_AND_A_WORD.fullmatch(_LEAD.sub("", plain)):
+    plain = _without_tags(line).replace("**", "").replace("__", "")
+    if any(_says_what_it_is(plain[end:]) for _, end in _labels(plain)) or _label_and_a_word(_after_the_mark(plain)):
         return "something follows a word for a password or key"
-    if _LABEL_ONLY.search(line):
-        if re.fullmatch(r"[ \t|:-]*-{3}[ \t|:-]*", after) and "|" in line:
+    if next(_labels(line), None):
+        if "|" in line and "---" in after and not after.strip(" \t|:-"):
             return "a table with a column of passwords or keys"
-        if any(not _NAME_OF_A_THING.fullmatch(next(filter(None, span))) for span in _SPAN.findall(line)):
+        if any(not _names_a_thing(quoted) for quoted in _quoted(line)):
             return "a quoted word beside a word for a password or key"
-    without_commits = _COMMIT.sub(" ", line)
-    if any(map(_mixed, _BETWEEN_WORDS.split(without_commits))):
+    words = _without_commits(line.translate(_BETWEEN_WORDS).split())
+    if any(map(_mixed, words)):
         return "a word of letters mixed with digits or signs"
-    if _LONG_NUMBER.search(without_commits):
+    if any(map(_long_number, _letters_and_digits(" ".join(words)))):
         return "a long number"
-    rest = _LEAD.sub("", line).strip()
-    if not rest.startswith("#") and not _LINK.fullmatch(rest) and _ALONE.fullmatch(rest) and any(map(str.isalnum, rest)) and not _NAME_OF_A_THING.fullmatch(rest.strip("*_`")):
+    if _one_word_alone(item):
         return "one word alone on its line"
     return ""
 
 
+def _labels(line: str) -> Iterator[tuple[int, int]]:
+    """(start, end) of each word for a password or key; a Latin letter on either side makes it part of another word."""
+    low = line.lower()
+    for label in _LABELS:
+        at = low.find(label)
+        while at >= 0:
+            end = at + len(label)
+            end += low[end:end + 1] == "s"
+            if not _latin(low[max(at - 1, 0):at]) and not _latin(low[end:end + 1]):
+                yield at, end
+            at = low.find(label, at + 1)
+
+
+def _latin(sign: str) -> bool:
+    return sign.isascii() and sign.isalpha()
+
+
+def _says_what_it_is(rest: str) -> bool:
+    """`rest`: what follows a label. After a colon, an equals sign, an arrow or a dash, in a cell, after a Korean particle, or digits."""
+    rest = rest.lstrip(_MARKS).lstrip(" \t")
+    if sign := next((sign for sign in _SAYS_IT_IS if rest.startswith(sign)), ""):
+        return bool(rest[len(sign):].strip(" \t*_|"))
+    if rest.startswith(_KOREAN_IS):
+        value = rest[1:].lstrip(_QUOTES)[:1]
+        return value.isascii() and value.isprintable() and not value.isspace() and bool(value)
+    digits = len(rest) - len(rest.lstrip("0123456789"))
+    return digits >= 3 and rest[digits:digits + 1] not in (".", "/", "-")  # a date or a version goes on
+
+
+def _label_and_a_word(line: str) -> bool:
+    """A line that is a label and one word."""
+    for start, end in _labels(line):
+        rest = line[end:].lstrip(_MARKS).strip()
+        if start == 0 and rest and len(rest.split()) == 1 and "|" not in rest:
+            return True
+    return False
+
+
+def _without_tags(line: str) -> str:
+    """The line without the tags of HTML that stand in it."""
+    kept, *opened = line.split("<")
+    for part in opened:
+        name, closed, after = part.partition(">")
+        kept += after if closed and _latin(name.lstrip("/")[:1]) else "<" + part
+    return kept
+
+
+def _after_the_mark(line: str) -> str:
+    """The line without the mark of a quote or of an item of a list."""
+    rest = line.lstrip(" \t>")
+    mark, space, after = rest.replace("\t", " ").partition(" ")
+    listed = mark in _BULLETS or mark[:-1].isdigit() and mark[-1:] in (".", ")")
+    return after.strip() if space and listed else rest.strip()
+
+
+def _quoted(line: str) -> Iterator[str]:
+    """What stands between backticks, or between quotes."""
+    for quote, fewest in (("`", 1), ('"', 1), ("'", 2)):
+        yield from (part for part in line.split(quote)[1:-1:2] if len(part) >= fewest)
+
+
+def _names_a_thing(word: str) -> bool:
+    """A setting, a path, a file or a date: these name a thing and are no value of one."""
+    parts = word.split("_")
+    if len(parts) > 1 and word[:1].isalpha() and all(part.isascii() and part.isalnum() and part == part.upper() for part in parts):
+        return True
+    if "/" in word:
+        first, *below = word.split("/")
+        return all(map(_of_a_name, below)) and (not first or _of_a_name(first))
+    date = word.split("-")
+    if [len(part) for part in date] == [4, 2, 2] and all(map(str.isdigit, date)):
+        return True
+    if word == ".env" or word.startswith(".env.") and _of_a_name(word[5:]):
+        return True
+    stem, dot, ending = word.rpartition(".")
+    return bool(dot) and ending in _FILE_ENDINGS and _of_a_name(stem)
+
+
+def _of_a_name(part: str) -> bool:
+    return bool(part) and all(sign.isalnum() or sign in "_.-" for sign in part)
+
+
+def _without_commits(words: list[str]) -> list[str]:
+    """The words without the ids that are said to be of a commit."""
+    return [
+        word for at, word in enumerate(words)
+        if not (at and words[at - 1].lower() in _BEFORE_A_COMMIT and 7 <= len(word) <= 40 and _HEX.issuperset(word))
+    ]
+
+
 def _mixed(piece: str) -> bool:
     word = piece.strip("*_~!?")  # marks of Markdown and of a sentence
-    if len(word) < 4 or word.lower() in _KNOWN or _NUMBERED.fullmatch(word):
+    if len(word) < 4 or word.lower() in _KNOWN or _numbered(word.lower()):
         return False
-    letters = any(char.isascii() and char.isalpha() for char in word)
-    return letters and any(char.isdigit() or char in _SIGNS for char in word)
+    return any(map(_latin, word)) and any(sign.isdigit() or sign in _SIGNS for sign in word)
+
+
+def _numbered(word: str) -> bool:
+    """A version, or a number with its unit."""
+    number = word.removeprefix("v")
+    return any(number.endswith(unit) and number.removesuffix(unit).isdigit() for unit in _UNITS)
+
+
+def _letters_and_digits(line: str) -> list[str]:
+    return "".join(sign if sign.isascii() and sign.isalnum() else " " for sign in line).split()
+
+
+def _long_number(run: str) -> bool:
+    return len(run) >= 6 and run.isdigit() or len(run) >= 16 and _HEX.issuperset(run)
+
+
+def _one_word_alone(item: str) -> bool:
+    """A line that holds one word and nothing else. A heading, a link and the name of a thing are no such word."""
+    if len(item) < 4 or item.startswith("#") or len(item.split()) != 1 or not item.isascii() or not any(map(str.isalnum, item)):
+        return False
+    link = item.startswith(("[", "![")) and item.endswith(")") and "](" in item
+    return not link and not _names_a_thing(item.strip("*_`"))
