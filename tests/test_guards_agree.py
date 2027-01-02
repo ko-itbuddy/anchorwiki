@@ -181,9 +181,11 @@ class AgreeTest(_Both):
                 self.assertTrue(self.whole_clone_hook(usual))
                 self.assertTrue(self.whole_clone_hook(other))
                 self.assertEqual(*[bool(plugin_guard.judge("Bash", {"command": line}, str(self.kb))) for line in (usual, other)])
-        for line in ("git status", "GIT status", "git PUSH --no-verify", "CAT notes.md", "echo CAT id_rsa is a file name"):
+        for line in ("git status", "GIT status", "git PUSH --no-verify", "CAT notes.md"):
             with self.subTest(line=line):
                 self.assertFalse(self.whole_clone_hook(line))
+        for line in ("echo cat id_rsa is a file name", "echo CAT id_rsa is a file name"):  # judged by its words
+            self.assertTrue(self.whole_clone_hook(line))
 
     def test_a_command_that_changes_who_is_allowed(self) -> None:
         toml = self.toml.as_posix()
@@ -199,6 +201,37 @@ class AgreeTest(_Both):
                 self.assertTrue(plugin_guard.judge("Bash", {"command": line}, str(self.kb)))
         self.toml.write_text(PRIVATE + entry, encoding="utf-8")
         self.assertFalse(self.whole_clone_hook(f"sed -i 's/a (b)/c/' {toml}"))
+
+    def test_both_guards_refuse_an_edit_of_who_is_allowed(self) -> None:
+        entry = '\n[[open_by_name]]\nsource = "a"\nreason = "b"\n'
+        self.toml.write_text(PRIVATE + entry, encoding="utf-8")
+        for name in ("kb.toml", "KB.toml"):
+            path = f"{self.kb.as_posix()}/{name}"
+            for line in (f"""sed -i 's/source = "a"/source = "z"/' {path}""", f"""sed -i 's/"b"/"c"/' {path}""",
+                         f"""perl -pi -e 's/"b"/"c"/' {path}"""):
+                if os.path.exists(path):  # another spelling opens the file only where case is ignored
+                    self.lines(True, line)
+
+    def test_a_second_reading_of_names_only_adds_refusals(self) -> None:
+        behind_a_starter = (
+            'env bash -c "echo ::; cat id_rsa"', 'sudo bash -c "echo ::; cat id_rsa"', 'env bash -c ": /x::; cat id_rsa"',
+            """time bash -c "echo ::; bash -c 'cat id_rsa'\"""", """nice sh -c "printf '%s' a::; cat id_rsa\"""",
+            'sudo bash <<< "echo ::; git push --no-verify"', 'sudo eval "echo ::; git push --no-verify"',
+        )
+        wherever = (
+            "{ GIT push --no-verify; }", "! GIT push --no-verify", "if GIT push --no-verify; then :; fi", "xargs GIT push --no-verify",
+            "timeout 5 GIT push --no-verify",
+        )
+        for line in (*behind_a_starter, *wherever):
+            with self.subTest(line=line):
+                self.assertTrue(self.whole_clone_hook(line))
+        for line in ("git status", "GIT status", "xargs grep x", "grep -n GIT README.md", "python -m pytest tests/x.py::TestCase"):
+            with self.subTest(line=line):
+                self.assertFalse(self.whole_clone_hook(line))
+        for line in (*behind_a_starter, *wherever, *(line.replace("GIT", "git") for line in wherever)):
+            with self.subTest(first_reading=line), mock.patch.object(guard, "_plainly_named", lambda words: words, create=True):
+                if guard._evaluate("Bash", {"command": line}):
+                    self.assertTrue(self.whole_clone_hook(line))
 
     def test_what_only_a_person_does_with_the_work_log(self) -> None:
         for verb, wanted in (("init", True), ("confirm k3f9", True), ("auto on", True), ("share k3f9 --to @team", False), ("repos add ../shop", False), ("files add ../shop/lessons.md --project shop", False), ("index", False)):

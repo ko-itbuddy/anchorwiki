@@ -213,17 +213,15 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
     return None
 
 
-def _by_program_name(words: list[str]) -> list[str]:
-    """The words with the programs in them named one way. Options, subcommands and what follows a program stay."""
-    first = next((i for i, word in enumerate(words)
-                  if "=" not in word or not word.partition("=")[0].replace("_", "a").isalnum()), len(words))
-    started = first < len(words) and bounds.program_name(_basename(words[first])) in _STARTERS
-    named = list(words)
-    for i, word in enumerate(words):
-        if i == first or word.lower().endswith(".py") or i > first and (
-                started and not word.startswith("-") or words[i - 1] in ("-exec", "-execdir")):
-            path, slash, last = word.rpartition("/")
-            named[i] = path + slash + bounds.program_name(last)
+def _plainly_named(words: list[str]) -> list[str]:
+    """A second reading of the words: each program that we know, wherever it stands, in its plain spelling. A word that
+    may hold a text (a space, `;`, `::`) and options stay. Both readings are judged, so this one only adds refusals."""
+    named = []
+    for word in words:
+        path, slash, last = word.rpartition("/")
+        name = bounds.program_name(last)
+        known = name in _KNOWN or name.endswith(".py")
+        named.append(path + slash + name if known and not word.startswith("-") and not any(part in word for part in (" ", ";", "::")) else word)
     return named
 
 
@@ -237,11 +235,12 @@ def _run(tool_name: str, cmd: str, depth: int = 0) -> str | None:
         for words in _shell_commands(cmd):
             if _is_encoded(words):
                 return _WRITE_IT_PLAIN
-            words = _by_program_name(words)
-            plain = " ".join({_REDIRECT: ">", _GIVEN: "<<"}.get(word) or shlex.quote(word) for word in words)
-            if why := _judged(tool_name, plain):
-                return why
-            for text in _inner_texts(words):
+            named = _plainly_named(words)
+            for one in [words] if named == words else [words, named]:
+                plain = " ".join({_REDIRECT: ">", _GIVEN: "<<"}.get(word) or shlex.quote(word) for word in one)
+                if why := _judged(tool_name, plain):
+                    return why
+            for text in dict.fromkeys([*_inner_texts(words), *_inner_texts(named)]):
                 if why := _run(tool_name, text, depth + 1):
                     return why
     except _TooDeep:
@@ -329,7 +328,7 @@ def _answers_for_the_user(command: str) -> bool:
             return True
         if any(re.fullmatch(r"(?:-\w*m)?scripts\.trust", p) for p in paths):
             return True  # python -m scripts.trust
-        if any(_basename(p) in ("gye", "gye.py", "gye.cmd") and after == "trust" for p, after in zip(paths, paths[1:])):
+        if any(_basename(p) in _OURS and after == "trust" for p, after in zip(paths, paths[1:])):
             return True
         if any(flag.startswith("-") and flag.endswith("c") and _answers_for_the_user(p) for flag, p in zip(paths, paths[1:])):
             return True  # sh -c '...'
@@ -377,6 +376,9 @@ _FILE_CHANGERS = frozenset({"rm", "mv", "cp", "ln", "chmod", "unlink", "truncate
 _CHANGERS_OF_POWERSHELL = frozenset({"remove-item", "ri", "del", "erase", "rd", "move-item", "move", "mi", "rename-item", "ren", "rni", "copy-item", "copy", "cpi",
                                      "set-content", "sc", "add-content", "ac", "clear-content", "clc", "out-file", "new-item", "ni", "tee-object"})
 _STARTERS = frozenset({"env", "sudo", "doas", "nice", "nohup", "time", "command", "exec", "builtin"})
+_EDITORS = frozenset({"sed", "perl"})
+_OURS = ("gye", "gye.py", "gye.cmd")
+_KNOWN = _TALKERS | _SHELLS | _COPIERS | _FILE_CHANGERS | _CHANGERS_OF_POWERSHELL | _STARTERS | _EDITORS | {"git", "tee", "eval", "more", *_OURS}
 _CHECK_FILE_RE = re.compile(r"(?:^|[/\\=])(?:\.git[/\\](?:.*[/\\])?hooks[/\\]pre-push|gungye-wiki-pre-push|push-check\.txt)$", re.IGNORECASE)
 
 
@@ -441,7 +443,7 @@ def _shell_commands(text: str, depth: int = 0) -> Iterator[list[str]]:
         ):
             if len(ends) == _DEEPEST:
                 raise _TooDeep
-            ends.append((found[2], any(bounds.program_name(_basename(w)) in _SHELLS for w in words)))
+            ends.append((found[2], any(_basename(w) in _SHELLS or bounds.program_name(_basename(w)) in _SHELLS for w in words)))
             if word is not None:
                 words.append(word)
                 word = None
@@ -485,7 +487,7 @@ def _started(words: list[str], name: str) -> list[str] | None:
         base = _basename(word)
         if base == f"{name}.py" or re.fullmatch(rf"(?:-\w*m)?scripts\.{name}", word):
             return words[i + 1:]
-        if base in ("gye", "gye.py", "gye.cmd") and words[i + 1:i + 2] == [name]:
+        if base in _OURS and words[i + 1:i + 2] == [name]:
             return words[i + 2:]
     return None
 
@@ -520,7 +522,7 @@ def _unchecked_push(words: list[str]) -> bool:
 
 def _behind_a_starter(words: list[str]) -> list[str]:
     """Without `sudo -u x` and the like. An option may take a value, so the first command that we know counts."""
-    known = _FILE_CHANGERS | _TALKERS | {"sed", "perl", "tee"}
+    known = _FILE_CHANGERS | _TALKERS | _EDITORS | {"tee"}
     if _basename(words[0]) not in _STARTERS:
         return words
     return words[next((i for i, word in enumerate(words) if _basename(word) in known), 0):]
@@ -581,7 +583,8 @@ def _answered(command: str, depth: int) -> str | None:
         changed = {after for word, after in zip(words, words[1:]) if word == _REDIRECT}
         done, *to = _behind_a_starter(words)
         done = _basename(done)
-        if done in ("sed", "perl") and any(re.match(r"-\w*i|--in-place", word) for word in to) or done == "tee":
+        in_place = done in _EDITORS and any(re.match(r"-\w*i|--in-place", word) for word in to)
+        if in_place or done == "tee":
             changed |= set(to)
         if of_powershell := done.lower() in _CHANGERS_OF_POWERSHELL:
             changed |= set(to)
@@ -597,6 +600,8 @@ def _answered(command: str, depth: int) -> str | None:
                 return _ONLY_DEFERRED_BY_A_PERSON
             if re.search(r"\bpublic\b", said):
                 return _ONLY_PUBLIC_BY_A_PERSON
+        if in_place and (why := _edited_for_a_person(done, to, command, [name for name in changed if bounds.is_kb_toml(_basename(name))])):
+            return why
         if words[0] in _TALKERS:
             continue
         if _unchecked_push(words):
@@ -618,6 +623,22 @@ def _answered(command: str, depth: int) -> str | None:
         given = _started(words, "push_check") or []
         if any(word == "--off" or word.split("=", 1)[0] == "--not-public" for word in given):
             return _ONLY_PUSHED_BY_A_PERSON
+    return None
+
+
+def _edited_for_a_person(name: str, words: list[str], text: str, files: list[str]) -> str | None:
+    """`sed -i` and `perl -i` that leave a kb.toml saying otherwise what only a person says there."""
+    from plugin_guard import substituted
+
+    for file in files:
+        try:
+            before = Path(file).with_name("kb.toml").read_text(encoding="utf-8")
+            if _persons_say(before) is not None and _persons_say(substituted(name, words, text, before)) != _persons_say(before):
+                return _ONLY_DEFERRED_BY_A_PERSON
+        except bounds.TooMuch:
+            return _TOO_MUCH
+        except (OSError, ValueError):
+            continue
     return None
 
 

@@ -780,7 +780,7 @@ class _Shell:
                 if public and _persons_say(before) is None:
                     continue  # nothing of it is left for a person to say
                 try:
-                    after = _substituted(name, rest, text, before)
+                    after = substituted(name, rest, text, before)
                 except bounds.TooMuch:
                     return _TOO_MUCH
                 if not public and _is_public(after):
@@ -1314,7 +1314,7 @@ _REPLACE = re.compile(r"""(-[ic]?replace|\.Replace)\s*\(?\s*(['"])(.*?)\2\s*,\s*
 _MOST_READ = 10_000  # signs of a command that changes a kb.toml
 
 
-def _substituted(name: str, words: list[str], text: str, before: str) -> str:
+def substituted(name: str, words: list[str], text: str, before: str) -> str:
     """The file after every `s/old/new/` of sed or perl and every `-replace 'old', 'new'` of PowerShell, whatever lines they are for."""
     if sum(map(len, words)) > _MOST_READ or len(text) > _MOST_READ and re.search(r"replace", text, re.IGNORECASE):
         raise bounds.TooMuch
