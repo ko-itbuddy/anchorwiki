@@ -22,7 +22,7 @@ from gungye_wiki.adapters.vcs.trust import shown
 from gungye_wiki.domain.roblox_project import opaque_asset
 from gungye_wiki.domain.unity_project import unity_language, unity_markers, unity_project
 from gungye_wiki.domain.model import Source, SourceUnreachableError, unsafe_relpath
-from gungye_wiki.domain.not_seen import ClosedByName, closed_name, only_open
+from gungye_wiki.domain.not_seen import ClosedByName, closed_name, only_open, shown
 from gungye_wiki.domain.shell_words import quoted
 from gungye_wiki.domain.signs import is_commit, is_hex
 from gungye_wiki.domain.source_date import EXACT, IGNORE_LIST, NO_GIT, OR_EARLIER, SHALLOW, UNREADABLE, SourceDate, unknown
@@ -65,6 +65,14 @@ def _newest(lines: list[tuple[int, bool, str]]) -> SourceDate:
 
 
 _NOT_IN_REF = frozenset("~^:?*[\\\x7f")
+
+
+def _may_be_shown(content: bytes, path: str) -> bool:
+    try:
+        shown(content, path)
+    except ClosedByName:
+        return False
+    return True
 
 
 def _is_ref(name: str) -> bool:
@@ -594,7 +602,7 @@ class GitVersionControl:
         if cp.returncode != 0:
             raise FileNotFoundError(f"git cannot read {sha}:{full_rel}: {cp.stderr.strip()}")
         text = cp.stdout
-        return text if text.isascii() else text.encode("utf-8", "surrogateescape").decode("utf-8")
+        return shown(text if text.isascii() else text.encode("utf-8", "surrogateescape").decode("utf-8"), rel_path, full_rel)
 
     def show_limited(self, src: Source, sha: str, rel_path: str, most_bytes: int) -> str | None:
         """Read a blob at a commit only when its raw byte size stays within `most_bytes`; None otherwise."""
@@ -622,7 +630,7 @@ class GitVersionControl:
         if cp.returncode != 0:
             err = cp.stderr.decode("utf-8", "replace").strip()
             raise FileNotFoundError(f"git cannot read {sha}:{full_rel}: {err}")
-        return cp.stdout
+        return shown(cp.stdout, rel_path, full_rel)
 
     def show_doc(self, src: Source, sha: str, rel_path: str) -> str:
         """Read a document at a commit, extracting Markdown text for supported education and office formats."""
@@ -868,7 +876,8 @@ class GitVersionControl:
         ids = sorted({blob for _, blob in wanted})
         contents = (self._contents(repo_root, ids) if most_bytes is None else
                     self._limited_contents(repo_root, ids, most_bytes))
-        return {path: contents.get(blob) for path, blob in wanted}
+        found = {path: contents.get(blob) for path, blob in wanted}
+        return {path: content for path, content in found.items() if content is None or _may_be_shown(content, path)}
 
     def _limited_contents(
         self, repo_root: Path, blobs: list[bytes], most_bytes: int,

@@ -31,7 +31,7 @@ from gungye_wiki.domain.documents import DOCUMENT, FILE_HASH
 from gungye_wiki.domain.left_out import CODE_ENDINGS
 from gungye_wiki.domain.lesson_files import LESSONS, read_lessons
 from gungye_wiki.domain.model import Anchor, Drift, DriftStatus, Locator, Rows, Source, canonical_json, unsafe_relpath
-from gungye_wiki.domain.not_seen import FILE_GONE, FOLDER_CLOSED, NAME_OF_ANOTHER_PLACE, SOURCES_SHOWN, ClosedByName, closed_name, why_unreadable
+from gungye_wiki.domain.not_seen import FILE_GONE, FOLDER_CLOSED, NAME_OF_ANOTHER_PLACE, SOURCES_SHOWN, ClosedByName, closed_name, closed_strictly, why_unreadable
 from gungye_wiki.domain.now_reading import one_by_one
 from gungye_wiki.domain.pack_schema import ChunkerRule, Pack
 from gungye_wiki.domain.paper_files import title_and_version
@@ -82,7 +82,12 @@ class Cutting:
             self.refused_sources.add(source)
         return kept
 
-    def tell_closed(self, source: str, files: Sequence[str]) -> None:
+    def tell_closed(self, source: str, files: Sequence[str], held: Sequence[str] = ()) -> None:
+        """`held`: files that were looked through and may hold a value, each with its line and the rule."""
+        if held:
+            more = f" and {len(held) - SOURCES_SHOWN} more" if len(held) > SOURCES_SHOWN else ""
+            self.told.append(f"source {source!r}: {len(held)} file(s) with a word for keys or passwords in their names not stored, "
+                             f"they may hold a value: {'; '.join(held[:SOURCES_SHOWN])}{more}")
         if files:
             more = f" and {len(files) - SOURCES_SHOWN} more" if len(files) > SOURCES_SHOWN else ""
             self.told.append(f"source {source!r}: {len(files)} file(s) not opened, their names alone look like keys or passwords: "
@@ -264,14 +269,14 @@ def _read_snapshot_meta(
     cutting: Cutting, src_name: str, folder: str, meta_path: str, meta_rel: str, closed: list[str], fs: WorkspaceFS,
 ) -> dict[str, Any] | None:
     meta_name = f"snapshots/{meta_rel}"
-    if closed_name(meta_rel):
+    if closed_strictly(meta_rel):
         closed.append(meta_name)
         return None
     inside_meta = fs.resolved_inside(folder, meta_path)
     if inside_meta is None:
         cutting.unread[(src_name, meta_name)] = NAME_OF_ANOTHER_PLACE
         return None
-    if closed_name(inside_meta[1]):
+    if closed_strictly(inside_meta[1]):
         closed.append(meta_name)
         return None
     if not fs.is_file(meta_path):
@@ -324,7 +329,7 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
     for path in fs.list_files(folder, "*.txt") + fs.list_files(folder, "*.md"):
         page = fs.rel_posix(folder, path)
         name = f"snapshots/{page}"
-        if closed_name(page):
+        if closed_strictly(page):
             closed.append(name)
             continue
         inside_page = fs.resolved_inside(folder, path)
@@ -332,7 +337,7 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
             cutting.unread[(src.name, name)] = NAME_OF_ANOTHER_PLACE
             continue
         real_page_path, target_page = inside_page
-        if closed_name(target_page):
+        if closed_strictly(target_page):
             closed.append(name)
             continue
         if not fs.is_file(path):
@@ -464,6 +469,7 @@ def cut_files(
     vcs.prefetch(src, commit, [file for file, rule in chosen if cache is None or not _cacheable(rule.strategy)])
     at = SourceAt(src, kind, vcs, commit, adapters)
     closed: list[str] = []
+    held: list[str] = []
     _confirm_code(cutting, at, [file for file, rule in chosen if rule.strategy == "code_symbols"])
     blobs = cache.blobs(src.location, [file for file, _ in chosen]) if cache and on_disk else {}
     for file, rule in one_by_one(chosen, src.name):
@@ -481,8 +487,11 @@ def cut_files(
                 continue
         try:
             text = at.text(file)
-        except ClosedByName:
-            closed.append(file)
+        except ClosedByName as exc:
+            if exc.held:
+                held.append(f"{file} ({exc.held})")
+            else:
+                closed.append(file)
             continue
         except (RuntimeError, OSError, ValueError) as exc:
             cutting.unread[(src.name, file)] = why_unreadable(exc)
@@ -496,7 +505,7 @@ def cut_files(
             not_here[file] = annex_pointer_message(file)
             continue
         _cut_document(cutting, stored, at, file, rule.strategy, text, cached)
-    cutting.tell_closed(src.name, closed)
+    cutting.tell_closed(src.name, closed, held)
     if kind == LESSONS:
         not_here |= dict.fromkeys(_lessons_away(cutting, stored, src.name, files), FILE_GONE)
     cutting.unread.update({(src.name, file): why for file, why in not_here.items()})

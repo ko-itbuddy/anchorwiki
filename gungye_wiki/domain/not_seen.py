@@ -5,12 +5,15 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
 from gungye_wiki.domain.code_files import CODE_ENDINGS
-from gungye_wiki.domain.key_files import named_beside_code
+from gungye_wiki.domain.key_files import named, named_beside_code
+from gungye_wiki.domain.may_hold_value import why_held
 from gungye_wiki.domain.shell_words import in_powershell, quoted
 from gungye_wiki.domain.told import cell_code, in_text, one_line, plain, to_copy
+
+_Content = TypeVar("_Content", str, bytes)
 
 FOLDER_AWAY = "its folder is not on this computer"
 FOLDER_CLOSED = "this computer does not allow opening its folder; check the permissions of the folder"
@@ -42,19 +45,33 @@ _NAMES_A_FILE = ("path", "doc_id", "file", "snapshot")  # in a locator or an anc
 
 
 class ClosedByName(PermissionError):
-    """The name of a file says that it keeps keys or passwords: its text is given to nobody. It says nothing about whether the file changed."""
+    """The name of a file says that it keeps keys or passwords: its text is given to nobody. It says nothing about whether the file changed.
 
-    def __init__(self, part: str) -> None:
-        self.part = part
-        super().__init__(closed_because(part))
+    `held`: the line and the rule, for a file that was looked through and may hold one."""
+
+    def __init__(self, part: str, held: str = "") -> None:
+        self.part, self.held = part, held
+        super().__init__(closed_because(part, held))
 
 
-def closed_because(part: str) -> str:
+def closed_because(part: str, held: str = "") -> str:
+    if held:
+        return f"a file of this name is not opened when it may hold a value: {part!r}, {held}"
     return f"a file of this name is not opened: {part!r} looks like keys or passwords by its name alone"
 
 
+_PROSE_ENDINGS = frozenset({"md", "markdown"})  # opened by such a name and looked through: see `shown`
+
+
 def closed_name(path: str) -> str:
-    """The part of a path that closes the file to whoever reads, cites or stores its text; "" when it may be opened."""
+    """The part of a path that closes the file by its name alone to whoever reads, cites or stores its text; "" when it may be opened.
+
+    A Markdown file is not closed by a word in its name. Whoever reads it hands its text on through `shown`."""
+    return named_beside_code(path, CODE_ENDINGS | _PROSE_ENDINGS)
+
+
+def closed_strictly(path: str) -> str:
+    """The same for a reader that does not look through what it reads: there the word closes a Markdown file too."""
     return named_beside_code(path, CODE_ENDINGS)
 
 
@@ -62,6 +79,16 @@ def only_open(*paths: str) -> None:
     """Asked by whatever reads the text of a file of a source, before it reads. ClosedByName when one of these names of the file is closed."""
     if part := next(filter(None, map(closed_name, paths)), ""):
         raise ClosedByName(part)
+
+
+def shown(content: _Content, *paths: str) -> _Content:
+    """`content` as whoever read it hands it on. ClosedByName for a Markdown file with such a word in its name that may hold a value."""
+    for path in paths:
+        if path.rpartition(".")[2].lower() in _PROSE_ENDINGS and (part := named(path)):
+            if held := why_held(content if isinstance(content, str) else content.decode("utf-8", "replace")):
+                raise ClosedByName(part, held)
+            break
+    return content
 
 
 def closed_place(*places: Mapping[str, Any]) -> str:

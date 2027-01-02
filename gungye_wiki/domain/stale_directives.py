@@ -6,7 +6,7 @@ import unicodedata
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
-from gungye_wiki.domain.not_seen import closed_place
+from gungye_wiki.domain.not_seen import closed_strictly
 
 _HISTORY = ("history", "archive", "changelog", "release-notes", "release_notes", "release notes", "releasenotes", "releases")
 _CLAUSES = (";", ". ", "—", "–", " - ", ", but ")
@@ -40,7 +40,7 @@ class StaleDirective:
 
 def eligible_file(path: str) -> bool:
     lower = path.lower()
-    if not lower.endswith(".md") or closed_place({"path": path}, {}):
+    if not lower.endswith(".md") or closed_strictly(path):
         return False
     return not any(
         part == name or part.startswith(tuple(name + suffix for suffix in "._-"))
