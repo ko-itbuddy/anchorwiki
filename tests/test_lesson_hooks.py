@@ -17,10 +17,11 @@ from unittest import mock
 import tests  # noqa: F401
 
 from gungye_wiki.adapters import lesson_hook_store
-from gungye_wiki.adapters.lessons_shown import shown_lately
+from gungye_wiki.adapters.lessons_shown import claim_shown, clear_session_shown, shown_lately
 from gungye_wiki.application.lesson_hook_uc import LessonHooks
 from gungye_wiki.domain.lesson_files import new_lesson
 from gungye_wiki.domain.lesson_list import LessonList, ListedFiles, as_json
+from gungye_wiki.domain.lessons_shown import CLEARED, Shown, read_shown, written
 
 HOOKS = Path(__file__).resolve().parents[1] / "agent-src" / "hooks"
 AGENTS = ("claude", "codex", "gemini", "agy")
@@ -182,6 +183,11 @@ class TestLessonHooks(unittest.TestCase):
         self.index.write_text(json.dumps(corrupt), encoding="utf-8")
         self.assertIn(longer, lessons.lessons_for_tool("Edit", {"file_path": FILE}, folder, "corrupt"))
 
+    def _conversations_told(self, source: str) -> int:
+        """In how many of the two conversations of `source` the lesson came up."""
+        return len({row.conversation for row in shown_lately(date.today())
+                    if row.id == self.lesson.id and row.conversation in (source, f"other-{source}")})
+
     def test_compact_reset_preserves_other_sessions_and_redisplays_file_match(self) -> None:
         def edit(session: str) -> str:
             return lessons.lessons_for_tool("Edit", {"file_path": FILE}, str(self.project), session)
@@ -195,11 +201,22 @@ class TestLessonHooks(unittest.TestCase):
                 self.assertEqual(edit(source), "")
                 out = self._run("session_start.py", "claude", {"source": source, "session_id": source})
                 self.assertIn(" log lessons WORDS", json.loads(out)["hookSpecificOutput"]["additionalContext"])
-                rows = {row.conversation for row in shown_lately(date.today())}
-                self.assertNotIn(source, rows)
-                self.assertIn(f"other-{source}", rows)
+                self.assertEqual(self._conversations_told(source), 2, "a cleared conversation was still told")
                 self.assertIn(SENTENCE, edit(source))
+                self.assertEqual(self._conversations_told(source), 2, "and is counted once")
+                self.assertEqual(edit(source), "")
                 self.assertEqual(edit(f"other-{source}"), "")
+
+    def test_a_helper_called_like_the_mark_of_a_cleared_conversation_is_shown_again(self) -> None:
+        today = date.today()
+        self.assertEqual(claim_shown({"L1"}, today, "talk", "cleared"), {"L1"})
+        clear_session_shown("talk")
+        self.assertEqual(claim_shown({"L1"}, today, "talk", "cleared"), {"L1"})
+        self.assertEqual({row.conversation for row in shown_lately(today) if row.id == "L1"}, {"talk"})
+
+    def test_the_mark_of_a_cleared_conversation_is_read_as_it_was_written(self) -> None:
+        marked = Shown("2026-01-31", "talk", CLEARED, "L1")
+        self.assertEqual(read_shown(written([marked])), [marked])
 
     def test_apart_log_isolation_and_corrupt_config_fail_closed(self) -> None:
         apart_dir = self.home / "work-apart"

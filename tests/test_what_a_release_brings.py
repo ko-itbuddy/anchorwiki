@@ -46,6 +46,8 @@ class ReleaseTest(unittest.TestCase):
         with tarfile.open(fileobj=io.BytesIO(packed)) as archive:
             files = {m.name: m.size for m in archive.getmembers() if m.isfile()}
         self.assertFalse([name for name in files if name.startswith(LEFT_OUT)])
+        # macOS lists a Korean name decomposed, and the installer then does not find it again in `.shipped`
+        self.assertFalse([name for name in files if not name.isascii()], "name every shipped file in ASCII")
         maintainers = [path.name for path in (ROOT / "agent-src" / "maintainer").iterdir()]
         self.assertIn("who-does-what", maintainers)
         self.assertFalse([name for name in files if name.startswith((".claude/skills/", ".agents/skills/", ".gemini/skills/"))])

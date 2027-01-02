@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import shlex
 import subprocess
 import sys
 import unittest
@@ -92,6 +94,31 @@ class PromotionCliTest(LogCase):
         self.assertNotIn("Never publish the draft.", self.run_ok(log, *query))
         skill.write_text(original, encoding="utf-8")
         self.assertIn("Never publish the draft.", self.run_ok(log, *query))
+
+    @unittest.skipIf(os.name == "nt", "files on Windows have no group")
+    def test_a_skill_that_the_group_may_write_is_named_with_the_command_that_lets_it_in(self) -> None:
+        self.write("## 교훈\n- [shared] Published too soon -> Never publish the draft. ^abc1\n")
+        self.index()
+        lesson = next(row["id"] for row in self.rows().table("node") if row["type"] == "lesson")
+        project = self.tmp / "project"
+        before = os.umask(0o002)
+        self.addCleanup(os.umask, before)
+        subprocess.run(["git", "init", "--quiet", str(project)], check=True)
+        skill = project / "agent-src" / "skills" / "publication" / "skill.src.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("# Publication\n\n- Publish the draft.\n", encoding="utf-8")
+        kb = ("--kb", str(self.kb))
+        promote = ("lessons", "--all-projects", "--promote", lesson, "publication", *kb)
+        self.enterContext(mock.patch.object(_log_lessons, "project_for_question", return_value="shared"))
+        self.enterContext(mock.patch.object(Path, "cwd", return_value=project))
+        said = self.run_ok(log, "lessons", "--all-projects", "--audit-skills", *kb)
+        line = next(line for line in said.splitlines() if "the skill publication is left out" in line)
+        self.assertIn("group or others can write", line)
+        command = shlex.split(line.partition("Repair: ")[2])
+        self.assertEqual(command[:2], ["chmod", "go-w"])
+        self.assertIn(str(skill), command)
+        subprocess.run(command, check=True)
+        self.assertIn("preview", self.run_ok(log, *promote))
 
     def _tracked_skill(self, owner: Path, name: str, original: str) -> Path:
         skill = owner / "skills" / name / "SKILL.md"
