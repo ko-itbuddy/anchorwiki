@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
@@ -37,6 +38,7 @@ from gungye_wiki.domain import stand_in  # noqa: E402
 from gungye_wiki.domain.doc_formats import MOST_BYTES  # noqa: E402
 from gungye_wiki.domain.stand_in import annex_pointer_message  # noqa: E402
 from scripts import add_source, ask, build, check, eval as eval_cli, fetch, ingest, init, record, update  # noqa: E402
+from test_doc_formats import _sample_docx, _sample_hwpx, _sample_pptx, _sample_xlsx  # noqa: E402
 from test_untrusted_folders import Case, lines_of  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
 
@@ -150,6 +152,15 @@ class TestCommandThatIsNamed(unittest.TestCase):
                     self.assertNotIn("git -C", said)
 
 
+def _changed(data: bytes, old: bytes, new: bytes) -> bytes:
+    """The zipped document with one word replaced."""
+    written = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(written, "w") as target:
+        for entry in source.namelist():
+            target.writestr(entry, source.read(entry).replace(old, new))
+    return written.getvalue()
+
+
 class _RecordedFact(Case):
     """A wiki of one folder of documents, with one fact that a person recorded."""
 
@@ -163,15 +174,15 @@ class _RecordedFact(Case):
         (self.docs / "guide.md").write_text("# Refund rule\n\nA refund is paid within seven days.\n", encoding="utf-8")
         _git(self.repo, "init", "-q")
 
-    def read(self) -> None:
+    def read(self, name: str = "guide.md", heading: str = "Refund rule") -> None:
         """A wiki of the folder with one fact that a person recorded from the document."""
         _git(self.repo, "commit", "-qm", "docs")
         self.assertEqual(_run(init.main, "--pack", str(ROOT / "packs" / "code-repo"), "--kb", self.wiki)[0], 0)
         self.assertEqual(_run(add_source.main, "docs", str(self.docs), "--kind", "doc", "--kb", self.wiki)[0], 0)
         self.accepted(update.main, "--kb", self.wiki)
         row = {"id": "module.refund", "type": "module", "label": "Refund rule", "summary": "Refunds are paid in seven days",
-               "attrs_json": {"path": "guide.md"}, "origin": "agent", "confidence": "heuristic"}
-        self.accepted(record.main, "node", "--kb", self.wiki, "--json", json.dumps(row), "--evidence", "docs:guide.md:Refund rule",
+               "attrs_json": {"path": name}, "origin": "agent", "confidence": "heuristic"}
+        self.accepted(record.main, "node", "--kb", self.wiki, "--json", json.dumps(row), "--evidence", f"docs:{name}:{heading}",
                       "--alone", "the only rule", "--ask", "when is a refund paid?", "--say", "money back")
 
     def accepted(self, command, *args: str) -> None:
@@ -330,20 +341,59 @@ class TestKeptElsewhereIsProved(_RecordedFact):
     FIRST = "# Refund rule\n\nA refund is paid within seven days.\n"
     EDITED = "# Refund rule\n\nA refund is paid within eight days.\n"
 
-    def commit(self, text: str, said: str = "next") -> None:
-        (self.docs / "guide.md").write_bytes(text.encode("utf-8"))
+    def commit(self, content: str | bytes, said: str = "next", name: str = "guide.md") -> None:
+        (self.docs / name).write_bytes(content.encode("utf-8") if isinstance(content, str) else content)
         _git(self.repo, "add", "-A")
         _git(self.repo, "commit", "-qm", said)
 
-    def keep_elsewhere(self, content: str, backend: str = "SHA256E") -> None:
+    def keep_elsewhere(self, content: str | bytes, backend: str = "SHA256E", name: str = "guide.md") -> None:
         """git commits the name of `content` in its place, and this clone is one of git-annex without that content."""
         (self.repo / ".git" / "annex" / "objects").mkdir(parents=True, exist_ok=True)
-        data = content.encode("utf-8")
-        self.commit(f"/annex/objects/{backend}-s{len(data)}--{hashlib.sha256(data).hexdigest()}.md\n", "kept elsewhere")
+        data = content.encode("utf-8") if isinstance(content, str) else content
+        self.commit(f"/annex/objects/{backend}-s{len(data)}--{hashlib.sha256(data).hexdigest()}{Path(name).suffix}\n", "kept elsewhere", name)
 
-    def recorded(self) -> None:
+    def recorded(self, name: str = "guide.md", heading: str = "Refund rule") -> None:
         _git(self.repo, "add", "-A")
-        self.read()
+        self.read(name, heading)
+
+    def another(self) -> None:
+        """The folder of `setUp` again, without the wiki of the case before."""
+        for old in (self.repo, self.tmp / "wiki"):
+            shutil.rmtree(old, ignore_errors=True)
+        self.docs.mkdir(parents=True)
+        (self.docs / "other.md").write_text("# Delivery\n\nAn order is sent the next day.\n", encoding="utf-8")  # a rule reads it
+        _git(self.repo, "init", "-q")
+
+    def test_an_office_document_that_is_moved_away(self) -> None:
+        samples = (
+            ("guide.docx", "Grammar Guide", _sample_docx(), _sample_docx("Review chapter 4.")),
+            ("guide.hwpx", "Section 1", _sample_hwpx(), _changed(_sample_hwpx(), b"Vocabulary", b"Grammar")),
+            ("guide.pptx", "Slide 1", _sample_pptx(), _changed(_sample_pptx(), b"Listening", b"Reading")),
+            ("guide.xlsx", "Vocab", _sample_xlsx(), _changed(_sample_xlsx(), b"bright", b"dim")),
+        )
+        for name, heading, first, edited in samples:
+            for now, expected in ((first, (0, 0, 0)), (edited, (1, 1, 1))):
+                with self.subTest(name=name, edited=now is edited):
+                    self.another()
+                    (self.docs / name).write_bytes(first)
+                    self.recorded(name, heading)
+                    if now is edited:
+                        self.commit(edited, "edited", name)
+                    self.keep_elsewhere(now, name=name)
+                    codes, said = self.answers()
+                    self.assertEqual(codes, expected, said)
+
+    def test_an_old_version_that_cannot_be_read_leaves_the_history_incomplete(self) -> None:
+        self.another()
+        (self.docs / "guide.docx").write_bytes(_sample_docx())
+        self.recorded("guide.docx", "Grammar Guide")
+        _git(self.repo, "checkout", "-q", "--orphan", "kept")
+        self.commit(b"PK\x03\x04 not a whole file", "damaged", "guide.docx")
+        self.keep_elsewhere(_sample_docx(), name="guide.docx")
+        codes, said = self.answers()
+        self.assertEqual(codes, (0, 0, 1), said)
+        self.assertIn("the history is incomplete", said)
+        self.assertNotIn("Traceback", said)
 
     def answers(self) -> tuple[tuple[int, int, int], str]:
         found, said = [], ""
@@ -547,6 +597,59 @@ class TestAnnexContentPutIntoSnapshot(Case):
         self.assertEqual((kept, marker in said[3]), ([], False), said[2])
         for opened in ("notes.md", "setup.md"):
             self.assertIn(f"{opened}: names the content of a file that is closed by its name; it is not read", said[2])
+
+    def recording_an_annexed_name(self, names: tuple[str, ...], allowed: bool) -> tuple[int, str, set[str]]:
+        """Exit code and text of recording from the first of `names`, and the names whose content was put into a
+        snapshot on the way. All of `names` hold the same annexed content."""
+        self.own_setting("user.name", "Test")
+        self.own_setting("user.email", "test@example.org")
+        repo, wiki = self.tmp / "repo", str(self.tmp / "wiki")
+        docs = repo / "docs"
+        docs.mkdir(parents=True)
+        _git(repo, "init", "-q")
+        key = self.keep(b"# Rotation\n\nA key is changed every ninety days.\n")
+        for name in names:
+            (docs / name).symlink_to(f"../.git/annex/objects/aa/bb/{key}/{key}")
+        (docs / "plain.md").write_text("# Refund\n\nSeven days.\n", encoding="utf-8")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "docs")
+        row = {"id": "module.rotation", "type": "module", "label": "Rotation", "summary": "A key is changed every ninety days",
+               "attrs_json": {"path": names[0]}, "origin": "agent", "confidence": "heuristic"}
+        steps = (
+            (init.main, ("--pack", str(ROOT / "packs" / "code-repo"))), (add_source.main, ("docs", str(docs), "--kind", "doc")),
+            (update.main, ()),
+            (record.main, ("node", "--json", json.dumps(row), "--evidence", f"docs:{names[0]}:Rotation", "--alone", "the only rule",
+                           "--ask", "when is a key changed?", "--say", "rotation")),
+        )
+        with mock.patch.object(annex_fill, "_copy", wraps=annex_fill._copy) as copy:
+            for command, args in steps:
+                if allowed and command is update.main:
+                    with (Path(wiki) / "kb.toml").open("a", encoding="utf-8") as toml:
+                        toml.write('\n[[open_by_name]]\nsource = "docs"\nreason = "a guide about changing keys"\n')
+                code, out, err = _run(command, *args, "--kb", wiki)
+                if code == 4:
+                    with self.list.open("a", encoding="utf-8") as written:
+                        written.writelines(line + "\n" for line in lines_of(out + err))
+                    self.list.chmod(0o600)
+                    code, out, err = _run(command, *args, "--kb", wiki)
+        return code, out + err, {call.args[1].name for call in copy.call_args_list}
+
+    def test_a_name_that_a_person_allowed_is_filled(self) -> None:
+        _, said, filled = self.recording_an_annexed_name(("secret-rotation.md",), allowed=True)
+        self.assertIn("secret-rotation.md", filled, said)
+        self.assertNotIn("annex get", said)
+
+    def test_a_name_that_nobody_allowed_is_not_filled_and_not_offered(self) -> None:
+        code, said, filled = self.recording_an_annexed_name(("secret-rotation.md",), allowed=False)
+        self.assertNotEqual(code, 0, said)
+        self.assertNotIn("secret-rotation.md", filled)
+        self.assertNotIn("annex get", said)
+
+    def test_content_that_a_closed_name_holds_too_stays_unread(self) -> None:
+        code, said, filled = self.recording_an_annexed_name(("secret-rotation.md", ".env"), allowed=True)
+        self.assertNotEqual(code, 0, said)
+        self.assertEqual(filled & {"secret-rotation.md", ".env"}, set(), said)
+        self.assertNotIn("annex get", said)
 
     def test_a_value_that_is_refused_in_a_document_is_refused_in_an_annexed_one(self) -> None:
         self.own_setting("user.name", "Test")

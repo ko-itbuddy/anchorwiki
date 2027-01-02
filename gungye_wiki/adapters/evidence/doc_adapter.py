@@ -21,15 +21,14 @@ from collections.abc import Collection
 from typing import Any
 
 from gungye_wiki.adapters.vcs import annex_fill
-from gungye_wiki.adapters.doc_formats import normalize_text_doc
 from gungye_wiki.adapters.vcs.git_facts import once
 from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
 from gungye_wiki.adapters.vcs.inside import annex_stand_in, honoured_stand_in, source_file_name
-from gungye_wiki.adapters.vcs.source_files import content_state, files_under, read_doc_text, read_json, sha256_text
+from gungye_wiki.adapters.vcs.source_files import content_state, doc_text, files_under, read_doc_text, read_json, sha256_text
 from gungye_wiki.domain.cache_policy import check_cache_path_admission
 from gungye_wiki.domain.chunking import TITLES_MODE, RawChunk, chunk_list_lines, chunk_markdown_sections, chunk_markdown_titles, places_by_line
 from gungye_wiki.domain.redaction import mask_values
-from gungye_wiki.domain.doc_formats import EXTRA_DOC_GLOBS, MOST_BYTES, is_extra_doc
+from gungye_wiki.domain.doc_formats import EXTRA_DOC_GLOBS, MOST_BYTES
 from gungye_wiki.domain.model import (
     Anchor,
     CachePolicy,
@@ -233,11 +232,14 @@ class DocEvidenceAdapter:
                 if data is None or len(data) > MOST_BYTES:
                     found.append(None)
                     continue
-                text = data.decode("utf-8", "replace")
-                if not is_annex_pointer(text):
-                    text = text.replace("\r\n", "\n")
-                    blocks = self._blocks(src, doc_id, normalize_text_doc(doc_id, text) if is_extra_doc(doc_id) else text)
-                    found.append((len(data), hashlib.sha256(data).hexdigest(), blocks.by_sha.keys()))
+                if is_annex_pointer(data.decode("utf-8", "replace")):
+                    continue  # a version that only says where its content is holds no content to compare
+                try:
+                    blocks = self._blocks(src, doc_id, doc_text(Path(doc_id).name, data))
+                except ValueError:
+                    found.append(None)  # these bytes cannot be read: the history is incomplete
+                    continue
+                found.append((len(data), hashlib.sha256(data).hexdigest(), blocks.by_sha.keys()))
             return found
 
         try:

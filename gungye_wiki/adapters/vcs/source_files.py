@@ -58,13 +58,18 @@ def read_bytes(path: Path, opens: bool = False) -> bytes:
     return handed_on(once(("file_bytes", str(path)), lambda: path.read_bytes()), *names)
 
 
+def doc_text(name: str, data: bytes) -> str:
+    """The Markdown text of the bytes of a document: the only way a document becomes text, today's file and an
+    old version in git alike. ValueError when they cannot be read."""
+    if is_binary_doc(name):
+        return extract_document_text(name, data)
+    text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    return normalize_text_doc(name, text) if is_extra_doc(name) else text
+
+
 def read_doc_text(path: Path) -> str:
     """Read a document file, extracting Markdown text for supported education and office formats."""
-    name = path.name
-    if is_binary_doc(name):
-        return extract_document_text(name, read_bytes(path))
-    text = read_text(path)
-    return normalize_text_doc(name, text) if is_extra_doc(name) else text
+    return doc_text(path.name, read_bytes(path))
 
 
 def text_sha256(text: str) -> str:

@@ -41,9 +41,11 @@ def real_place(folder: Path) -> str:
 
 
 def fill(snapshot: Path, git_folder: Path, warn: Callable[[str], None], tree: Path | None = None,
-         copied: dict[str, tuple[Path, str]] | None = None) -> None:
+         copied: dict[str, tuple[Path, str]] | None = None, opens_by_name: bool = False) -> None:
     """`git_folder`: the common git folder of the real clone. `tree`: the whole snapshot that `snapshot` is part of.
-    `copied`: by key, what earlier calls for this snapshot did."""
+    `copied`: by key, what earlier calls for this snapshot did.
+    `opens_by_name`: a person allowed Markdown files of this source that a word in their name would close. Under
+    another name, or in a folder that is not this source's, the same content stays closed."""
     if not (git_folder / "annex" / "objects").is_dir():
         return
     held: dict[str, Path] | None = None
@@ -53,7 +55,7 @@ def fill(snapshot: Path, git_folder: Path, warn: Callable[[str], None], tree: Pa
     for file in _read_by_a_source(snapshot):
         text = _committed_name(file)
         shown = file.relative_to(top).as_posix()
-        if closed_name(shown):
+        if closed_name(shown, opens_by_name):
             continue
         if not (named := annex_key(text)):
             if names_annex_content(text):
@@ -61,7 +63,7 @@ def fill(snapshot: Path, git_folder: Path, warn: Callable[[str], None], tree: Pa
             continue
         key, size, digest = named
         if held is None or closed is None:
-            held, closed = _objects(git_folder), _closed_content(top)
+            held, closed = _objects(git_folder), _closed_content(top, snapshot if opens_by_name else None)
         if digest in closed:
             _leave(file, _CLOSED)
             warn(f"{shown}: {_CLOSED}")
@@ -94,14 +96,15 @@ def fault_left(file: Path) -> str:
     return why if fault else ""
 
 
-def _closed_content(tree: Path) -> set[str]:
+def _closed_content(tree: Path, allowed: Path | None) -> set[str]:
     """The hashes of what is kept in the annex for a file whose name closes it, anywhere in the tree."""
     found: set[str] = set()
     for place, folders, files in os.walk(tree):  # links are not followed
         folders[:] = [name for name in folders if name != ".git"]
         for name in files + [name for name in folders if (Path(place) / name).is_symlink()]:
             file = Path(place) / name
-            if closed_name(file.relative_to(tree).as_posix()) and (named := annex_key(_committed_name(file))):
+            opens = allowed is not None and file.is_relative_to(allowed)
+            if closed_name(file.relative_to(tree).as_posix(), opens) and (named := annex_key(_committed_name(file))):
                 found.add(named[2])
     return found
 

@@ -170,16 +170,18 @@ class GitWorktreeSnapshotter:
         return any(_there(d / ".git") for d in (probe, *probe.parents))
 
     def snapshot(
-        self, name: str, location: str, branch: str | None, *, kb_dir: str, require_path: bool
+        self, name: str, location: str, branch: str | None, *, kb_dir: str, require_path: bool, opens_by_name: bool = False
     ) -> str | None:
-        """As `_wanted_state`, with the content git-annex holds in the clone put into the snapshot."""
+        """As `_wanted_state`, with the content git-annex holds in the clone put into the snapshot.
+
+        `opens_by_name`: what a person allowed in `kb.toml` for a source read from this folder."""
         path = self._wanted_state(name, location, branch, kb_dir=kb_dir, require_path=require_path)
         if path is not None:
             for repo, tree in self._created:
                 if Path(path).is_relative_to(tree):
                     annex_fill.read_instead(Path(path), Path(location))
                     annex_fill.fill(Path(path), Path(self._common_dir(repo)), self._warn, tree,
-                                    self._annex_copied.setdefault(tree, {}))
+                                    self._annex_copied.setdefault(tree, {}), opens_by_name)
         return path
 
     def _wanted_state(
