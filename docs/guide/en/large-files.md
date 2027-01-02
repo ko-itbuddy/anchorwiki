@@ -19,9 +19,21 @@ Keep large assets in **external cloud storage** and commit only lightweight poin
 - **Never track `kb/dumps/*.sql` or `kb.db*` with `git-annex` or `Git LFS`.** Gungye Wiki rejects symlinks inside `dumps/` for integrity.
 - **Keep DDL and code sources as regular Git files.** Symlinks are skipped during DDL scanning; apply `git-annex` only to separate heavy asset directories such as `assets/`.
 - Index lightweight summaries, purposes, paths, and links in Gungye Wiki instead of raw binaries. (See issue `#127` for external Drive/video URL citations and issue `#364` for `git-annex` pointer detection.)
-- **When a document the wiki reads as an original is a `git-annex` file:** if the content is on this computer, it is read and the evidence is checked again. If it is not, the row stays and `ask` and `check` show the path and `git annex get <path>`. When this is the only thing to report, `update` ends with 0, and an `update` after the content has arrived reads it. Content whose size or hash differs from what was committed is not read and is reported as a failure (1). Only documents are read (`.md`, `.txt` and the like, up to 20 MB each). Other annexed files, such as source code, are not read here even when their content is present; they are reported as "the content is not read here".
+- **When a document the wiki reads as an original is a `git-annex` file:** if the content is on this computer, it is read and the evidence is checked again. If it is not, the row stays, and the git history of that document (up to the commit being checked, same path) decides what is told. History from before a rename is not followed.
+
+  | git history of a document whose content is not here | `update`, `check` | merge gate (`check --gate merge`) |
+  | --- | --- | --- |
+  | A plain version holds the quoted text and has the size and hash of the key committed now | 0, warning "kept elsewhere" | 0, warning |
+  | Plain versions hold the quoted text, but none has that hash | 1, "changed" | 1 |
+  | No plain version holds the quoted text | 0, warning "cannot be told" | 1 |
+  | Shallow clone or missing git objects, and no matching version found | 0, warning that the history is incomplete | 1 |
+  | A plain folder outside git, or a key without `SHA256` | 0, warning "cannot be told" | 1 |
+
+  On "cannot be told", get the content and run `check` again. Content whose size or hash differs from what was committed is not read and is reported as a failure (1).
   - Only `SHA256` and `SHA256E` keys are read, and only when the content has the size and hash written in the key. For other keys the program only says that the content cannot be read here.
-  - Only files with a document ending (`.md`, `.txt`, `.pdf`, `.docx` and so on) up to 20 MB are read. Videos and other files are not copied.
+  - Only files with a document ending (`.md`, `.txt`, `.pdf`, `.docx` and so on) up to 20 MB are read. Source code, videos and other files are not copied, and are reported as not read here even when their content is present.
+  - The content of a file that is not opened because of its name (a name that looks like keys or passwords) is not read under another name either. If such a file was removed earlier, the program does not recognise its content: drop it from the clone as well (`git annex drop`).
+  - In a repository without `origin`, an unlocked file is read from the working folder as it is; a damaged object that git-annex keeps is not reported.
   - A link from a plain folder to another repository is not checked again.
   - Behaviour on Windows has not been run; the tests imitate keys and pointer files.
 - **Never commit credentials.** Keep access keys, secret keys, and `rclone.conf` in environment variables or local config only.
